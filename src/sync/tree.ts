@@ -302,11 +302,11 @@ export class SummaryTree {
     this.db.prepare(`UPDATE ${this.runTable} SET stage = ? WHERE id = ?`).run(label, this.runId);
   }
 
-  async call(payload: unknown, system: string, final = false): Promise<string> {
+  async call(payload: unknown, system: string, final = false, reserveAnswer = !final && !this.background): Promise<string> {
     if (this.background && final) throw new HttpError(409, 'Background preparation cannot call the final provider');
     if (this.accountAggregation) assertRecentSessions(this.db, this.sync.items.map(item => item.session_id));
     return modelCall(payload, system, { models: this.sync.models, runId: this.runId, signal: this.signal,
-      table: this.runTable, final, reserveAnswer: !final && !this.background });
+      table: this.runTable, final, reserveAnswer });
   }
 
   private register(spec: Spec) {

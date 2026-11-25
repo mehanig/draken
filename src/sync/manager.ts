@@ -176,7 +176,7 @@ export async function generateReply(id: number, question?: string, requestId?: s
         ask: async (payload, system) => {
           checkOpen();
           db.prepare('UPDATE sync_runs SET stage=? WHERE id=?').run((payload as { task?: string }).task === 'plan_evidence' ? 'Planning evidence search' : 'Selecting evidence', runId);
-          const output = await tree.call(payload, system);
+          const output = await tree.call(payload, system, (payload as { task?: string }).task === 'plan_evidence', true);
           checkOpen();
           if ((payload as { task?: string }).task === 'plan_evidence') db.prepare('UPDATE sync_runs SET stage=? WHERE id=?').run('Searching earlier history', runId);
           return output;

@@ -205,7 +205,7 @@ test('chat uses the configured summary model to select evidence and the final mo
  const {id,trail}=await ready();reconciliationFixture(trail);const before=calls().length;
  launchChat(id,'What remains in Trailboard?',randomUUID());await idle();
  const used=calls().slice(before),sync=store.getSync(id);
- assert.deepEqual(used.map(call=>[call.task,call.model]),[['plan_evidence','test/cheap'],['select_evidence','test/cheap'],['final_verdict','test/strong']]);
+ assert.deepEqual(used.map(call=>[call.task,call.model]),[['plan_evidence','test/strong'],['select_evidence','test/cheap'],['final_verdict','test/strong']]);
  assert.equal(sync.tree.run.invocations,3);assert.equal(sync.tree.run.metrics.length,3);
  assert.equal(used[2].historical_evidence.sources.length,3);
  assert.ok(sync.messages.at(-1).content.includes('H'));assert.equal(store.homeOverview().covered,0);

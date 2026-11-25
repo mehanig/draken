@@ -4,7 +4,7 @@ Approved scope: add a conversational entry point to existing Factory execution, 
 
 ## Flow
 
-1. The existing model-planning step distinguishes discussion, workflow creation and an explicit request to start a saved workflow. Only the actual user turn authorizes an action; historical quotations and assistant suggestions do not.
+1. The existing model-planning step requires an explicit answer, create-workflow, start-workflow or clarification decision for actual user turns, using the configured final model. A request to do engineering work need not name a workflow. Only the actual user turn authorizes an action; historical quotations and assistant suggestions do not.
 2. A shared Factory operation handles text and voice. Use saved catalog definitions and input descriptions, not another search of original session files. An empty historical search must not prevent selecting an existing workflow.
 3. The configured final model selects a workflow and resolves its declared inputs, repository ref and delivery scope from the request and conversation. Ask a focused question for missing or ambiguous information. Do not silently create/enrich workflows, change repository configuration or broaden delivery scope.
 4. Call the existing Factory start operation with workflowId, inputs, ref and a stable request ID. Preserve authentication, permissions, repository checks, environment requirements, ownership and execution allowances.
@@ -55,5 +55,15 @@ To repeat the disposable Docker test, configure the Docker/image variables from 
 ```sh
 DRAKEN_TEST_FACTORY_DOCKER=1 node --test --test-name-pattern='real Factory' tests/chat-workflow.test.cjs
 ```
+
+## Correction after the first local launch
+
+The original optional action field was missed in the user's actual PR request and follow-up. Luna routed both through history search, and Astra's ordinary answer could acknowledge authorization without dispatching anything. Zero launch attempts were recorded.
+
+Actual user turns now require an explicit operation in the existing planning call, using the final model in both text and voice. Missing/invalid decisions fail rather than silently becoming history questions. Start and clarification decisions need no history-search fields or original search. Requests to create a PR are execution requests, distinct from saving a reusable workflow. A user correction can renew their previous request despite an assistant's mistaken refusal. The selection step still asks for an exact branch/commit instead of guessing what version is running locally. Read-only native backend lookups cannot request actions and retain their previous model routing. Evidence selection still uses the summary model. Text planning keeps its existing answer-call reservation; there is no extra routing call or retry.
+
+Regression tests replay the reported request/correction through text and voice with synthetic decisions, check missing-ref clarification followed by a specific ref, verify final-model accounting and require invalid decisions to fail before searching. These are routing and dispatch tests, not proof of real-model recognition.
+
+Correction validation: 935 unit/contract tests and all 81 browser tests passed, along with typechecks, Knip, production build and production-only package smoke (zero audit findings). The additional Docker test passed separately for text and native voice application paths, with two deterministic SDK calls per run, retained patches and unchanged host checkout. No real provider calls were used.
 
 Outstanding: an approved paid-model evaluation of intent recognition, workflow/input selection and spoken native voice behavior. Mocked decline/clarification responses do not prove a real model will always recognize discussion, quotations or ambiguous delivery scope correctly. No new paid evaluation allowance was used.

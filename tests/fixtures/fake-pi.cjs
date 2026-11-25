@@ -46,7 +46,12 @@ process.stdin.on('end', () => {
   if (control.taskOutputs?.[value.task]?.[taskCall] !== undefined) return emit(control.taskOutputs[value.task][taskCall]);
   if (control.hugeOutput) return emit('界'.repeat(24000));
   if (value.task === 'select_workflow_run') return emit(control.workflowRunSelection || {kind:'clarify',message:'Which workflow and branch should I use?'});
-  if (value.task === 'plan_evidence') return emit(control.badPlan ? { scope: 'project', sessions: ['P9999'] } : control.evidenceScope && control.evidenceScope !== 'project' ? { scope: control.evidenceScope } : control.evidencePlan || { scope: 'project', sessions: [], query: value.question, kind: 'sources', recent: true });
+  if (value.task === 'plan_evidence') {
+    if (control.operationDecision !== undefined) return emit(control.operationDecision);
+    if (control.badPlan) return emit({ scope: 'project', sessions: ['P9999'] });
+    const plan = control.evidenceScope && control.evidenceScope !== 'project' ? { scope: control.evidenceScope } : control.evidencePlan || { scope: 'project', sessions: [], query: value.question, kind: 'sources', recent: true };
+    return emit(value.allowed_actions ? plan.action === 'start_workflow' ? {action:'start_workflow'} : {...plan,action:plan.action || 'answer'} : plan);
+  }
   if (value.task === 'select_evidence') return emit(control.badSelection ? { scope: 'project', selected: ['S9999'] } : { scope: control.evidenceScope || 'project', selected: control.evidenceScope && control.evidenceScope !== 'project' ? [] : value.candidates.slice(0, 8).map(item => item.id) });
   if (value.task === 'sync_recap') {
     if (control.badRecap) return emit('Invalid recap');

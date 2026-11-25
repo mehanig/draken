@@ -53,6 +53,7 @@ test('existing text chat creates one cross-session task workflow, enriches once,
  assert.match(p.task.request,/parser bug/);assert.equal(db.prepare('SELECT COUNT(*) n FROM process_extractions').get().n,0,'no fake comparison or summary leaf');
  assert.equal(db.prepare('SELECT run_table FROM workflow_enrichments').get().run_table,'sync_runs');
  assert.deepEqual(calls().map(c=>c.task),['plan_evidence','select_evidence','create_workflow_from_history','enrich_workflow']);
+ assert.deepEqual(calls().map(c=>c.model),['fixture/final','fixture/summary','fixture/final','fixture/final']);
  assert.equal(db.prepare('SELECT invocations FROM sync_runs').get().invocations,4);
  assert.ok(JSON.parse(db.prepare('SELECT metrics_json FROM sync_runs').get().metrics_json).every(m=>m.accounting?.complete&&m.accounting.cost_usd>0));
  await chat(request);assert.equal(calls().length,4);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,1);
@@ -168,6 +169,29 @@ test('text starts an existing workflow through Factory, without history search o
  await startChat(startQuestion,request);assert.equal(started.length,1);assert.equal(calls().length,beforeCalls+2);
  const turnId=Number(row.turn_key.split(':')[1]);const replay=await startWorkflowFromChat({syncId,turn:{kind:'text',id:turnId},runId:row.run_id,token:'test-session-token',signal:signal(),checkCurrent:()=>{},ask:async()=>{throw Error('Must not pay again');}});
  assert.equal(replay.runId,row.id);assert.equal(started.length,1);
+});
+test('the reported PR request and correction reach selection in text and voice without an invented running ref',async()=>{
+ const {proposal,started}=await launchFixture();
+ const original='We have this new feature code running locally, can you create new draft pr with this version and check if all things looks good in pr, no dead code or architectural breaks';
+ control.operationDecision={action:'start_workflow'};control.workflowRunSelection={kind:'clarify',message:'Which exact branch or commit is running locally?'};
+ for(const channel of ['text','voice']){
+  fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));const before=calls().length,initial=started.length;
+  let call;if(channel==='voice'){call=await live.createLiveCall(syncId,signal(),randomUUID(),'test-session-token');await live.connectLiveCall(call.id,'synthetic SDP',signal());}
+  const send=q=>channel==='text'?startChat(q):live.sendLiveText(call.id,q,randomUUID());
+  await send(original);await send('But you can run workflow for this task');assert.equal(started.length,initial);assert.equal(lastStart().result.kind,'clarify');
+  control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/exact-version',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+  await send('Use feature/exact-version. Draft PR only; do not merge or publish.');assert.equal(started.length,initial+1);assert.equal(started.at(-1).body.ref,'feature/exact-version');
+  const used=calls().slice(before);assert.deepEqual(used.map(c=>c.task),Array(3).fill(['plan_evidence','select_workflow_run']).flat());assert.ok(used.every(c=>c.model==='fixture/final'));
+  if(call)await live.endLiveCall(call.id);
+  control.workflowRunSelection={kind:'clarify',message:'Which exact branch or commit is running locally?'};
+ }
+});
+test('operation clarification and omitted decisions never fall through to answer generation or execution',async()=>{
+ const {started}=await launchFixture();const before=calls().length;
+ control.operationDecision={action:'clarify',message:'Save a reusable workflow or run one first?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const result=await startChat('Save and run this procedure');assert.match(result.messages.at(-1).content,/Save a reusable workflow/);assert.equal(lastStart().row,undefined);
+ control.operationDecision={scope:'project',sessions:[],query:'PR',kind:'sources',recent:true};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ await assert.rejects(startChat('Create the PR'),/Evidence planning/);assert.equal(started.length,0);assert.deepEqual(calls().slice(before).map(c=>c.task),['plan_evidence','plan_evidence']);
 });
 test('missing inputs and ambiguous selection clarify without launching, then specific details can start',async()=>{
  const {started}=await launchFixture();control.workflowRunSelection={kind:'clarify',message:'Which branch should I use?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));

@@ -74,11 +74,34 @@ test('invalid planning fails before search, without repair, fallback, or invente
 
 test('an actual workflow-start request exits planning before history search, including with no sessions', async () => {
   dependencies.sessions=async()=>[];
-  const result=await prepareEvidence({...request('Run my saved workflow',plan({action:'start_workflow'})),allowWorkflowStart:true},dependencies);
+  const result=await prepareEvidence({...request('Run my saved workflow',{action:'start_workflow'}),allowWorkflowStart:true},dependencies);
   assert.deepEqual(result,{kind:'ready',text:'',refs:[],workflowStart:true});assert.equal(calls.length,1);assert.equal(searched.length,0);
   await assert.rejects(prepareEvidence(request('Run my saved workflow',plan({action:'start_workflow'})),dependencies),/Evidence planning/);
   await assert.rejects(prepareEvidence({...request('Create it',plan({action:'create_workflow'})),allowWorkflowStart:true},dependencies),/Evidence planning/);
   assert.equal(searched.length,0);
+});
+
+test('actual turns require an explicit allowed operation, without a silent search fallback', async () => {
+  for (const output of [plan(), {scope:'unrelated'}, {action:'invented'}, {action:'start_workflow',scope:'project'}, {action:'clarify',message:''}, {action:'create_workflow',scope:'unrelated'}]) {
+    await assert.rejects(prepareEvidence({...request('Create a draft PR',output),allowWorkflowStart:true,allowWorkflowCreation:true},dependencies),/Evidence planning/);
+  }
+  assert.equal(searched.length,0);
+  const result=await prepareEvidence({...request('Save and run that',{action:'clarify',message:'Save a reusable workflow or run an existing one first?'}),allowWorkflowStart:true,allowWorkflowCreation:true},dependencies);
+  assert.equal(result.kind,'clarify');assert.match(result.message,/Save/);assert.equal(searched.length,0);
+  const unrelated=await prepareEvidence({...request('A different subject',{action:'answer',scope:'unrelated'}),allowWorkflowStart:true},dependencies);
+  assert.equal(unrelated.kind,'unrelated');assert.equal(searched.length,0);
+});
+
+test('PR requests and corrections carry the actual conversation into operation planning', async () => {
+  const original='We have this new feature code running locally, can you create new draft pr with this version and check if all things looks good in pr, no dead code or architectural breaks';
+  for (const question of [original,'But you can run workflow for this task']) {
+    const discussion=[{role:'user',text:original},{role:'assistant',text:"I can't create the PR or inspect the repository directly here."}];
+    const result=await prepareEvidence({...request(question,{action:'start_workflow'}),discussion,allowWorkflowStart:true,allowWorkflowCreation:true},dependencies);
+    assert.equal(result.workflowStart,true);assert.equal(searched.length,0);
+    assert.deepEqual(calls.at(-1).payload.allowed_actions,['answer','clarify','create_workflow','start_workflow']);
+    assert.deepEqual(calls.at(-1).payload.recent_discussion,discussion);
+    assert.match(calls.at(-1).system,/need not say/);assert.match(calls.at(-1).system,/earlier assistant incorrectly refused/);
+  }
 });
 
 test('search failure remains a failure after planning, not a scope decision or empty evidence', async () => {

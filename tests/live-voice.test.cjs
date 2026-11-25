@@ -230,7 +230,7 @@ test('voice selects original evidence with the summary model, records spending, 
   evidence();await withVoiceSelector(async({runs,calls,ref})=>{
     const call=await connected();
     await live.sendLiveText(call.id,'What remains in Export?',randomUUID());
-    assert.deepEqual(calls().map(item=>[item.task,item.model]),[['plan_evidence','test/cheap'],['select_evidence','test/cheap']]);
+    assert.deepEqual(calls().map(item=>[item.task,item.model]),[['plan_evidence','test/final'],['select_evidence','test/cheap']]);
     assert.equal(runs()[0].invocations,2);assert.equal(runs()[0].status,'completed');
     assert.equal(JSON.parse(runs()[0].metrics_json)[0].accounting.cost_usd,0.0031);
     assert.equal(store.getSync(syncId).tree.run,null,'Voice selection is not a text-chat retry or briefing run');
