@@ -45,6 +45,7 @@ export interface EvidenceRequest {
   question: string;
   /** Only the host handling a new, actual user turn may enable action recognition. */
   allowWorkflowCreation?: boolean;
+  allowWorkflowStart?: boolean;
   /** Optional retrieval refinement; never replaces the actual user request. */
   lookupQuestion?: string;
   before: string;
@@ -58,5 +59,5 @@ export interface EvidenceRequest {
   ask: (payload: unknown, system: string) => Promise<string>;
 }
 export type EvidenceResult =
-  | { kind: 'ready'; text: string; refs: string[]; workflowCreation?: { before: string; selections: { ref: string; offset: number }[] } }
+  | { kind: 'ready'; text: string; refs: string[]; workflowStart?: true; workflowCreation?: { before: string; selections: { ref: string; offset: number }[] } }
   | { kind: 'unrelated' | 'clarify'; text: string; refs: string[]; message: string };

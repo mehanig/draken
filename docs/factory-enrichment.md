@@ -12,6 +12,16 @@ The operation checks existing workflows, saves or reuses a discovery, then prepa
 
 Text and voice share the same application operation. Native history lookup remains read-only; only an actual user turn can initiate creation, and voice receives a separate application result. Stop, a new voice turn and call end cancel owned work without deleting committed discoveries or paid-call records. Conversation usage is recorded separately from briefing-preparation cost. No unrelated background-learning error is cleared.
 
+## Start a saved workflow from chat or voice
+
+Development change after 0.15.5: explicitly request a saved workflow, its branch/ref, required inputs and delivery scope in the existing conversation. For example: “Run the implementation workflow on feature/chat-launch, with these acceptance criteria; validate only, do not deploy.” Missing details or ambiguous workflow choices produce a clarification. A complete explicit request needs no additional confirmation.
+
+Text and voice share `src/factory/start-from-chat.ts`, which selects from saved Factory records and invokes the same start operation as the Run button. It does not search original history to select a saved workflow, create/enrich another workflow, change the configured repository, or expand execution scope. Normal chat/call readiness and authenticated Factory/Docker/Pi configuration still apply. Action recognition and final-model selection use the conversation allowance; the execution session retains its existing separate allowance.
+
+The application returns the actual run ID, status and Factory link. Starting is not completion. Durable `workflow_launch_requests` records bind attempts to actual user turns and retain model responses, selected inputs and results without storing authentication tokens. Repeated delivery never automatically repeats a paid selection or launch; an interrupted attempt without a confirmed run remains explicit rather than being replayed.
+
+Stop or a superseding turn before launch prevents execution. Once Factory accepts the run, its lifetime is separate: closing chat, ending voice or stopping speech does not cancel it. Use Factory's existing cancellation controls. No conversational cancellation, progress narration or automatic completion announcements are added. The native history backend remains read-only; only actual user turns can authorize this separate application action.
+
 ## Background task reconstruction
 
 The development version after 0.14.0 reconstructs historical tasks before comparing reusable workflows. The preparation model uses concrete task details and verified originals to join fragments across chunks or sessions, or distinguish separate attempts in the same session. Uncertain assignments are retained without treating them as independent examples. Different task IDs alone do not prove independence: matching requires a reconstruction that considered the other task's member fragments and kept them separate. Tasks missed by the candidate window are not assumed to be different. One task still does not establish recurrence.

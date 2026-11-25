@@ -12,7 +12,7 @@ router.post('/calls', route(async (req, res) => {
   const syncId = number(req.body?.syncId, 1);
   const result = await connected(res, async signal => {
     await yieldBackgroundIndexing(); signal.throwIfAborted();
-    return createLiveCall(syncId, signal, requestId);
+    return createLiveCall(syncId, signal, requestId, req.headers.authorization?.replace(/^Bearer /, '') || '');
   }); res.status(201).json(result);
 }));
 router.post('/calls/:id/connect', route(async (req, res) => {

@@ -72,6 +72,15 @@ test('invalid planning fails before search, without repair, fallback, or invente
   assert.equal(searched.length, 0); assert.ok(calls.every(call => call.payload.task === 'plan_evidence'));
 });
 
+test('an actual workflow-start request exits planning before history search, including with no sessions', async () => {
+  dependencies.sessions=async()=>[];
+  const result=await prepareEvidence({...request('Run my saved workflow',plan({action:'start_workflow'})),allowWorkflowStart:true},dependencies);
+  assert.deepEqual(result,{kind:'ready',text:'',refs:[],workflowStart:true});assert.equal(calls.length,1);assert.equal(searched.length,0);
+  await assert.rejects(prepareEvidence(request('Run my saved workflow',plan({action:'start_workflow'})),dependencies),/Evidence planning/);
+  await assert.rejects(prepareEvidence({...request('Create it',plan({action:'create_workflow'})),allowWorkflowStart:true},dependencies),/Evidence planning/);
+  assert.equal(searched.length,0);
+});
+
 test('search failure remains a failure after planning, not a scope decision or empty evidence', async () => {
   dependencies.search = async () => { throw Error('Synthetic unavailable archive'); };
   await assert.rejects(prepareEvidence(request('Current status?'), dependencies), /unavailable archive/); assert.equal(calls.length, 1);

@@ -113,6 +113,19 @@ export function initProcessSchema(db: Database.Database): void {
       WHERE NOT EXISTS (SELECT 1 FROM workflow_consolidation_members m WHERE m.source_id=d.id)
         AND NOT EXISTS (SELECT 1 FROM workflow_consolidations c JOIN workflow_consolidation_batches b ON b.id=c.batch_id
           WHERE c.workflow_id=d.id AND b.status<>'completed');
+    CREATE TABLE IF NOT EXISTS workflow_launch_requests (
+      id TEXT PRIMARY KEY,
+      sync_id INTEGER NOT NULL REFERENCES syncs(id),
+      turn_key TEXT NOT NULL,
+      run_id INTEGER NOT NULL REFERENCES sync_runs(id),
+      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      raw_output TEXT,
+      selection_json TEXT,
+      result_json TEXT,
+      created_at TEXT NOT NULL,
+      completed_at TEXT,
+      UNIQUE(sync_id,turn_key)
+    );
     CREATE TABLE IF NOT EXISTS workflow_requests (
       request_id TEXT PRIMARY KEY,
       sync_id INTEGER NOT NULL REFERENCES syncs(id),

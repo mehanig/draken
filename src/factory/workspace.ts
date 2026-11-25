@@ -77,7 +77,9 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!text) text = view(item).detail || 'No completed command output yet.';
   return { text: text.slice(-64000) };
 }
-export async function startWorkspace(body: unknown, token = ''): Promise<WorkspaceRun> {
+export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; revision?: string } = {}): Promise<WorkspaceRun> {
+  const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
+  check();
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown } | null;
   if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
   if (starting || stopping) throw new HttpError(409, 'Workspace execution is busy.');
@@ -86,9 +88,13 @@ export async function startWorkspace(body: unknown, token = ''): Promise<Workspa
   try {
     const settings = config(); if (!settings.available) throw new HttpError(409, 'Repository workspace is not configured or is unavailable.');
     if (!settings.agentAvailable || !token) throw new HttpError(409, 'An authenticated session and configured Factory Pi agent are required.');
-    const discovery = await readDiscovery(input.workflowId, new AbortController().signal);
+    const signal = options.signal || new AbortController().signal;
+    const discovery = await readDiscovery(input.workflowId, signal);
+    check();
+    if (options.revision !== undefined && options.revision !== discovery.revision) throw new HttpError(409, 'The selected workflow changed before launch. Review it before starting.');
     if (discovery.locationKey !== settings.location!.key) throw new HttpError(409, 'Workflow belongs to a different repository.');
-    const enrichment = await requireEnrichment(input.workflowId, new AbortController().signal);
+    const enrichment = await requireEnrichment(input.workflowId, signal);
+    check();
     let execution;
     try { execution = workflowRequest(enrichment, input.inputs); } catch (error) { throw new HttpError(400, (error as Error).message); }
     const plan = sessionPlan(discovery, execution.task, settings.location!.key, enrichment, settings.maxCalls);
@@ -98,6 +104,7 @@ export async function startWorkspace(body: unknown, token = ''): Promise<Workspa
       return view(prior);
     }
     if (jobs.size || existing.some(r => ['running', 'interrupted'].includes(view(r).status))) throw new HttpError(409, 'A workspace is running or needs cleanup.');
+    check();
     release = claimFactoryExecution(input.requestId);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
     const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls }; save(path.join(dir, 'request.json'), request);

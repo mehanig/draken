@@ -39,6 +39,20 @@ test('workspace API reads historical results, preserves unknown usage and requir
   delete process.env.DRAKEN_WORKSPACE_REPO;assert.equal((await readWorkspaces()).available,false);assert.deepEqual((await readWorkspaces()).runs,[]);
  }finally{for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
 });
+test('conversation cancellation and ownership changes during launch checks prevent a Factory process',async()=>{
+ const {startWorkspace}=require('../dist/factory/workspace'),discovery=require('../dist/factory/discovery'),enrichment=require('../dist/factory/enrichment'),{workflowLocation}=require('../dist/factory/location');
+ const f=fixture(),prior={...process.env},read=discovery.readDiscovery,ready=enrichment.requireEnrichment;
+ try{
+  fs.writeFileSync(path.join(f.dir,'tracked'),'fixture');f.commit();Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_REPO:f.dir,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/must-not-run',DRAKEN_DOCKER_HOST:'unix:///unused',DRAKEN_FACTORY_PI_SDK:__filename});
+  const input={requestId:'22345678-1234-4234-8234-123456789abc',workflowId:'a'.repeat(64),ref:'HEAD',inputs:{}};
+  let controller=new AbortController();const workflow={id:input.workflowId,revision:'1',locationKey:workflowLocation(f.dir).key};
+  discovery.readDiscovery=async()=>{controller.abort();return workflow;};await assert.rejects(startWorkspace(input,'token',{signal:controller.signal}),/abort/i);
+  controller=new AbortController();discovery.readDiscovery=async()=>workflow;enrichment.requireEnrichment=async()=>{controller.abort();return {};};await assert.rejects(startWorkspace(input,'token',{signal:controller.signal}),/abort/i);
+  controller=new AbortController();await assert.rejects(startWorkspace(input,'token',{signal:controller.signal,revision:'other'}),/changed before launch/);
+  let current=true;discovery.readDiscovery=async()=>{current=false;return workflow;};await assert.rejects(startWorkspace(input,'token',{checkCurrent:()=>{if(!current)throw Error('Superseded');}}),/Superseded/);
+  assert.equal(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces')),false);
+ }finally{discovery.readDiscovery=read;enrichment.requireEnrichment=ready;require('../dist/db/schema').closeDb();for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
+});
 test('missing declaration stops before Docker or inference',()=>{
  const f=fixture();try{
   fs.writeFileSync(path.join(f.dir,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));f.commit();

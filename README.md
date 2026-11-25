@@ -4,7 +4,7 @@
 
 A local-first engineering sync across your **pi, Codex CLI and Claude Code sessions**. Session readers are agent-neutral; summarization still runs through pi.
 
-> Draken is a read-only companion, not a task runner. It replaces the old Docker/Claude dashboard and does not launch coding workers or schedule tasks. Voice calls use only **ChatGPT live voice**, through a separate native sign-in to the same paid account. The previous local speech engine has been removed; historical call records are preserved. Voice sends audio to OpenAI; generated transcripts are not verified claims or exact playback records; see [VOICE.md](VOICE.md). Calls include a local animated **3D dragon persona**, with a standalone `/persona.html` preview; see [PERSONA.md](PERSONA.md).
+> History preparation and ordinary discussion are read-only. Explicitly authorized Factory runs execute saved workflows in a Docker workspace through one Pi session; they are not automatic background tasks. Draken replaces the old Docker/Claude dashboard. Voice calls use only **ChatGPT live voice**, through a separate native sign-in to the same paid account. The previous local speech engine has been removed; historical call records are preserved. Voice sends audio to OpenAI; generated transcripts are not verified claims or exact playback records; see [VOICE.md](VOICE.md). Calls include a local animated **3D dragon persona**, with a standalone `/persona.html` preview; see [PERSONA.md](PERSONA.md).
 >
 > **Large histories now use a cached summary tree:** cheaper-model parsing and reconciliation, followed by a stronger-model verdict. The old raw-evidence snapshot cutoff is removed. This is still lossy model compression, not independent verification. See [ROADMAP.md](ROADMAP.md) for remaining quality evaluation and community research.
 
@@ -73,6 +73,8 @@ Closing the browser preserves the running job; reloading reconnects to progress.
 An old capped snapshot must be explicitly **expanded to full history** before generating another briefing. Expansion rescans, preserves decisions/discussion and existing citation IDs, archives the obsolete briefing, and establishes a new snapshot time. It does not invoke models or advance coverage.
 
 ### Text chat
+
+Development change after 0.15.5: chat and voice can start an existing saved Factory workflow from an explicit request. Supply the branch/ref, required inputs and delivery scope; missing or ambiguous details are clarified. The application returns a run ID and Factory link, not a claim of completion. Closing the conversation does not cancel an accepted run. See [starting workflows from chat or voice](docs/factory-enrichment.md#start-a-saved-workflow-from-chat-or-voice).
 
 **Chat instead** is available on Home and beside **Call Draken** on a sync. Home prepares a new snapshot; opening chat on an existing sync reuses its briefing. `/syncs/:id/chat` restores the saved conversation and any running reply. Chat needs configured pi, not voice setup, ChatGPT native sign-in, microphone permission, WebRTC or a secure-context audio API. Dashboard authentication and normal transport-security requirements still apply.
 
