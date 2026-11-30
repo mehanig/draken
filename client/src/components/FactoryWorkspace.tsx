@@ -9,7 +9,7 @@ export function useFactoryWorkspaces() {
   const request = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
-    try { const state = await factoryWorkspaces(controller.signal); if (!controller.signal.aborted) { setData(state.available ? state : null); setError(''); } }
+    try { const state = await factoryWorkspaces(controller.signal); if (!controller.signal.aborted) { setData(state); setError(''); } }
     catch (cause) { if (!controller.signal.aborted) { setData(null); setError(cause instanceof Error ? cause.message : 'Workspace status is unavailable.'); } }
     finally { if (request.current === controller) request.current = null; }
   }, []);
@@ -29,7 +29,7 @@ export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof u
     <p className="muted small">Applies to new runs, including publication or deployment steps in the selected workflow.</p>{error && <p role="alert">{error}</p>}
   </details>;
 }
-export function FactoryWorkspace({ state, workflowId, aliases = [], locationKey, inputs }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; locationKey: string; inputs: Guidance['inputs'] }) {
+export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs'] }) {
   const { data, refresh } = state;
   const [error, setError] = useState(''), [ref, setRef] = useState('HEAD'), [values, setValues] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<Record<string, string>>({});
@@ -50,22 +50,23 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], locationKey,
     try { const result = await workspaceLog(id); setLogs(previous => ({ ...previous, [id]: result.text })); }
     catch (cause) { setLogs({}); setError(cause instanceof Error ? cause.message : 'Log unavailable.'); }
   }
-  if (!data?.agentAvailable || locationKey !== data.locationKey) return null;
+  if (!data || repository !== data.repository) return null;
   const blocked = busy || data.runs.some(run => ['running', 'interrupted'].includes(run.status));
   const runs = data.runs.filter(run => run.workflowId === workflowId || !!run.workflowId && aliases.includes(run.workflowId));
+  if ((!data.agentAvailable || !inputs) && !runs.length) return null;
   return <section className="factory-execution" aria-label="Agent workflow execution">
-    <form className="factory-run-form" onSubmit={event => { event.preventDefault(); void start(); }}>
+    {data.agentAvailable && inputs && <form className="factory-run-form" onSubmit={event => { event.preventDefault(); void start(); }}>
       {inputs.map(input => <label key={input.name}>{input.label}<input className="input" value={values[input.name] || ''} onChange={event => setValues(previous => ({ ...previous, [input.name]: event.target.value }))} title={input.description} required={input.required} maxLength={2000} disabled={blocked} /></label>)}
       <label>Commit or branch<input className="input" value={ref} onChange={event => setRef(event.target.value)} required maxLength={200} disabled={blocked} /></label>
       <button className="btn btn-primary" type="submit" disabled={blocked}>Run</button>
-    </form>
+    </form>}
     {error && <p role="alert">{error}</p>}
     <div aria-live="polite">{runs.map(run => <section key={run.id} className="factory-run">
       <div className="factory-line"><strong>{run.commit ? run.commit.slice(0, 12) : run.ref}</strong><span className={`factory-run-status factory-run-${run.status}`}>{run.status}</span>
         <time className="muted small" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
         {run.status === 'running' && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void cancel(run.id)}>Cancel run</button>}
       </div>
-      {run.inputs ? Object.entries(run.inputs).map(([name, value]) => <p key={name}>{inputs.find(input => input.name === name)?.label || name}: {value}</p>) : run.task && <p>{run.task}</p>}
+      {run.inputs ? Object.entries(run.inputs).map(([name, value]) => <p key={name}>{inputs?.find(input => input.name === name)?.label || name}: {value}</p>) : run.task && <p>{run.task}</p>}
       <p>{run.status === 'completed' ? run.detail : run.status === 'running' ? run.stages.find(stage => stage.status === 'running')?.name || 'Preparing workspace…' : run.detail}</p>
       {run.patchBytes > 0 && <p>Changes retained as a patch; not applied to your checkout.</p>}
       <details open={run.status === 'running'}><summary>{run.stages.filter(stage => stage.status === 'passed').length} stages passed</summary>

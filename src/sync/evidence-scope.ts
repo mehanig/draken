@@ -44,6 +44,11 @@ export class EvidenceScope {
         AND (e.effective_id IS NULL OR (x.present=1 AND x.session_id=e.session_id
           AND x.type='context_edit' AND x.target_id=e.entry_id))`);
   }
+  /** Prepared results need current access, not another comparison of original content. */
+  assertAccess(metadata: any) {
+    const current = this.current.get(metadata.session_id, metadata.entry_id) as { agent: string } | undefined;
+    if (!current || current.agent !== (metadata.agent || 'pi')) throw new Error('Original leaf evidence is unavailable or excluded; no paid replacement was requested.');
+  }
   assert(metadata: any) {
     if (this.frozen.has(evidenceIdentities(metadata)[0])) {
       const session = this.consent.get(metadata.session_id) as { agent: string } | undefined;

@@ -26,32 +26,34 @@ test('snapshot includes all committed files, retains reachable history but exclu
  }finally{f.clean();}
 });
 test('workspace API reads historical results, preserves unknown usage and requires a workflow for new runs',async()=>{
- const {readWorkspaces,startWorkspace,cancelWorkspace}=require('../dist/factory/workspace');const {workflowLocation}=require('../dist/factory/location');const f=fixture(),prior={...process.env};
+ const {readWorkspaces,startWorkspace,cancelWorkspace,workspaceLog}=require('../dist/factory/workspace');const f=fixture(),prior={...process.env};
  try{
   Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_REPO:f.dir,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/not-executed',DRAKEN_DOCKER_HOST:'unix:///not-executed'});
   assert.deepEqual((await readWorkspaces()).runs,[]);const id='12345678-1234-4234-8234-123456789abc',dir=path.join(f.dir,'data/factory-workspaces',id);fs.mkdirSync(path.join(dir,'work'),{recursive:true});
-  fs.writeFileSync(path.join(dir,'request.json'),JSON.stringify({id,ref:'HEAD',propose:false,location:workflowLocation(f.dir).key,createdAt:new Date().toISOString()}));
+  fs.writeFileSync(path.join(dir,'request.json'),JSON.stringify({id,ref:'HEAD',propose:false,location:'pre-reboot-filesystem-key',createdAt:new Date().toISOString()}));
+  fs.writeFileSync(path.join(dir,'work/source.json'),JSON.stringify({repo:f.dir}));const receipt=fs.readFileSync(path.join(dir,'request.json'),'utf8');
   fs.writeFileSync(path.join(dir,'work/result.json'),JSON.stringify({status:'completed',modelCalls:0}));
   assert.equal((await readWorkspaces()).runs[0].status,'completed');await assert.rejects(startWorkspace({requestId:id,ref:'HEAD'}),/workflow/);
   fs.writeFileSync(path.join(dir,'work/result.json'),JSON.stringify({status:'failed',modelCalls:null}));assert.equal((await readWorkspaces()).runs[0].modelCalls,null);
   await assert.rejects(startWorkspace({requestId:'../../escape',ref:'HEAD',propose:false}),/request ID/);assert.throws(()=>cancelWorkspace('../../escape'),/Invalid/);
   fs.writeFileSync(path.join(dir,'work/result.json'),JSON.stringify({status:'blocked',detail:'Missing workflow credential',modelCalls:2}));fs.writeFileSync(path.join(dir,'work/progress.jsonl'),JSON.stringify({type:'stage-started',name:'Run workflow'})+'\n'+JSON.stringify({type:'stage-result',name:'Run workflow',status:'blocked',code:1})+'\n');const blocked=(await readWorkspaces()).runs[0];assert.equal(blocked.status,'blocked');assert.equal(blocked.stages[0].status,'blocked');assert.equal(blocked.detail,'Missing workflow credential');
+  delete process.env.DRAKEN_DOCKER_HOST;assert.equal((await readWorkspaces()).available,false);assert.equal((await readWorkspaces()).runs.length,1);assert.match((await workspaceLog(id)).text,/Missing workflow credential/);
+  assert.equal(fs.readFileSync(path.join(dir,'request.json'),'utf8'),receipt);
+  process.env.DRAKEN_WORKSPACE_REPO=path.join(f.dir,'another');execFileSync('git',['init','-q',process.env.DRAKEN_WORKSPACE_REPO]);assert.deepEqual((await readWorkspaces()).runs,[]);await assert.rejects(workspaceLog(id),/unavailable/);
   delete process.env.DRAKEN_WORKSPACE_REPO;assert.equal((await readWorkspaces()).available,false);assert.deepEqual((await readWorkspaces()).runs,[]);
  }finally{for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
 });
 test('conversation cancellation and ownership changes during launch checks prevent a Factory process',async()=>{
- const {startWorkspace}=require('../dist/factory/workspace'),discovery=require('../dist/factory/discovery'),enrichment=require('../dist/factory/enrichment'),{workflowLocation}=require('../dist/factory/location');
- const f=fixture(),prior={...process.env},read=discovery.readDiscovery,ready=enrichment.requireEnrichment;
+ const {startWorkspace}=require('../dist/factory/workspace'),discovery=require('../dist/factory/discovery'),{workflowLocation}=require('../dist/factory/location');
+ const f=fixture(),prior={...process.env},read=discovery.readDiscovery;
  try{
   fs.writeFileSync(path.join(f.dir,'tracked'),'fixture');f.commit();Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_REPO:f.dir,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/must-not-run',DRAKEN_DOCKER_HOST:'unix:///unused',DRAKEN_FACTORY_PI_SDK:__filename});
   const input={requestId:'22345678-1234-4234-8234-123456789abc',workflowId:'a'.repeat(64),ref:'HEAD',inputs:{}};
   let controller=new AbortController();const workflow={id:input.workflowId,revision:'1',locationKey:workflowLocation(f.dir).key};
   discovery.readDiscovery=async()=>{controller.abort();return workflow;};await assert.rejects(startWorkspace(input,'token',{signal:controller.signal}),/abort/i);
-  controller=new AbortController();discovery.readDiscovery=async()=>workflow;enrichment.requireEnrichment=async()=>{controller.abort();return {};};await assert.rejects(startWorkspace(input,'token',{signal:controller.signal}),/abort/i);
-  controller=new AbortController();await assert.rejects(startWorkspace(input,'token',{signal:controller.signal,revision:'other'}),/changed before launch/);
   let current=true;discovery.readDiscovery=async()=>{current=false;return workflow;};await assert.rejects(startWorkspace(input,'token',{checkCurrent:()=>{if(!current)throw Error('Superseded');}}),/Superseded/);
   assert.equal(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces')),false);
- }finally{discovery.readDiscovery=read;enrichment.requireEnrichment=ready;require('../dist/db/schema').closeDb();for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
+ }finally{discovery.readDiscovery=read;require('../dist/db/schema').closeDb();for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
 });
 test('missing declaration stops before Docker or inference',()=>{
  const f=fixture();try{

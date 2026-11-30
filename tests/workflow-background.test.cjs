@@ -13,7 +13,7 @@ const {examples}=require('./fixtures/workflow-identity-cases.cjs');
 let root,controlFile,log,prior,controller;
 const fixture=()=>({summary:'Parser repair process',fragments:[examples()[0].left.fragment],limitations:[]});
 const controls=value=>fs.writeFileSync(controlFile,JSON.stringify({workflowProcess:fixture(),...value}));
-const calls=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').trim().split('\n').filter(Boolean).map(JSON.parse):[];
+const calls=()=>fs.existsSync(log)?fs.readFileSync(log,'utf8').split('\n').slice(0,-1).filter(Boolean).map(JSON.parse):[];
 const warm=()=>warmSummaryCache(controller.signal);
 const factory=()=>readFactory(undefined,new AbortController().signal);
 beforeEach(()=>{
@@ -243,11 +243,11 @@ test('repository changes during extraction do not relabel the resulting process 
  const db=getDb();assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE kind='summary' AND status='completed'").get().n,0);
  assert.match(JSON.parse(db.prepare("SELECT output_json FROM process_extractions WHERE status='failed'").get().output_json).failure.message,/Repository or folder changed/);
 });
-test('repository changes during selection stop matching',async()=>{
+test('initializing Git does not invalidate already prepared workflow candidates',async()=>{
  history();await scanSessions();controls({taskDelays:{select_workflow_candidates:400}});
  const done=warm();await waitFor(()=>calls().some(c=>c.task==='select_workflow_candidates'));
  require('node:child_process').execFileSync('git',['init','-q',root+'/work']);await done;
- assert.equal(calls().filter(c=>c.task==='compare_workflow_identity').length,0);assert.equal((await factory()).proposals.length,0);
+ assert.equal(calls().filter(c=>c.task==='compare_workflow_identity').length,1);assert.equal((await factory()).proposals.length,1);
 });
 test('resummarizing the same originals with another model is not a second workflow example',async()=>{
  history(1);await scanSessions();await warm();process.env.DRAKEN_PI_SUMMARY_MODEL='synthetic/new-summary';await warm();

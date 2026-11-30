@@ -91,7 +91,7 @@ export async function createWorkflowFromHistory(input: {
       if (candidates.length === 24) break;
       try {
         const other = await readProposal(entry.id, signal), discovery = discoveryFromProposal(other);
-        if (other.location.key === location.key) candidates.push({ proposal: other, discovery });
+        if (other.location.path === location.path) candidates.push({ proposal: other, discovery });
       } catch { check(); }
     }
     let reused = false;

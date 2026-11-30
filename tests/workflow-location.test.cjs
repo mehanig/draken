@@ -20,9 +20,10 @@ test('linked Git worktrees share the common repository identity',()=>{
  const worktree=path.join(root,'worktree');execFileSync('git',['-C',a,'worktree','add','--detach','-q',worktree]);
  assert.deepEqual(workflowLocation(a),workflowLocation(worktree));
 });
-test('replacing a repository at the same path changes its identity',()=>{
+test('repository identity depends on canonical path, not replaced filesystem metadata',()=>{
  const a=repo('a'),before=workflowLocation(a);fs.renameSync(path.join(a,'.git'),path.join(root,'retired-git'));
- execFileSync('git',['init','-q',a]);assert.notEqual(workflowLocation(a).key,before.key);
+ execFileSync('git',['init','-q',a]);assert.deepEqual(workflowLocation(a),before);
+ const link=path.join(root,'alias');fs.symlinkSync(a,link,'dir');assert.deepEqual(workflowLocation(link),before);
 });
 test('non-Git directories have distinct folder identities',()=>{
  const a=path.join(root,'a'),b=path.join(a,'b');fs.mkdirSync(b,{recursive:true});

@@ -3,7 +3,8 @@ import { workflowLocation } from './location';
 import { getDb } from '../db/schema';
 import { digest } from '../sync/normalize';
 import { readWorkflowOriginals } from '../evidence-adapter';
-import { SUMMARY_PROCESS_PROMPT, PROCESS_PROMPT, preparedProcess, validateProcess, validateProcessEvidence, contractMatchInput, type ProcessExtraction, type ContractMatchInput, type WorkflowCandidate } from '../workflow-learning';
+import { EvidenceScope } from '../sync/evidence-scope';
+import { SUMMARY_PROCESS_PROMPT, PROCESS_PROMPT, preparedProcess, contractMatchInput, type ProcessExtraction, type ContractMatchInput, type WorkflowCandidate } from '../workflow-learning';
 
 export const LEARNING_FORMAT = 'summary-workflows-v1';
 export const COMPARISON_FORMAT = 'workflow-comparison-v1';
@@ -15,7 +16,7 @@ export function workflowComparisonPayload(pair: ContractMatchInput[], saved: rea
 export function learningInputKey(deps: unknown, payload: unknown, model: string): string {
   return digest(JSON.stringify([deps, payload, model]));
 }
-export interface LearningRow { id: string; kind: string; status: string; input_key: string; recipe_version: string; model: string; output_json: string; source_dependencies_json: string; created_at: string }
+interface ProcessRow { output_json: string; source_dependencies_json: string }
 export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[] } = {}): boolean {
   const db = getDb(), recipe = digest(options.separateCall ? PROCESS_PROMPT : SUMMARY_PROCESS_PROMPT);
   const base = digest(JSON.stringify([LEARNING_FORMAT, leaf, model, recipe]));
@@ -44,28 +45,25 @@ export function saveSummaryProcess(leaf: string, model: string, run: { table: 's
   }
   return !!output;
 }
-export async function readProcessParents(parents: ProcessParent[], signal: AbortSignal) {
+export async function readProcessParents(parents: ProcessParent[], signal: AbortSignal, includeRecords = true) {
   signal.throwIfAborted();
   const inputs = parents.map(parent => {
-    const row = getDb().prepare("SELECT * FROM process_extractions WHERE id=? AND kind='summary' AND status='completed'").get(parent.extraction) as LearningRow | undefined;
+    const row = getDb().prepare("SELECT * FROM process_extractions WHERE id=? AND kind='summary' AND status='completed'").get(parent.extraction) as ProcessRow | undefined;
     if (!row) throw Error('Workflow parent unavailable');
     const deps = JSON.parse(row.source_dependencies_json);
-    if (deps.format !== LEARNING_FORMAT || digest(row.source_dependencies_json) !== row.input_key) throw Error('Invalid workflow source receipt');
     return { parent, row, deps, pointers: [...deps.input.evidence, ...deps.input.background] as Record<string, unknown>[] };
   });
-  const originals = await readWorkflowOriginals(inputs.flatMap(input => input.pointers), signal);
+  const pointers = inputs.flatMap(input => input.pointers), scope = new EvidenceScope(getDb(), []);
+  for (const pointer of pointers) scope.assertAccess(pointer);
+  const originals = includeRecords ? await readWorkflowOriginals(pointers, signal) : [];
   let offset = 0;
   return inputs.map(({ parent, row, deps, pointers }) => {
     const records = originals.slice(offset, offset += pointers.length);
-    const output = validateProcessEvidence(validateProcess(row.output_json, records.map(r => r.ref)), records);
-    const location = workflowLocation(deps.input.workspace);
-    for (const cwd of new Set(pointers.map(pointer => pointer.cwd as string))) {
-      if (workflowLocation(cwd).key !== location.key) throw Error('Process sources span different locations');
-    }
-    if (deps.location && JSON.stringify(deps.location) !== JSON.stringify(location)) throw Error('Workflow repository or folder changed');
+    const output: ProcessExtraction = JSON.parse(row.output_json);
+    const location = deps.location ? { ...deps.location, key: digest(JSON.stringify([deps.location.kind, deps.location.path])) } : workflowLocation(deps.input.workspace);
     const fragment = output.fragments.find(f => f.key === parent.fragment);
     if (!fragment) throw Error('Workflow fragment unavailable');
-    return { location, fragment, records, input: { ...contractMatchInput(fragment), limitations: output.limitations }, identity: digest(JSON.stringify([parent.extraction, parent.fragment, row.output_json, row.source_dependencies_json, records])), leaf: deps.leaf as string, primary: records.slice(0, deps.input.evidence.length).map(record => record.ref) };
+    return { location, fragment, records, input: { ...contractMatchInput(fragment), limitations: output.limitations }, identity: digest(JSON.stringify([parent.extraction, parent.fragment, row.output_json, row.source_dependencies_json])), leaf: deps.leaf as string, primary: (deps.input.evidence as { source_key: string }[]).map(pointer => pointer.source_key) };
   });
 }
 export async function readProcessParent(parent: ProcessParent, signal: AbortSignal) {

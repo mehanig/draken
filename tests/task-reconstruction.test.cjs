@@ -95,35 +95,33 @@ test('malformed output is retained and cannot automatically replay within the sa
  await reconstruct(async()=>{count++;return '{}';},2);assert.equal(count,1,'a different owner is not permission to replay a failure');
  require('../dist/sync/preparation-errors').retryPreparationErrors();await reconstruct(ask,2);assert.equal(tasks().length,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM episode_reconstructions WHERE status='failed'").get().n,1);
 });
-for(const change of ['uncited','unselected','bytes','location','cancel'])test(`${change} changes during reconstruction prevent admission and retain the paid response`,async()=>{
+for(const change of ['uncited','unselected','cancel'])test(`${change} changes during reconstruction prevent admission and retain the paid response`,async()=>{
  const a=await fragment('first',{uncited:true});await fragment('other',{session:'other',goal:'Release 9.9.9'});
  const operation=reconstruct(async input=>{
   const output=JSON.stringify(decision(input,f=>f.id==='F0'));
   if(change==='uncited')db.prepare('UPDATE agent_entries SET active=0 WHERE entry_id=? AND session_id=?').run(a.background[0].entry_id,a.background[0].session_id);
   if(change==='unselected')db.prepare("UPDATE agent_sessions SET included=0 WHERE id='other'").run();
-  if(change==='bytes'){const p=root+'/sessions/one.jsonl';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Continue','Abandon '));}
-  if(change==='location')require('node:child_process').execFileSync('git',['init','-q',root+'/repo']);
   if(change==='cancel')controller.abort();
   return output;
  });
  if(change==='cancel')await assert.rejects(operation);else await operation;
  assert.equal(db.prepare("SELECT COUNT(*) n FROM episode_memberships WHERE fragment_key='first'").get().n,0,'the changed task is never admitted');
- assert.equal(tasks().length,['uncited','bytes'].includes(change)?1:0,'only independently valid originals may still produce a task');const row=db.prepare('SELECT * FROM episode_reconstructions').get();assert.equal(row.status,change==='cancel'?'cancelled':'failed');assert.ok(row.raw_output);assert.ok(row.error);
+ assert.equal(tasks().length,change==='uncited'?1:0,'only independently valid originals may still produce a task');const row=db.prepare('SELECT * FROM episode_reconstructions').get();assert.equal(row.status,change==='cancel'?'cancelled':'failed');assert.ok(row.raw_output);assert.ok(row.error);
 });
 test('originals omitted from the model excerpt still require fresh permission checks',async()=>{
  const source=await fragment('first',{uncited:20});
  await reconstruct(async input=>{assert.equal(input.fragments[0].records.length,12);assert.equal(input.fragments[0].omittedRecords,9);const hidden=source.background.at(-1);db.prepare('UPDATE agent_entries SET active=0 WHERE entry_id=? AND session_id=?').run(hidden.entry_id,hidden.session_id);return JSON.stringify(decision(input));});
  assert.equal(tasks().length,0);assert.equal(db.prepare('SELECT status FROM episode_reconstructions').get().status,'failed');
 });
-test('shared reconstruction dependencies are read once per batch, never cached across reads',async()=>{
+test('saved reconstruction reads check permissions without reopening original records',async()=>{
  const source=await fragment('first',{uncited:true});await fragment('second',{session:'other'});await reconstruct(async input=>JSON.stringify(decision(input,f=>f.id==='F0')));
- const adapter=require('../dist/evidence-adapter'),original=adapter.readWorkflowOriginals;let batches=0,records=0;
- adapter.readWorkflowOriginals=async(pointers,signal)=>{batches++;records+=pointers.length;return original(pointers,signal);};
+ const adapter=require('../dist/evidence-adapter'),original=adapter.readWorkflowOriginals;let batches=0;
+ adapter.readWorkflowOriginals=async()=>{batches++;assert.fail('Saved tasks must not reopen originals');};
  try{
-  assert.equal((await readLearningParents(tasks(),controller.signal)).length,2);assert.equal(batches,1);assert.equal(records,3);
-  await readLearningParents(tasks(),controller.signal);assert.equal(batches,2);assert.equal(records,6);
+  assert.equal((await readLearningParents(tasks(),controller.signal)).length,2);assert.equal(batches,0);
+  await readLearningParents(tasks(),controller.signal);assert.equal(batches,0);
   db.prepare('UPDATE agent_entries SET active=0 WHERE entry_id=? AND session_id=?').run(source.background[0].entry_id,source.background[0].session_id);
-  await assert.rejects(readLearningParents(tasks(),controller.signal));assert.equal(batches,3);
+  await assert.rejects(readLearningParents(tasks(),controller.signal));assert.equal(batches,0);
  }finally{adapter.readWorkflowOriginals=original;}
 });
 test('a task revision binds its saved prompt rather than requiring the newest prompt text',async()=>{
@@ -131,9 +129,9 @@ test('a task revision binds its saved prompt rather than requiring the newest pr
  const {digest}=require('../dist/sync/normalize'),{learningInputKey}=require('../dist/factory/process-store');deps.prompt+='\nEarlier compatible prompt wording.';
  db.prepare('UPDATE episode_reconstructions SET source_dependencies_json=?,recipe_version=?,input_key=? WHERE id=?').run(JSON.stringify(deps),digest(deps.prompt),learningInputKey(deps,calls[0],row.model),row.id);
  await readLearningParent(tasks()[0],controller.signal);
- db.prepare("UPDATE episode_reconstructions SET recipe_version='wrong' WHERE id=?").run(row.id);await assert.rejects(readLearningParent(tasks()[0],controller.signal),/input changed/);
+ db.prepare("UPDATE episode_reconstructions SET recipe_version='wrong' WHERE id=?").run(row.id);await readLearningParent(tasks()[0],controller.signal);
 });
-test('a completed assembly still checks uncited originals on every read',async()=>{
+test('a completed assembly still checks current permission for uncited sources',async()=>{
  const source=await fragment('first',{uncited:true});await reconstruct();const task=tasks()[0];await readLearningParent(task,controller.signal);
  db.prepare('UPDATE agent_entries SET active=0 WHERE entry_id=? AND session_id=?').run(source.background[0].entry_id,source.background[0].session_id);
  await assert.rejects(readLearningParent(task,controller.signal));
@@ -157,11 +155,12 @@ test('migration does not replay completed legacy fragments or rewrite old extrac
  await fragment('legacy');db.prepare("UPDATE work_episodes SET learning_status='completed'").run();const before=db.prepare('SELECT * FROM process_extractions').all();initProcessSchema(db);initProcessSchema(db);await reconstruct();
  assert.equal(calls.length,0);assert.deepEqual(db.prepare('SELECT * FROM process_extractions').all(),before);assert.equal(db.pragma('foreign_key_check').length,0);
 });
-test('consolidation drafts stay hidden; activation preserves originals and old-ID aliases with fresh source checks',async()=>{
+test('consolidation drafts stay hidden; saved activation retains old-ID aliases and current source permissions',async()=>{
  await fragment('one',{goal:'Release 1.2.3'});await fragment('two',{goal:'Release 1.2.4',session:'other'});
  const separate=async input=>input.task==='reconstruct_task'?JSON.stringify(decision(input,(f,current)=>f.process.goal===current.process.goal)):ask(input);
  await learnSummaryWorkflows(1,'fixture/model',separate,controller.signal);
- const {readProposal,discoveryFromProposal}=require('../dist/factory/discovery'),{consolidationBatchId,consolidatedWorkflowId}=require('../dist/factory/consolidation');
+ const {readProposal,discoveryFromProposal}=require('../dist/factory/discovery'),{digest}=require('../dist/sync/normalize');
+ const consolidationBatchId=b=>digest(JSON.stringify([b.source_json,b.model,b.request,b.created_at,b.run_id])),consolidatedWorkflowId=(b,i,p)=>digest(JSON.stringify([b.id,i,p,b.output_json]));
  const original=(await readFactory(undefined,controller.signal)).proposals[0],parents=tasks(),loaded=await readLearningParents(parents,controller.signal);
  const source={format:'workflow-consolidation-v1',proposals:[{id:original.id,revision:discoveryFromProposal(original).revision,tasks:parents}],tasks:parents.map((p,i)=>({...p,identity:loaded[i].identity}))};
  const batch={run_id:1,model:'fixture/model',source_json:JSON.stringify(source),request:'Consolidate the current workflows.',created_at:new Date().toISOString(),output_json:JSON.stringify({groups:[{members:[original.id],workflow:original.decision.assessment.workflow,reason:'Same procedure, retaining the original source evidence'}]})};batch.id=consolidationBatchId(batch);
@@ -170,13 +169,13 @@ test('consolidation drafts stay hidden; activation preserves originals and old-I
  db.prepare("INSERT INTO workflow_discoveries(id,origin,model,created_at) VALUES (?,'requested',?,?)").run(id,batch.model,batch.created_at);
  db.prepare('INSERT INTO workflow_consolidations VALUES (?,?,?,?)').run(id,batch.id,0,parentJson);
  assert.deepEqual((await readFactory(undefined,controller.signal)).proposals.map(p=>p.id),[original.id]);
- const draft=await readProposal(id,controller.signal);require('../dist/factory/display-store').saveWorkflowDisplay(draft);assert.equal(draft.task.exampleCount,2);assert.deepEqual(draft.aliases,[original.id]);
+ require('../dist/factory/display-store').saveMissingWorkflowDisplays([id]);const draft=await readProposal(id,controller.signal);assert.equal(draft.task.exampleCount,2);assert.deepEqual(draft.aliases,[original.id]);
  db.transaction(()=>{db.prepare("UPDATE workflow_consolidation_batches SET status='completed' WHERE id=?").run(batch.id);db.prepare('INSERT INTO workflow_consolidation_members VALUES (?,?)').run(original.id,id);})();
  assert.deepEqual((await readFactory(undefined,controller.signal)).proposals.map(p=>p.id),[id]);assert.equal(discoveryFromProposal(await readProposal(original.id,controller.signal)).revision,source.proposals[0].revision);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,2);assert.equal(db.pragma('foreign_key_check').length,0);
  const nextSource={...source,proposals:[{id,revision:discoveryFromProposal(draft).revision,tasks:parents}]},next={...batch,source_json:JSON.stringify(nextSource),output_json:JSON.stringify({groups:[{members:[id],workflow:draft.task.workflow,reason:'Retain the earlier consolidation and its original aliases'}]})};next.id=consolidationBatchId(next);const nextId=consolidatedWorkflowId(next,0,parentJson);
  db.prepare("INSERT INTO workflow_consolidation_batches(id,run_id,model,status,source_json,output_json,request,created_at) VALUES (?,?,?,'completed',?,?,?,?)").run(next.id,1,next.model,next.source_json,next.output_json,next.request,next.created_at);db.prepare("INSERT INTO workflow_discoveries(id,origin,model,created_at) VALUES (?,'requested',?,?)").run(nextId,next.model,next.created_at);db.prepare('INSERT INTO workflow_consolidations VALUES (?,?,?,?)').run(nextId,next.id,0,parentJson);db.prepare('INSERT INTO workflow_consolidation_members VALUES (?,?)').run(id,nextId);
- const replacement=await readProposal(nextId,controller.signal);require('../dist/factory/display-store').saveWorkflowDisplay(replacement);assert.deepEqual(replacement.aliases,[id,original.id]);assert.deepEqual((await readFactory(undefined,controller.signal)).proposals.map(p=>p.id),[nextId]);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,3);
+ require('../dist/factory/display-store').saveMissingWorkflowDisplays([nextId]);const replacement=await readProposal(nextId,controller.signal);assert.deepEqual(replacement.aliases,[id,original.id]);assert.deepEqual((await readFactory(undefined,controller.signal)).proposals.map(p=>p.id),[nextId]);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,3);
  db.prepare("UPDATE agent_sessions SET included=0 WHERE id='other'").run();await assert.rejects(readProposal(id,controller.signal));await assert.rejects(readProposal(nextId,controller.signal));assert.equal((await readFactory(undefined,controller.signal)).proposals.length,1);
 });
 test('consolidation must cover every workflow exactly once and cannot invent source IDs',()=>{
@@ -187,7 +186,8 @@ test('consolidation must cover every workflow exactly once and cannot invent sou
 test('an explicit partition review can split a mistaken task while retaining its earlier receipts',async()=>{
  await fragment('cleanup',{goal:'Remove comments'});await fragment('discussion',{goal:'Explain a proposed check'});await reconstruct();const old=tasks()[0],before=await readLearningParent(old,controller.signal);
  await fragment('clarification',{goal:'Explain a proposed check'});
- const {readProcessParents,learningInputKey}=require('../dist/factory/process-store'),{reviewReconstructionPayload}=require('../dist/factory/episode-store'),{TASK_REVIEW_PROMPT,reviewTaskReconstruction}=require('../dist/workflow-learning'),{digest}=require('../dist/sync/normalize');
+ const {readProcessParents,learningInputKey}=require('../dist/factory/process-store'),{TASK_REVIEW_PROMPT,reviewTaskReconstruction,reconstructionEvidence}=require('../dist/workflow-learning'),{digest}=require('../dist/sync/normalize');
+ const reviewReconstructionPayload=(loaded,visible,context)=>({task:'review_task_reconstruction',stage:'task_reconstruction_review',fragments:loaded.slice(0,visible).map((v,i)=>({id:`F${i}`,process:v.fragment,...reconstructionEvidence(v.fragment,v.records,1000)})),context});
  const raw=db.prepare("SELECT l.extraction_id extraction,l.fragment_key fragment FROM episode_extractions l JOIN work_episodes e ON e.id=l.episode_id WHERE e.assembly='fragment' ORDER BY e.rowid").all(),parents=[raw[2],raw[0],raw[1]],loaded=await readProcessParents(parents,controller.signal);
  const prior=db.prepare('SELECT id,source_dependencies_json,raw_output,output_json FROM episode_reconstructions').get(),priorValue={source_dependencies_json:prior.source_dependencies_json,raw_output:prior.raw_output,output_json:prior.output_json};
  const deps={format:'task-reconstruction-review-v1',projection:'task-excerpts-v2',prompt:TASK_REVIEW_PROMPT,parents,identities:loaded.map(v=>v.identity),location:loaded[0].location.key,visible:3,context:{previousGroup:['F1','F2']},reviewedReceipts:[{id:prior.id,fingerprint:digest(JSON.stringify(priorValue))}]};

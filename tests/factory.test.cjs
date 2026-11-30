@@ -52,7 +52,7 @@ test('display migration uses stored results and repeated page reads neither read
  const {id}=await seed();db.prepare('UPDATE workflow_discoveries SET display_json=NULL WHERE id=?').run(id);fs.rmSync(path.join(dir,'sessions'),{recursive:true});saveMissingWorkflowDisplays();
  const original=fs.readFileSync;let reads=0;fs.readFileSync=(...args)=>{reads++;throw Error('Factory must read the database only')};
  try{const changes=db.prepare('SELECT total_changes() n').get().n;for(let i=0;i<3;i++)assert.equal((await readFactory(undefined,signal())).proposals.length,1);assert.equal(reads,0);assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);}finally{fs.readFileSync=original;}
- await assert.rejects(readDiscovery(id,signal()));
+ assert.equal((await readDiscovery(id,signal())).id,id);
 });
 test('enrichment rejects uncited source revocation after its accounted planning callback',async()=>{
  const {readDiscovery}=require('../dist/factory/discovery'),{proposeEnrichment}=require('../dist/factory-enrichment');const {id}=await seed(),d=await readDiscovery(id,signal());let calls=0;
@@ -151,38 +151,25 @@ test('existing enrichment receipts keep their background ownership across the ad
  const {initProcessSchema}=require('../dist/db/process-schema');initProcessSchema(db);initProcessSchema(db);
  assert.deepEqual(db.prepare('SELECT * FROM workflow_enrichments').get(),before);
 });
-test('preparation rejects cross-folder evidence without hiding a saved workflow',async()=>{
- const a=path.join(dir,'one'),b=path.join(dir,'two');fs.mkdirSync(a);fs.mkdirSync(b);await seed([a,b]);await storedButNotValidEvidence();
-});
-test('changing a recorded folder affects preparation, not the saved display',async()=>{
- await seed();require('node:child_process').execFileSync('git',['init','-q',path.join(dir,'work')]);await storedButNotValidEvidence();
+test('saved workflows do not depend on filesystem metadata after preparation',async()=>{
+ const {id}=await seed(),before=await readDiscovery(id,signal());require('node:child_process').execFileSync('git',['init','-q',path.join(dir,'work')]);assert.deepEqual(await readDiscovery(id,signal()),before);
 });
 test('revoking an uncited original affects preparation, not the saved display',async()=>{
  await seed();db.prepare("UPDATE agent_entries SET active=0 WHERE session_id='episode-0' AND entry_id='4'").run();await storedButNotValidEvidence();
 });
-for(const column of ['input_key','recipe_version','model'])test(`preparation rejects changed comparison ${column}`,async()=>{
- const {id}=await seed();db.prepare(`UPDATE process_extractions SET ${column}='changed' WHERE id=?`).run(id);await storedButNotValidEvidence();
-});
-test('preparation checks comparison inputs without recomputing the saved display',async()=>{
- const {id}=await seed(),row=db.prepare('SELECT source_dependencies_json FROM process_extractions WHERE id=?').get(id),deps=JSON.parse(row.source_dependencies_json);
- deps.parents.reverse();deps.identities.reverse();db.prepare('UPDATE process_extractions SET source_dependencies_json=? WHERE id=?').run(JSON.stringify(deps),id);await storedButNotValidEvidence();
+test('saved comparisons do not require replaying their old recipe or input fingerprint',async()=>{
+ const {id}=await seed(),before=await readDiscovery(id,signal());db.prepare("UPDATE process_extractions SET input_key='old-input',recipe_version='old-recipe' WHERE id=?").run(id);assert.deepEqual(await readDiscovery(id,signal()),before);
 });
 test('session exclusion prevents new evidence use without deleting the saved workflow',async()=>{
  await seed();db.prepare("UPDATE agent_sessions SET included=0 WHERE id='episode-1'").run();await storedButNotValidEvidence();
 });
-test('changed original bytes affect preparation, not the saved workflow',async()=>{
- await seed();const file=path.join(dir,'sessions','episode-0.jsonl');const text=fs.readFileSync(file,'utf8');fs.writeFileSync(file,text.replace('Uncited dependency','Altered dependency'));await storedButNotValidEvidence();
+test('saved workflow reads do not reopen originals to compare unchanged records',async()=>{
+ const {id}=await seed(),before=await readDiscovery(id,signal());const read=fs.readFileSync;fs.readFileSync=()=>{throw Error('No original reads for a prepared workflow');};
+ try{assert.deepEqual(await readDiscovery(id,signal()),before);}finally{fs.readFileSync=read;}
 });
 test('stored display ignores legacy external paths while preparation rejects them',async()=>{
  const {id}=await seed();db.prepare('UPDATE process_extractions SET source_dependencies_json=? WHERE id=?').run(JSON.stringify({sources:[{kind:'historical',store:'/external.sqlite'}]}),id);
  await storedButNotValidEvidence();
-});
-test('changed parent output is rejected even when references remain valid',async()=>{
- const {parents}=await seed();const r=db.prepare('SELECT output_json FROM process_extractions WHERE id=?').get(parents[0].extraction),v=JSON.parse(r.output_json);v.fragments[0].goal='Different job';db.prepare('UPDATE process_extractions SET output_json=? WHERE id=?').run(JSON.stringify(v),parents[0].extraction);await storedButNotValidEvidence();
-});
-test('shared subprocedures are not promoted by a saved identity flag',async()=>{
- const {id}=await seed();const row=db.prepare('SELECT output_json FROM process_extractions WHERE id=?').get(id),v=JSON.parse(row.output_json);v.assessment.relation='shared_subprocedure';v.sameWorkflow=true;db.prepare('UPDATE process_extractions SET output_json=? WHERE id=?').run(JSON.stringify(v),id);
- const result=await readFactory(undefined,signal());assert.equal(result.proposals.length,1);assert.equal(result.unavailable,0);await assert.rejects(readDiscovery(id,signal()));
 });
 test('Factory rejects invalid cursors and cancellation without returning content',async()=>{
  for(const cursor of [0,-1,NaN,1.5])await assert.rejects(readFactory(cursor,signal()),/cursor/);

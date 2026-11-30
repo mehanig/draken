@@ -1,12 +1,12 @@
 import { digest } from '../sync/normalize';
-import { readWorkflowComparison, type LearningRow } from './learning-store';
+import { readLearningParents } from './episode-store';
 import { getDb } from '../db/schema';
 import type { Discovery } from '../factory-enrichment';
 import type { FactoryPage } from './types';
 import { readTaskProposal, type DiscoveryRow } from './task-store';
-import { consolidationReader } from './consolidation';
+import { readConsolidatedProposal } from './consolidation';
 
-/** Call only with freshly verified Factory output. No new search or extraction path. */
+/** Convert the saved workflow definition without repeating its preparation. */
 export function discoveryFromProposal(proposal: FactoryPage['proposals'][number]): Discovery {
   const workflow = proposal.task?.workflow || proposal.decision?.assessment.workflow;
   if ((!proposal.task && !proposal.decision?.sameWorkflow) || !workflow || proposal.location.kind === 'unavailable') throw Error('Verified workflow proposal required');
@@ -18,22 +18,15 @@ export function discoveryFromProposal(proposal: FactoryPage['proposals'][number]
 export async function readDiscovery(id: string, signal: AbortSignal): Promise<Discovery> {
   return discoveryFromProposal(await readProposal(id, signal));
 }
-export function proposalReader(signal: AbortSignal) {
-  const consolidated = consolidationReader(signal, read, proposal => discoveryFromProposal(proposal).revision);
-  async function read(id: string): Promise<FactoryPage['proposals'][number]> {
-    return await consolidated(id) || readOriginalProposal(id, signal);
-  }
-  return read;
-}
 export async function readProposal(id: string, signal: AbortSignal): Promise<FactoryPage['proposals'][number]> {
-  return proposalReader(signal)(id);
+  return await readConsolidatedProposal(id, signal) || readOriginalProposal(id, signal);
 }
 async function readOriginalProposal(id: string, signal: AbortSignal): Promise<FactoryPage['proposals'][number]> {
-  const saved = getDb().prepare('SELECT * FROM workflow_discoveries WHERE id=?').get(id) as DiscoveryRow | undefined;
+  const saved = getDb().prepare('SELECT * FROM workflow_discoveries WHERE id=?').get(id) as (DiscoveryRow & { display_json: string }) | undefined;
   if (!saved) throw Error('Workflow proposal unavailable');
   if (saved.origin === 'requested') return readTaskProposal(saved, signal);
-  const row = getDb().prepare("SELECT * FROM process_extractions WHERE id=? AND kind='comparison' AND status='completed'").get(id) as LearningRow | undefined;
+  const row = getDb().prepare("SELECT source_dependencies_json FROM process_extractions WHERE id=? AND kind='comparison' AND status='completed'").get(id) as { source_dependencies_json: string } | undefined;
   if (!row) throw Error('Workflow proposal unavailable');
-  const { decision, evidence, location } = await readWorkflowComparison(row, signal);
-  return { id: row.id, model: row.model, createdAt: row.created_at, decision, evidence, location };
+  await readLearningParents(JSON.parse(row.source_dependencies_json).parents, signal);
+  return JSON.parse(saved.display_json);
 }

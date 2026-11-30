@@ -25,7 +25,7 @@ Choose by the actual procedure, entry conditions and requested endpoint, not jus
 
 function receipt(run: WorkspaceRun): WorkflowStartResult {
   return { kind: 'started', workflowId: run.workflowId, runId: run.id, status: run.status,
-    message: `Factory run ${run.id} was accepted on ${run.ref}. Current status: ${run.status}. Starting a run does not establish completion.`,
+    message: `Factory run ${run.id} was accepted on ${run.ref}. Current status: ${run.status}.`,
     url: `/factory#workflow-${run.workflowId}` };
 }
 
@@ -72,8 +72,8 @@ export async function startWorkflowFromChat(input: {
     if (!proposals.length) return finish({ kind: 'blocked', message: 'There are no saved workflows to start. Create and prepare one in Factory first.' });
     const raw = await input.ask({ task: 'select_workflow_run', stage: 'workflow_launch', current_user_request: cleanText(user.question, Number.MAX_SAFE_INTEGER),
       discussion: evidenceDiscussion(syncId, turn.kind === 'text' ? turn.id : -1, turn.kind === 'voice' ? turn.id : -1),
-      repository: workspace.repository, locationKey: workspace.locationKey,
-      workflows: proposals.map(p => ({ id: p.id, aliases: p.aliases || [], location: p.location,
+      repository: workspace.repository,
+      workflows: proposals.map(p => ({ id: p.id, aliases: p.aliases || [], location: p.location.path,
         workflow: p.task?.workflow || p.decision?.assessment.workflow, status: p.enrichment?.status,
         inputs: p.enrichment?.value?.guidance.inputs || [] })),
       existing_runs: workspace.runs.map(r => ({ id: r.id, workflowId: r.workflowId, ref: r.ref, status: r.status })) }, prompt);
@@ -86,7 +86,7 @@ export async function startWorkflowFromChat(input: {
       || typeof selected.workflowId !== 'string' || typeof selected.ref !== 'string' || !selected.ref.trim()) throw Error('Invalid workflow-start selection');
     const proposal = proposals.find(p => p.id === selected.workflowId || p.aliases?.includes(selected.workflowId));
     if (!proposal) throw Error('Workflow selection must name a supplied saved identity');
-    if (proposal.location.key !== workspace.locationKey) return finish({ kind: 'blocked', message: 'That workflow belongs to a different repository. Select its repository in Factory before requesting execution.' });
+    if (proposal.location.path !== workspace.repository) return finish({ kind: 'blocked', message: 'That workflow belongs to a different repository. Select its repository in Factory before requesting execution.' });
     const enrichment = proposal.enrichment;
     if (enrichment?.status !== 'ready' || !enrichment.value) return finish({ kind: 'blocked', message: 'That workflow is not Ready. Prepare it in Factory before requesting execution.', workflowId: proposal.id, url: `/factory#workflow-${proposal.id}` });
     let values;
@@ -95,7 +95,7 @@ export async function startWorkflowFromChat(input: {
     const selection = { requestId: id, workflowId: proposal.id, ref: selected.ref, inputs: values };
     db.prepare('UPDATE workflow_launch_requests SET selection_json=? WHERE id=?').run(JSON.stringify(selection), id);
     check();
-    const run = await startWorkspace(selection, input.token, { signal, checkCurrent: check, revision: enrichment.value.workflow.revision });
+    const run = await startWorkspace(selection, input.token, { signal, checkCurrent: check });
     // Persist the run receipt even if the conversation was interrupted after launch.
     return finish(receipt(run));
   } catch (error) {
