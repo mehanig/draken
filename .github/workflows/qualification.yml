@@ -35,23 +35,20 @@ jobs:
       - name: Audit application, client and separately shipped private runtime
         run: |
           for directory in . client runtime/pi; do
-            for scope in production all; do
-              args=(); if [ "$scope" = production ]; then args+=(--omit=dev); fi
-              npm --prefix "$directory" audit "${args[@]}" --json > "$RUNNER_TEMP/audit.json" || test "$?" -eq 1
-              AUDIT_DIRECTORY="$directory" AUDIT_SCOPE="$scope" node <<'JS'
+            npm --prefix "$directory" audit --omit=dev --audit-level=low
+            npm --prefix "$directory" audit --json > "$RUNNER_TEMP/audit.json" || test "$?" -eq 1
+            node <<'JS'
           const report = JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/audit.json', 'utf8'));
           if (report.error || !report.vulnerabilities) throw Error('Audit did not return a vulnerability report');
           const findings = Object.values(report.vulnerabilities);
           const advisories = findings.flatMap(finding => finding.via).filter(via => typeof via === 'object');
-          const accepted = via =>
-            (process.env.AUDIT_SCOPE === 'all' && via.name === 'picomatch' && via.url === 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf') ||
-            (process.env.AUDIT_DIRECTORY === 'runtime/pi' && via.name === 'cross-spawn' && via.url === 'https://github.com/advisories/GHSA-ghv9-86vm-4v8m');
-          if ((findings.length && !advisories.length) || advisories.some(via => !accepted(via))) {
+          // Approved dev-only exception: unpatched picomatch ReDoS in knip/Vite.
+          // Strict production audit above also blocks this advisory if it becomes shipped.
+          if ((findings.length && !advisories.length) || advisories.some(via => via.name !== 'picomatch' || via.url !== 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf')) {
             console.error(report); process.exit(1);
           }
-          for (const via of advisories) console.warn(`Accepted ${via.url} in ${process.env.AUDIT_DIRECTORY} (${process.env.AUDIT_SCOPE}); remove this exception when a compatible fix is available.`);
+          if (advisories.length) console.warn('Accepted dev-only GHSA-fc5q-39xc-vjpf; remove this exception when patched.');
           JS
-            done
           done
       - name: Fresh production-only package and lifecycle
         run: node tests/package-smoke.cjs
