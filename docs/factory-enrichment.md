@@ -14,13 +14,11 @@ Text and voice share the same application operation. Native history lookup remai
 
 ## Start a saved workflow from chat or voice
 
-Development change after 0.15.5: explicitly request a saved workflow, its branch/ref, required inputs and delivery scope in the existing conversation. For example: “Run the implementation workflow on feature/chat-launch, with these acceptance criteria; validate only, do not deploy.” Missing details or ambiguous workflow choices produce a clarification. A complete explicit request needs no additional confirmation.
+Ask in chat or voice to run a saved workflow, giving the branch or commit, any required inputs and the delivery scope. For example: “Run the implementation workflow on feature/chat-launch; validate only, do not deploy.” Draken asks a question if a detail is missing or more than one workflow fits.
 
-Text and voice share `src/factory/start-from-chat.ts`, which selects from saved Factory records and invokes the same start operation as the Run button. It does not search original history to select a saved workflow, create/enrich another workflow, change the configured repository, or expand execution scope. Normal chat/call readiness and authenticated Factory/Docker/Pi configuration still apply. Actual user turns require an explicit answer/create/start/clarify decision from the configured final model. Asking to do engineering work can select a workflow without saying the word “workflow”; saving a reusable procedure is a separate action. Missing or invalid decisions fail rather than silently becoming history questions. Action recognition and workflow selection use the conversation allowance, with no additional routing call; evidence selection remains on the summary model. The execution session retains its existing separate allowance.
+Text and voice both use `src/factory/start-from-chat.ts`, which picks a workflow from the saved catalog and calls the same start operation as the Run button. The final model makes the answer/create/start/clarify decision for each user turn and picks the workflow, using the conversation's call allowance. The reply contains the run ID and a Factory link; an accepted run is not a finished run. Each attempt is saved in `workflow_launch_requests` (without the login token), so a repeated delivery does not pay for selection again or start a second run.
 
-The application returns the actual run ID, status and Factory link. Starting is not completion. Durable `workflow_launch_requests` records bind attempts to actual user turns and retain model responses, selected inputs and results without storing authentication tokens. Repeated delivery never automatically repeats a paid selection or launch; an interrupted attempt without a confirmed run remains explicit rather than being replayed.
-
-Stop or a superseding turn before launch prevents execution. Once Factory accepts the run, its lifetime is separate: closing chat, ending voice or stopping speech does not cancel it. Use Factory's existing cancellation controls. No conversational cancellation, progress narration or automatic completion announcements are added. The native history backend remains read-only; only actual user turns can authorize this separate application action.
+Stop or a newer turn before launch cancels the request. After launch, closing the chat or call does not cancel the run; use Factory's Cancel button.
 
 ## Background task reconstruction
 
@@ -42,9 +40,9 @@ The container uses normal Docker bridge networking, without application domain, 
 
 ## Saved execution history
 
-Factory shows runs under the workflow's execution section, including status, stages and View log. Execution receipts remain in `~/.draken/factory-workspaces/<run-id>/`; conversational launch attempts are stored separately in `workflow_launch_requests` and are not the final execution status.
+Runs appear under their workflow in Factory, with status, stages and View log. Run files are in `~/.draken/factory-workspaces/<run-id>/`.
 
-The configured repository's canonical path associates runs and workflows. Device numbers, inodes and creation timestamps no longer determine identity. Existing run receipts are not rewritten: older runs use the repository path in their saved snapshot metadata, or stored workflow location when no snapshot exists. History and logs remain readable when Docker or the execution agent is unavailable. Linked worktrees share their common repository; unrelated clones do not.
+Runs and workflows are matched to the configured repository by its canonical path. Older runs without a saved path use the path from their source snapshot or workflow. History and logs stay visible when Docker or the agent is unavailable.
 
 ## Host configuration
 

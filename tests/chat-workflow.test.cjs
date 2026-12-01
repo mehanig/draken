@@ -136,7 +136,7 @@ test('native actual user turn invokes the same creation service and delivers a s
 const startQuestion='Run the saved parser workflow on main to its review-ready PR endpoint.';
 async function launchFixture(){
  await chat();const proposal=(await readFactory(undefined,signal())).proposals[0],started=[];
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),locationKey:proposal.location.key,maxCalls:16,runs:started.map(x=>x.run)});
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:started.map(x=>x.run)});
  workspace.startWorkspace=async(body,token,options)=>{options.signal.throwIfAborted();options.checkCurrent();assert.equal(token,'test-session-token');const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',inputs:body.inputs};started.push({body,run,options});return run;};
  control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'main',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  return {proposal,started};
@@ -205,9 +205,9 @@ test('declined execution never starts, even when initial action recognition was 
  assert.equal(started.length,0);
 });
 test('non-ready, different-repository and unknown workflow selections do not launch',async()=>{
- const {proposal,started}=await launchFixture();workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:'other',locationKey:'other',maxCalls:16,runs:[]});
+ const {proposal,started}=await launchFixture();workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:'other',maxCalls:16,runs:[]});
  await startChat();assert.equal(lastStart().result.kind,'blocked');
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),locationKey:proposal.location.key,maxCalls:16,runs:[]});
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:[]});
  db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();await startChat();assert.match(lastStart().result.message,/not Ready/);
  control.workflowRunSelection.workflowId='f'.repeat(64);fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();assert.equal(lastStart().result.kind,'failed');assert.ok(lastStart().row.raw_output);assert.equal(started.length,0);
 });
@@ -287,7 +287,6 @@ test('real Factory text and native voice launches complete disposable container 
    assert.equal(run.status,'completed',run.detail);assert.equal(run.modelCalls,2);
    const dir=path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces',run.id),patch=fs.readFileSync(path.join(dir,'work/changes.patch'),'utf8');assert.match(patch,/chat-launched.txt/);assert.match(patch,/workflow started from conversation/);
    assert.equal(git('status','--porcelain'),'');assert.equal(fs.existsSync(path.join(repo,'chat-launched.txt')),false);
-   console.log(JSON.stringify({qualification:`${channel}-to-real-Factory-container`,status:run.status,executionCalls:run.modelCalls,realProviderCalls:0,hostCheckoutUnchanged:true,patchRetained:true}));
   }
   assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_launch_requests').get().n,2);
  }finally{await workspace.stopWorkspaces();}

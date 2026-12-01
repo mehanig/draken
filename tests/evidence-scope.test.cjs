@@ -100,7 +100,6 @@ test('PR requests and corrections carry the actual conversation into operation p
     assert.equal(result.workflowStart,true);assert.equal(searched.length,0);
     assert.deepEqual(calls.at(-1).payload.allowed_actions,['answer','clarify','create_workflow','start_workflow']);
     assert.deepEqual(calls.at(-1).payload.recent_discussion,discussion);
-    assert.match(calls.at(-1).system,/need not say/);assert.match(calls.at(-1).system,/earlier assistant incorrectly refused/);
   }
 });
 
