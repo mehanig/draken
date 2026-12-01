@@ -17,8 +17,8 @@ export async function readTaskProposal(row: DiscoveryRow, signal: AbortSignal): 
   const task = taskWorkflow(row.output_json, packet.records);
   if ('kind' in task) throw Error('Task discovery is incomplete');
   const record = packet.records.find(r => r.ref === task.repositoryRef)!;
-  const location = workflowLocation(record.workspace);
-  if (location.kind === 'unavailable' || JSON.stringify(location) !== JSON.stringify(sources.location)) throw Error('Task repository changed or is unavailable');
+  const current = workflowLocation(record.workspace), location = sources.location;
+  if (current.kind === 'unavailable' || current.kind !== location.kind || current.path !== location.path) throw Error('Task repository changed or is unavailable');
   signal.throwIfAborted();
   const request = JSON.parse(row.request_json);
   return { id: row.id, model: row.model, createdAt: row.created_at, location, decision: null,

@@ -6,9 +6,9 @@ This guide describes Draken 0.8.1, not the older Docker/task dashboard or a clai
 
 Draken helps you understand work spread across pi coding sessions. You collect new activity into a **sync**: a conversation attached to a fixed selection of pointer-backed evidence. Draken prepares a briefing, lets you discuss it, and keeps the conversation for later.
 
-It can read coding history, summarize it, and save its own records. It cannot use a model to run commands, edit your projects, deploy work, or decide that you have reviewed something.
+The original companion reads coding history, summarizes it, and saves its own records without changing projects or deciding that you reviewed something. Later Factory versions add explicit user-authorized workflow execution in a Docker workspace through one Pi session. The development chat/voice launch path uses that same executor, not the read-only evidence backend; see [the launch plan](docs/chat-workflow-execution-plan.md) and [Factory guide](docs/factory-enrichment.md).
 
-**“Read-only” describes its access to your coding work.** Draken still writes its own database when you start a sync, talk, save notes, or mark a snapshot reviewed.
+**“Read-only” describes history preparation and ordinary discussion, not an explicitly authorized Factory run.** Draken still writes its own database when you start a sync, talk, save notes, or mark a snapshot reviewed.
 
 ## 2. The main pieces
 

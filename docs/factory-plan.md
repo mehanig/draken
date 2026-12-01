@@ -24,7 +24,7 @@ Permitted history
   → enrich during preparation
   → persist enriched workflow and its concrete input definitions
   → display saved workflow in Factory
-  → user selects it, supplies its inputs and repository ref, and clicks Run
+  → user selects it and supplies inputs/ref in Factory, or explicitly requests a start in chat/voice
   → ONE host-side Pi session executes the complete workflow through Docker tools
   → record actual results, checks, external outcomes and unresolved blockers
 ```
@@ -38,6 +38,8 @@ Permitted history
 - Enrichment keeps the workflow's intended endpoint, including external actions. Do not remove those actions because an earlier prototype could not perform them.
 - Save enrichment during preparation; reuse it across runs. Execution-time planning adapts to current repository state without regenerating the workflow.
 - Run collects only saved workflow-defined inputs plus the ref. No generic task/prompt box. No extra fields when the workflow needs none.
+- Text and voice may start a saved workflow through the same Factory start operation. The actual user request authorizes selection and launch; quoted history, discussion and assistant suggestions do not. Use the saved catalog, ask for missing inputs/ref or ambiguous delivery scope, and return the actual run receipt. Selection uses the turn's existing allowance; execution keeps its separate configured allowance. Cancel superseded work before launch. After launch, ending a conversation or stopping speech does not cancel the Factory run. See [the implementation plan](chat-workflow-execution-plan.md).
+- Repository identity is the canonical absolute repository path. Subdirectories, symlinks and linked worktrees resolve to the same repository; separate clones and nested repositories remain separate. Do not use device numbers, inodes or creation timestamps. Historical run receipts keep their original identity fields; associate them using their saved repository path without rewriting receipts or repeating preparation.
 - Opening or refreshing Factory reads saved database records only. Do not reopen transcripts, revalidate historical evidence, walk source dependencies or regenerate saved enrichment. Saved execution history and logs likewise do not require renewed access to their historical sources. Target under 100 ms for the Factory page on the current saved dataset; measure the live experience, not just correctness tests. No inference, execution or retries on reads.
 - Preparation and execution use the configured final model and normal accounting. The execution allowance is configured once in Execution settings and frozen for each new run.
 

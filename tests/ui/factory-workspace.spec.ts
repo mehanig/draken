@@ -1,11 +1,11 @@
 import { test, expect } from '@playwright/test';
 const enrichment = { status: 'ready', value: { guidance: { inputs: [{ name: 'version', label: 'Release version', description: 'Published version to verify', required: true }], steps: [{ step: 1, approach: 'Inspect published contents', checks: ['Verify package version'] }], review: ['Review release checks'], completion: ['Confirm published version'], risks: [] }, requirements: ['Do not publish'] } };
 const proposal = { id: 'a'.repeat(64), enrichment, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
-const state = () => ({ maxCalls: 16, available: true, agentAvailable: true, locationKey: 'repo', repository: '/parser', runs: [] as any[] });
+const state = () => ({ maxCalls: 16, available: true, agentAvailable: true, repository: '/parser', runs: [] as any[] });
 
 test('workflow inputs replace the prompt box; refresh only reads saved results', async ({ page }) => {
   const data = state(); let posts = 0;
-  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal, { ...proposal, id: 'b'.repeat(64), location: { ...proposal.location, key: 'other' } }], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal, { ...proposal, id: 'b'.repeat(64), location: { ...proposal.location, key: 'other', path: '/other/parser' } }], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: data });
     posts++; const body = route.request().postDataJSON(); expect(body.workflowId).toBe(proposal.id); expect(body.inputs).toEqual({ version: '0.10.1' }); expect(body.task).toBeUndefined();
@@ -34,6 +34,20 @@ test('a consolidated workflow retains execution history from its original IDs wi
   await page.goto(`/factory#workflow-${old}`);
   await expect(page.getByText('Original failed attempt retained')).toBeVisible();await page.getByRole('button', { name: 'View log' }).click();await expect(page.getByText('Original execution log')).toBeVisible();
   expect(writes).toEqual([]);
+});
+
+test('legacy keys share one repository group and history stays visible without an execution environment or ready enrichment', async ({ page }) => {
+  const data=state(),writes:string[]=[];data.available=false;data.agentAvailable=false;
+  data.runs=[{id:'retained',workflowId:proposal.id,ref:'feature',status:'blocked',detail:'GitHub credentials were not configured',createdAt:new Date().toISOString(),stages:[],modelCalls:2,patchBytes:0}];
+  const items=[{...proposal,enrichment:{status:'failed'},location:{...proposal.location,key:'old-inode'}},{...proposal,id:'b'.repeat(64),location:{...proposal.location,key:'new-inode'}}];
+  page.on('request',request=>{if(!['GET','HEAD'].includes(request.method()))writes.push(request.url());});
+  await page.route('**/api/factory',route=>route.fulfill({json:{proposals:items,nextCursor:null,learning:'enabled'}}));
+  await page.route('**/api/factory/workspaces',route=>route.fulfill({json:data}));
+  await page.route('**/api/factory/workspaces/retained/log',route=>route.fulfill({json:{text:'Retained execution output'}}));
+  await page.setViewportSize({width:390,height:900});await page.goto(`/factory#workflow-${proposal.id}`);
+  await expect(page.locator('.factory-group')).toHaveCount(1);await expect(page.getByText('GitHub credentials were not configured')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Run',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'View log'}).click();await expect(page.getByText('Retained execution output')).toBeVisible();expect(writes).toEqual([]);
 });
 
 test('prepare once, then reuse defined inputs for multiple runs without enrichment calls', async ({ page }) => {

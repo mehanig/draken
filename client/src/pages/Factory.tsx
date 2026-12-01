@@ -51,8 +51,8 @@ export function Factory() {
   }
   const groups = new Map<string, { location: FactoryPage['proposals'][number]['location']; proposals: FactoryPage['proposals'] }>();
   for (const proposal of data?.proposals || []) {
-    if (!groups.has(proposal.location.key)) groups.set(proposal.location.key, { location: proposal.location, proposals: [] });
-    groups.get(proposal.location.key)!.proposals.push(proposal);
+    if (!groups.has(proposal.location.path)) groups.set(proposal.location.path, { location: proposal.location, proposals: [] });
+    groups.get(proposal.location.path)!.proposals.push(proposal);
   }
   return <main className="factory-page" aria-label="Factory" aria-busy={loading}>
     <div className="factory-heading"><h1>Factory</h1>
@@ -67,7 +67,7 @@ export function Factory() {
       {!!data.preparationErrors && <p className="muted small" role="status">{data.preparationErrors.toLocaleString()} preparation error{data.preparationErrors === 1 ? '' : 's'} recorded. <a href="/settings">Preparation settings</a>.</p>}
       {data.unavailable > 0 && <p className="muted small" role="status">{data.unavailable} saved {data.unavailable === 1 ? 'result' : 'results'} unavailable</p>}
       {!data.proposals.length && <section className="factory-card"><h2>No workflows yet</h2></section>}
-      {[...groups.values()].map(group => <section className="factory-group" key={group.location.key} aria-label={group.location.path}>
+      {[...groups.values()].map(group => <section className="factory-group" key={group.location.path} aria-label={group.location.path}>
         <header className="factory-group-heading"><div className="factory-line"><h2>{group.location.name}</h2>
           <span className="muted small">{group.location.kind === 'repository' ? 'Git repository' : group.location.kind === 'folder' ? 'Not a Git repository' : 'Location unavailable'}</span>
           <span className="muted small factory-group-count">{group.proposals.length} {group.proposals.length === 1 ? 'proposal' : 'proposals'}</span></div>
@@ -103,11 +103,11 @@ export function Factory() {
             <h3>Completion</h3><ul>{proposal.enrichment.value.guidance.completion.map((item, i) => <li key={i}>{item}</li>)}</ul>
             {!!proposal.enrichment.value.guidance.risks.length && <><h3>Execution risks</h3><ul>{proposal.enrichment.value.guidance.risks.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
             <details><summary>Host requirements</summary><ul>{proposal.enrichment.value.requirements.map((item, i) => <li key={i}>{item}</li>)}</ul></details>
-            <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} locationKey={group.location.key} inputs={proposal.enrichment.value.guidance.inputs} />
           </> : <section aria-label="Workflow preparation"><p role="status">{preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing workflow…' : proposal.enrichment?.status === 'failed' ? 'Enrichment failed. The attempt is retained.' : 'Awaiting enrichment — not ready to run.'}</p>
             <button type="button" disabled={!!preparing || proposal.enrichment?.status === 'running'} onClick={() => void prepare(proposal.id, proposal.enrichment?.status === 'failed')}>{proposal.enrichment?.status === 'failed' ? 'Retry enrichment' : 'Enrich workflow'}</button>
             <p className="muted small">One preparation call. Saved guidance is reused across tasks.</p>
           </section>}
+          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path} inputs={proposal.enrichment?.value?.guidance.inputs} />
           <details><summary>Evidence</summary>
             <p>{proposal.task?.reason || proposal.decision?.assessment.reason}</p>
             {proposal.task && <p>Requested scope: {proposal.task.request}</p>}

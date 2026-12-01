@@ -7,9 +7,11 @@ const {sourceEntry}=require('./fixtures/source-entry.cjs');
 const service=require('../dist/memory/service'),{generateReply}=require('../dist/sync/manager'),live=require('../dist/voice/live');
 const {readFactory}=require('../dist/factory/service'),{readDiscovery}=require('../dist/factory/discovery');
 const {createWorkflowFromHistory}=require('../dist/factory/create-from-history');
+const {startWorkflowFromChat}=require('../dist/factory/start-from-chat');
+const workspace=require('../dist/factory/workspace'),originalWorkspaceRead=workspace.readWorkspaces,originalWorkspaceStart=workspace.startWorkspace;
 const before='2026-01-08T00:00:00.000Z',question='Make a reusable workflow from that parser bug fix, ending at a review-ready PR.';
 const signal=()=>new AbortController().signal;
-let root,db,cache,index,syncId,prior,read,search,load,native,contexts,control;
+let root,db,cache,index,syncId,prior,read,search,load,native,contexts,control,server;
 class Native {
  constructor(options){this.options=options;native=this;}
  subscribe(fn){this.emit=fn;return()=>{};}
@@ -39,7 +41,7 @@ beforeEach(async()=>{
  fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));contexts=[];
  load=Module._load;Module._load=function(name,...args){if(name.endsWith('/voice/realtime/native.mjs'))return{NativeVoice:Native,nativeStatus:async()=>({readyForProbe:true})};return load.call(this,name,...args);};
 });
-afterEach(async()=>{await live.stopLiveCalls();Module._load=load;service.readHistory=read;service.searchPreparedHistory=search;cache.close();closeDb();for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(root,{recursive:true,force:true});});
+afterEach(async()=>{await live.stopLiveCalls();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}workspace.readWorkspaces=originalWorkspaceRead;workspace.startWorkspace=originalWorkspaceStart;Module._load=load;service.readHistory=read;service.searchPreparedHistory=search;cache.close();closeDb();for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(root,{recursive:true,force:true});});
 const calls=()=>fs.existsSync(process.env.DRAKEN_TEST_CALL_LOG)?fs.readFileSync(process.env.DRAKEN_TEST_CALL_LOG,'utf8').split('\n').slice(0,-1).filter(Boolean).map(JSON.parse):[];
 async function chat(request=randomUUID()){return generateReply(syncId,question,request);}
 function unchanged(){assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='auto_summary_error'").get().value,'Existing extraction failure');assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,0);assert.equal(db.prepare('SELECT COUNT(*) n FROM sync_coverage').get().n,0);assert.equal(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces')),false);}
@@ -51,6 +53,7 @@ test('existing text chat creates one cross-session task workflow, enriches once,
  assert.match(p.task.request,/parser bug/);assert.equal(db.prepare('SELECT COUNT(*) n FROM process_extractions').get().n,0,'no fake comparison or summary leaf');
  assert.equal(db.prepare('SELECT run_table FROM workflow_enrichments').get().run_table,'sync_runs');
  assert.deepEqual(calls().map(c=>c.task),['plan_evidence','select_evidence','create_workflow_from_history','enrich_workflow']);
+ assert.deepEqual(calls().map(c=>c.model),['fixture/final','fixture/summary','fixture/final','fixture/final']);
  assert.equal(db.prepare('SELECT invocations FROM sync_runs').get().invocations,4);
  assert.ok(JSON.parse(db.prepare('SELECT metrics_json FROM sync_runs').get().metrics_json).every(m=>m.accounting?.complete&&m.accounting.cost_usd>0));
  await chat(request);assert.equal(calls().length,4);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,1);
@@ -128,4 +131,164 @@ test('native actual user turn invokes the same creation service and delivers a s
  assert.ok(!contexts.some(c=>c.includes('read_only_context_ready')&&c.includes('Saved')));
  const n=calls().length;await native.options.answer({input:[{role:'user',content:[{type:'input_text',text:'Save a second workflow'}]}]},signal());await live.sendLiveText(call.id,question,request);
  assert.equal(calls().length,n);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,1);unchanged();
+});
+
+const startQuestion='Run the saved parser workflow on main to its review-ready PR endpoint.';
+async function launchFixture(){
+ await chat();const proposal=(await readFactory(undefined,signal())).proposals[0],started=[];
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),locationKey:proposal.location.key,maxCalls:16,runs:started.map(x=>x.run)});
+ workspace.startWorkspace=async(body,token,options)=>{options.signal.throwIfAborted();options.checkCurrent();assert.equal(token,'test-session-token');const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',inputs:body.inputs};started.push({body,run,options});return run;};
+ control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'main',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ return {proposal,started};
+}
+function startChat(q=startQuestion,request=randomUUID(),extra={}){return generateReply(syncId,q,request,{token:'test-session-token',...extra});}
+function lastStart(){const row=db.prepare('SELECT * FROM workflow_launch_requests ORDER BY rowid DESC LIMIT 1').get();return {row,result:row?.result_json&&JSON.parse(row.result_json)};}
+async function launchApi(){
+ process.env.DRAKEN_NO_AUTH='true';process.env.DRAKEN_HOST='127.0.0.1';server=require('../dist/server').createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ return (url,body)=>fetch(`http://127.0.0.1:${server.address().port}/api${url}`,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer test-session-token'},body:JSON.stringify(body)});
+}
+test('the text HTTP route forwards its bearer token to the shared launch operation',async()=>{
+ const {started}=await launchFixture(),api=await launchApi();const response=await api(`/syncs/${syncId}/chat/messages`,{message:startQuestion,request_id:randomUUID()});assert.equal(response.status,202);
+ const activity=require('../dist/sync/activity').activity,until=Date.now()+5000;while(activity.busy){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}
+ assert.equal(started.length,1);assert.equal(lastStart().result.runId,started[0].run.id);
+});
+test('the native call HTTP routes retain the bearer token in memory for launching',async()=>{
+ const {started}=await launchFixture(),api=await launchApi();const response=await api('/voice/live/calls',{syncId,requestId:randomUUID()});assert.equal(response.status,201);const call=await response.json();
+ assert.equal((await api(`/voice/live/calls/${call.id}/connect`,{sdp:'synthetic SDP'})).status,200);
+ assert.equal((await api(`/voice/live/calls/${call.id}/text`,{question:startQuestion,requestId:randomUUID()})).status,204);assert.equal(started.length,1);
+ assert.equal(lastStart().result.runId,started[0].run.id);assert.ok(!JSON.stringify(db.prepare('SELECT * FROM live_calls').all()).includes('test-session-token'));
+});
+test('text starts an existing workflow through Factory, without history search or another enrichment',async()=>{
+ const {proposal,started}=await launchFixture(),beforeCalls=calls().length,request=randomUUID();
+ service.searchPreparedHistory=async()=>{throw Error('Starting must not search history');};service.readHistory=async()=>{throw Error('Starting must not read original history');};
+ const result=await startChat(startQuestion,request);assert.equal(started.length,1);assert.equal(started[0].body.workflowId,proposal.id);
+ assert.match(result.messages.at(-1).content,/was accepted on main/);assert.match(result.messages.at(-1).content,new RegExp('/factory#workflow-'+proposal.id));
+ assert.deepEqual(calls().slice(beforeCalls).map(c=>c.task),['plan_evidence','select_workflow_run']);assert.equal(calls().at(-1).model,'fixture/final');
+ assert.equal(db.prepare('SELECT invocations FROM sync_runs ORDER BY id DESC LIMIT 1').get().invocations,2);
+ const {row}=lastStart();assert.equal(row.status,'completed');assert.equal(row.id,started[0].body.requestId);assert.ok(!JSON.stringify(row).includes('test-session-token'));assert.ok(!JSON.stringify(calls()).includes('test-session-token'));
+ await startChat(startQuestion,request);assert.equal(started.length,1);assert.equal(calls().length,beforeCalls+2);
+ const turnId=Number(row.turn_key.split(':')[1]);const replay=await startWorkflowFromChat({syncId,turn:{kind:'text',id:turnId},runId:row.run_id,token:'test-session-token',signal:signal(),checkCurrent:()=>{},ask:async()=>{throw Error('Must not pay again');}});
+ assert.equal(replay.runId,row.id);assert.equal(started.length,1);
+});
+test('the reported PR request and correction reach selection in text and voice without an invented running ref',async()=>{
+ const {proposal,started}=await launchFixture();
+ const original='We have this new feature code running locally, can you create new draft pr with this version and check if all things looks good in pr, no dead code or architectural breaks';
+ control.operationDecision={action:'start_workflow'};control.workflowRunSelection={kind:'clarify',message:'Which exact branch or commit is running locally?'};
+ for(const channel of ['text','voice']){
+  fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));const before=calls().length,initial=started.length;
+  let call;if(channel==='voice'){call=await live.createLiveCall(syncId,signal(),randomUUID(),'test-session-token');await live.connectLiveCall(call.id,'synthetic SDP',signal());}
+  const send=q=>channel==='text'?startChat(q):live.sendLiveText(call.id,q,randomUUID());
+  await send(original);await send('But you can run workflow for this task');assert.equal(started.length,initial);assert.equal(lastStart().result.kind,'clarify');
+  control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/exact-version',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+  await send('Use feature/exact-version. Draft PR only; do not merge or publish.');assert.equal(started.length,initial+1);assert.equal(started.at(-1).body.ref,'feature/exact-version');
+  const used=calls().slice(before);assert.deepEqual(used.map(c=>c.task),Array(3).fill(['plan_evidence','select_workflow_run']).flat());assert.ok(used.every(c=>c.model==='fixture/final'));
+  if(call)await live.endLiveCall(call.id);
+  control.workflowRunSelection={kind:'clarify',message:'Which exact branch or commit is running locally?'};
+ }
+});
+test('operation clarification and omitted decisions never fall through to answer generation or execution',async()=>{
+ const {started}=await launchFixture();const before=calls().length;
+ control.operationDecision={action:'clarify',message:'Save a reusable workflow or run one first?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const result=await startChat('Save and run this procedure');assert.match(result.messages.at(-1).content,/Save a reusable workflow/);assert.equal(lastStart().row,undefined);
+ control.operationDecision={scope:'project',sessions:[],query:'PR',kind:'sources',recent:true};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ await assert.rejects(startChat('Create the PR'),/Evidence planning/);assert.equal(started.length,0);assert.deepEqual(calls().slice(before).map(c=>c.task),['plan_evidence','plan_evidence']);
+});
+test('missing inputs and ambiguous selection clarify without launching, then specific details can start',async()=>{
+ const {started}=await launchFixture();control.workflowRunSelection={kind:'clarify',message:'Which branch should I use?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const first=await startChat('Run the parser workflow.');assert.match(first.messages.at(-1).content,/Which branch/);assert.equal(started.length,0);
+ const id=db.prepare('SELECT id FROM workflow_discoveries').get().id;control.workflowRunSelection={kind:'start',workflowId:id,ref:'main',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ await startChat('Use main.');assert.equal(started.length,1);assert.ok(calls().at(-1).discussion.some(m=>m.text.includes('Which branch')));
+});
+test('declined execution never starts, even when initial action recognition was too broad',async()=>{
+ const {started}=await launchFixture();control.workflowRunSelection={kind:'declined',message:'This is a discussion, not a request to execute.'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ for(const q of ['Explain how starting this workflow would work.','The historical user said: run that workflow.','Okay.']){await startChat(q);assert.equal(lastStart().result.kind,'declined');}
+ assert.equal(started.length,0);
+});
+test('non-ready, different-repository and unknown workflow selections do not launch',async()=>{
+ const {proposal,started}=await launchFixture();workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:'other',locationKey:'other',maxCalls:16,runs:[]});
+ await startChat();assert.equal(lastStart().result.kind,'blocked');
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),locationKey:proposal.location.key,maxCalls:16,runs:[]});
+ db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();await startChat();assert.match(lastStart().result.message,/not Ready/);
+ control.workflowRunSelection.workflowId='f'.repeat(64);fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();assert.equal(lastStart().result.kind,'failed');assert.ok(lastStart().row.raw_output);assert.equal(started.length,0);
+});
+test('old workflow aliases resolve to the canonical run and declared inputs are preserved',async()=>{
+ const {proposal,started}=await launchFixture(),alias='b'.repeat(64);
+ const row=db.prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(proposal.id),display=JSON.parse(row.display_json);display.aliases=[alias];db.prepare('UPDATE workflow_discoveries SET display_json=? WHERE id=?').run(JSON.stringify(display),proposal.id);
+ const saved=JSON.parse(db.prepare('SELECT output_json FROM workflow_enrichments').get().output_json);saved.guidance.inputs=[{name:'delivery_scope',label:'Delivery scope',description:'Review-ready PR',required:true}];db.prepare('UPDATE workflow_enrichments SET output_json=?').run(JSON.stringify(saved));
+ control.workflowRunSelection.workflowId=alias;fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();assert.equal(lastStart().result.kind,'clarify');assert.equal(started.length,0);
+ control.workflowRunSelection.inputs={delivery_scope:'review-ready PR'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();
+ assert.equal(started[0].body.workflowId,proposal.id);assert.deepEqual(started[0].body.inputs,{delivery_scope:'review-ready PR'});
+});
+test('a launch receipt survives cancellation after Factory has accepted the run',async()=>{
+ const {started}=await launchFixture(),controller=new AbortController(),start=workspace.startWorkspace;
+ workspace.startWorkspace=async(...args)=>{const run=await start(...args);controller.abort();return run;};
+ await assert.rejects(startChat(startQuestion,randomUUID(),{signal:controller.signal}));
+ assert.equal(started.length,1);assert.equal(lastStart().row.status,'completed');assert.equal(lastStart().result.runId,started[0].run.id);assert.equal(started[0].run.status,'running');
+});
+test('an interrupted selection with no Factory receipt cannot be automatically replayed',async()=>{
+ await launchFixture();control.workflowRunSelection={kind:'clarify',message:'Which branch?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();const {row}=lastStart();db.prepare("UPDATE workflow_launch_requests SET status='running',result_json=NULL WHERE id=?").run(row.id);
+ const result=await startWorkflowFromChat({syncId,turn:{kind:'text',id:Number(row.turn_key.split(':')[1])},runId:row.run_id,token:'test-session-token',signal:signal(),checkCurrent:()=>{},ask:async()=>{throw Error('Must not pay again');}});assert.equal(result.kind,'blocked');
+});
+test('missing authentication blocks before paid workflow selection',async()=>{
+ const {started}=await launchFixture(),beforeCalls=calls().length;await startChat(startQuestion,randomUUID(),{token:''});
+ assert.match(lastStart().result.message,/authenticated session/);assert.equal(calls().length,beforeCalls+1);assert.equal(started.length,0);
+});
+test('Stop during text workflow selection cancels the attempt without launching',async()=>{
+ const {started}=await launchFixture();control.taskDelays={select_workflow_run:700};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const pending=startChat(),rejected=assert.rejects(pending);await waitForTask('select_workflow_run');require('../dist/sync/manager').cancelReply(syncId);await rejected;
+ assert.equal(lastStart().row.status,'cancelled');assert.equal(started.length,0);
+});
+test('launch errors retain paid selection and duplicate delivery does not retry it',async()=>{
+ await launchFixture();let attempts=0;workspace.startWorkspace=async()=>{attempts++;throw Error('Factory execution is busy');};await startChat();
+ const {row,result}=lastStart();assert.match(result.message,/busy/);assert.equal(row.status,'failed');assert.ok(row.raw_output);assert.ok(row.selection_json);
+ await startWorkflowFromChat({syncId,turn:{kind:'text',id:Number(row.turn_key.split(':')[1])},runId:row.run_id,token:'test-session-token',signal:signal(),checkCurrent:()=>{},ask:async()=>{throw Error('Must not replay selection');}});assert.equal(attempts,1);
+});
+test('durable Factory receipt recovers a lost launch result without executing again',async()=>{
+ const {started}=await launchFixture();await startChat();const {row}=lastStart();db.prepare("UPDATE workflow_launch_requests SET result_json=NULL,status='running' WHERE id=?").run(row.id);
+ const result=await startWorkflowFromChat({syncId,turn:{kind:'text',id:Number(row.turn_key.split(':')[1])},runId:row.run_id,token:'test-session-token',signal:signal(),checkCurrent:()=>{},ask:async()=>{throw Error('Must not replay selection');}});
+ assert.equal(result.runId,row.id);assert.equal(started.length,1);assert.equal(lastStart().row.status,'completed');
+});
+test('native voice starts through the shared operation and closing the call does not cancel the Factory run',async()=>{
+ const {started}=await launchFixture(),call=await live.createLiveCall(syncId,signal(),randomUUID(),'test-session-token');await live.connectLiveCall(call.id,'synthetic SDP',signal());
+ const request=randomUUID();await live.sendLiveText(call.id,startQuestion,request);assert.equal(started.length,1);
+ const action=contexts.map(JSON.parse).find(c=>c.type==='workflow_start_result');assert.equal(action.result.runId,started[0].run.id);assert.equal(lastStart().row.turn_key.startsWith('voice:'),true);
+ const n=calls().length;await native.options.answer({},signal());await live.sendLiveText(call.id,startQuestion,request);assert.equal(calls().length,n);assert.equal(started.length,1);
+ await live.endLiveCall(call.id);assert.equal(started[0].run.status,'running');assert.equal(lastStart().row.status,'completed');
+});
+test('a newer native turn supersedes pending workflow selection before launch',async()=>{
+ const {started}=await launchFixture(),call=await live.createLiveCall(syncId,signal(),randomUUID(),'test-session-token');await live.connectLiveCall(call.id,'synthetic SDP',signal());
+ control.taskDelays={select_workflow_run:700};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const pending=live.sendLiveText(call.id,startQuestion,randomUUID());await waitForTask('select_workflow_run');await live.sendLiveText(call.id,'Stop',randomUUID());await pending;
+ assert.equal(started.length,0);assert.equal(lastStart().row.status,'cancelled');assert.ok(!contexts.some(c=>c.includes('workflow_start_result')));
+});
+test('real Factory text and native voice launches complete disposable container workflows with a deterministic SDK', {skip:process.env.DRAKEN_TEST_FACTORY_DOCKER!=='1',timeout:240000},async()=>{
+ const cp=require('node:child_process'),repo=path.join(root,'repo'),sdk=path.join(root,'sdk');fs.mkdirSync(path.join(sdk,'dist'),{recursive:true});
+ fs.writeFileSync(path.join(sdk,'package.json'),JSON.stringify({name:'@earendil-works/pi-coding-agent',version:'1.4.0',type:'module'}));fs.copyFileSync(path.join(__dirname,'fixtures/factory-agent-sdk.mjs'),path.join(sdk,'dist/index.js'));
+ fs.mkdirSync(path.join(repo,'.draken'));fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image:JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0],setup:[],checks:[]}));
+ const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@localhost');git('add','.');git('commit','-qm','Disposable launch fixture');
+ Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:repo,DRAKEN_FACTORY_PI_SDK:path.join(sdk,'dist/index.js'),DRAKEN_PI_FINAL_MODEL:'fixture/test'});
+ control.taskWorkflowDefinition={purpose:'fixture-chat-execution: write and verify a disposable marker',method:['Write chat-launched.txt inside the container','Check the marker exists; retain the patch without deployment or publication'],appliesWhen:'Synthetic launch qualification in a disposable repository only'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const locations=require('../dist/factory/location'),locate=locations.workflowLocation;locations.workflowLocation=workspace=>({...locate(workspace),key:'legacy-filesystem-identity'});
+ try{await generateReply(syncId,'Save a workflow for the disposable marker test; no deployment or publication.',randomUUID());}finally{locations.workflowLocation=locate;}
+ const proposal=(await readFactory(undefined,signal())).proposals[0],api=await launchApi();process.env.DRAKEN_PORT=String(server.address().port);
+ control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'HEAD',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ try{
+  for(const channel of ['text','voice']){
+   const message='Run the saved disposable marker workflow on HEAD. Do not deploy or publish.';
+   if(channel==='text')assert.equal((await api(`/syncs/${syncId}/chat/messages`,{message,request_id:randomUUID()})).status,202);
+   else{
+    const response=await api('/voice/live/calls',{syncId,requestId:randomUUID()});assert.equal(response.status,201);const call=await response.json();
+    assert.equal((await api(`/voice/live/calls/${call.id}/connect`,{sdp:'synthetic SDP'})).status,200);
+    assert.equal((await api(`/voice/live/calls/${call.id}/text`,{question:message,requestId:randomUUID()})).status,204);
+    assert.ok(contexts.some(c=>c.includes('workflow_start_result')));assert.equal((await api(`/voice/live/calls/${call.id}/end`,{})).status,204);
+   }
+   const until=Date.now()+180000;let row,run;
+   for(;;){row=lastStart().row;if(row?.result_json){const result=JSON.parse(row.result_json);assert.equal(result.kind,'started',result.message);run=(await originalWorkspaceRead()).runs.find(r=>r.id===result.runId);if(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces',result.runId,'exit.json')))break;}assert.ok(Date.now()<until,'Factory run did not finish');await new Promise(r=>setTimeout(r,100));}
+   assert.equal(run.status,'completed',run.detail);assert.equal(run.modelCalls,2);
+   const dir=path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces',run.id),patch=fs.readFileSync(path.join(dir,'work/changes.patch'),'utf8');assert.match(patch,/chat-launched.txt/);assert.match(patch,/workflow started from conversation/);
+   assert.equal(git('status','--porcelain'),'');assert.equal(fs.existsSync(path.join(repo,'chat-launched.txt')),false);
+   console.log(JSON.stringify({qualification:`${channel}-to-real-Factory-container`,status:run.status,executionCalls:run.modelCalls,realProviderCalls:0,hostCheckoutUnchanged:true,patchRetained:true}));
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_launch_requests').get().n,2);
+ }finally{await workspace.stopWorkspaces();}
 });

@@ -27,6 +27,10 @@ export async function createAgentSession(options){
     for(const file of ['verify.cjs','package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])await options.customTools.find(t=>t.name==='write').execute('edit',{path:file,content:'changed by workflow\n'},controller.signal);
     const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test "$WORKFLOW_TEST_TOKEN" = configured-for-worker && test "$(git rev-list --count HEAD)" = 2 && test "$(git remote get-url origin)" = https://github.com/mehanig/draken.git && git add . && git commit -qm "Workflow edits"'},controller.signal);if(result.isError)throw Error('Ordinary configured tools failed');
    }
+   if(i===0&&text.includes('fixture-chat-execution')){
+    await options.customTools.find(t=>t.name==='write').execute('write',{path:'chat-launched.txt',content:'workflow started from conversation\n'},controller.signal);
+    const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test -f chat-launched.txt'},controller.signal);if(result.isError)throw Error('Chat launch marker check failed');
+   }
    if(text.includes('"task":"fixture-cancel"')){
     await options.customTools.find(t=>t.name==='write').execute('write',{path:'cancelled.txt',content:'retained before cancellation\n'},controller.signal);
     for(const listener of listeners)listener({type:'tool_execution_start',toolName:'bash',toolCallId:'long-command'});

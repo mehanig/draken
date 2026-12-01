@@ -5,8 +5,8 @@ import type { WorkflowLocation } from './types';
 
 /** Inspect Git metadata only: no commands, hooks, remote URLs or project-name guesses. */
 export function workflowLocation(workspace: string): WorkflowLocation {
-  const location = (kind: WorkflowLocation['kind'], directory: string, identity = directory): WorkflowLocation =>
-    ({ kind, key: digest(JSON.stringify([kind, identity])), path: directory, name: path.basename(directory) || directory });
+  const location = (kind: WorkflowLocation['kind'], directory: string): WorkflowLocation =>
+    ({ kind, key: digest(JSON.stringify([kind, directory])), path: directory, name: path.basename(directory) || directory });
   const smallFile = (file: string) => {
     if (fs.statSync(file).size > 4096) throw Error('Git metadata file is too large');
     return fs.readFileSync(file, 'utf8').trim();
@@ -34,8 +34,7 @@ export function workflowLocation(workspace: string): WorkflowLocation {
         const common = shared === undefined ? git : fs.realpathSync(path.resolve(git, shared));
         if (!fs.statSync(path.join(common, 'objects')).isDirectory()) throw Error('Missing Git objects');
         const root = path.basename(common) === '.git' ? path.dirname(common) : directory;
-        const identity = fs.statSync(common);
-        return location('repository', root, JSON.stringify([common, identity.dev, identity.ino, identity.birthtimeMs]));
+        return location('repository', root);
       }
       if (path.dirname(directory) === directory) break;
     }

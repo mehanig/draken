@@ -13,6 +13,7 @@ import { LIVE_PROMPT, liveEvidence, liveRetrievalQuestion } from './live-context
 import { prepareEvidence, type EvidenceResult } from '../evidence';
 import { readDiscovery } from '../factory/discovery';
 import { createWorkflowFromHistory, type WorkflowCreationResult } from '../factory/create-from-history';
+import { startWorkflowFromChat, type WorkflowStartResult } from '../factory/start-from-chat';
 import { evidenceDependencies, evidenceQuestions, evidenceDiscussion } from '../evidence-adapter';
 import { modelCall } from '../sync/model-call';
 import { historyDelivery, type EvidencePacket } from './history-delivery';
@@ -27,9 +28,9 @@ const isStopRequest = (text: string) => text.trim() === STOP_TEXT || /^(?:please
 type Native = { subscribe(fn: (event: any) => void): () => void; open(sdp: string, options: any): Promise<string>; text(text: string): Promise<void>; context(text: string): Promise<void>; continueAnswer(question: string): Promise<void>; close(): Promise<{ helperExited: boolean }> };
 const runtime = () => require('../../voice/realtime/native.mjs') as { nativeStatus(options?: any): Promise<any>; NativeVoice: new (options?: any) => Native };
 interface Message { id: number; role: 'user' | 'assistant'; text: string; final: boolean; interrupted?: boolean; refs: string[]; started: number; turn?: Turn; release?: () => void; completionTimer?: NodeJS.Timeout }
-type PreparedPacket = EvidencePacket & { workflowCreation?: Extract<EvidenceResult, { kind: 'ready' }>['workflowCreation'] };
-interface Turn { initial?: Promise<string>; initialEvidence?: Promise<PreparedPacket>; workflowPending?: boolean; workflowReply?: string; workflowId?: string; selectionRun?: number; user: Message; life: AbortController; continuation: ReplyContinuation; historyBefore: string | null; backgroundReady: Promise<void>; drained: boolean; completed: boolean; release?: () => void; refs: string[]; lookups: Map<string, Promise<PreparedPacket>>; deliveries: Map<EvidencePacket, Promise<string>>; pendingContext: number }
-interface Call { turn?: Turn; id: string; sync: SyncDetail; started: number; touched: number; sequence: number; events: any[]; native?: Native; connecting: boolean; connected: boolean; closed: boolean; released: boolean; release: VoiceLease; closing?: Promise<void>; user?: Message; assistant?: Message; question: string; refs: string[]; typedEcho: string | null; stopEcho: string | null; historyLife: AbortController; contextDelivery: Promise<void>; drains: Set<Promise<void>>; nativeDrains: Set<Promise<void>> }
+type PreparedPacket = EvidencePacket & { workflowStart?: true; workflowCreation?: Extract<EvidenceResult, { kind: 'ready' }>['workflowCreation'] };
+interface Turn { initial?: Promise<string>; initialEvidence?: Promise<PreparedPacket>; workflowPending?: boolean; workflowStarting?: boolean; workflowReply?: string; workflowId?: string; selectionRun?: number; user: Message; life: AbortController; continuation: ReplyContinuation; historyBefore: string | null; backgroundReady: Promise<void>; drained: boolean; completed: boolean; release?: () => void; refs: string[]; lookups: Map<string, Promise<PreparedPacket>>; deliveries: Map<EvidencePacket, Promise<string>>; pendingContext: number }
+interface Call { turn?: Turn; token: string; id: string; sync: SyncDetail; started: number; touched: number; sequence: number; events: any[]; native?: Native; connecting: boolean; connected: boolean; closed: boolean; released: boolean; release: VoiceLease; closing?: Promise<void>; user?: Message; assistant?: Message; question: string; refs: string[]; typedEcho: string | null; stopEcho: string | null; historyLife: AbortController; contextDelivery: Promise<void>; drains: Set<Promise<void>>; nativeDrains: Set<Promise<void>> }
 const calls = new Map<string, Call>();
 const cancelledReservations = new Map<string, number>();
 const CANCEL_WINDOW_MS = 5 * 60_000;
@@ -197,7 +198,7 @@ function beginTurn(call: Call, user: Message, spoken: boolean) {
   if (spoken) turn.continuation.inputStarted();
   return turn;
 }
-async function lookup(call: Call, question: string, turn: Turn, recognizeCreation = false): Promise<PreparedPacket> {
+async function lookup(call: Call, question: string, turn: Turn, recognizeAction = false): Promise<PreparedPacket> {
   await turn.backgroundReady;
   if (!ownsTurn(call, turn)) throw new Error('Lookup superseded');
   const currentQuestion = turn.user.text;
@@ -214,7 +215,7 @@ async function lookup(call: Call, question: string, turn: Turn, recognizeCreatio
       const db = getDb();
       const previous = evidenceQuestions(call.sync.id, -1, turn.user.id);
       try {
-        const packet = await prepareEvidence({ question: currentQuestion, lookupQuestion: refined, allowWorkflowCreation: recognizeCreation, before: turn.historyBefore, signal,
+        const packet = await prepareEvidence({ question: currentQuestion, lookupQuestion: refined, allowWorkflowCreation: recognizeAction, allowWorkflowStart: recognizeAction, before: turn.historyBefore, signal,
           briefing: call.sync.briefing || '', previousQuestions: previous, discussion: evidenceDiscussion(call.sync.id, -1, turn.user.id), ask: async (payload, system) => {
           signal.throwIfAborted();
           if (!ownsTurn(call, turn)) throw new Error('Lookup superseded');
@@ -224,7 +225,8 @@ async function lookup(call: Call, question: string, turn: Turn, recognizeCreatio
             call.sync.models.final || 'native voice', call.sync.models.max_invocations, currentQuestion, `voice:${call.id}:${turn.user.id}`, new Date().toISOString()).lastInsertRowid);
           db.prepare("UPDATE sync_runs SET status='running',stage=?,completed_at=NULL WHERE id=?").run(
             (payload as { task?: string }).task === 'plan_evidence' ? 'Planning voice evidence' : 'Selecting voice evidence', turn.selectionRun);
-          return modelCall(payload, system, { models: call.sync.models, runId: turn.selectionRun, signal });
+          return modelCall(payload, system, { models: call.sync.models, runId: turn.selectionRun, signal,
+            final: recognizeAction && (payload as { task?: string }).task === 'plan_evidence' });
         } }, evidenceDependencies);
         if (turn.selectionRun) db.prepare("UPDATE sync_runs SET status='completed',completed_at=? WHERE id=?").run(new Date().toISOString(), turn.selectionRun);
         return packet;
@@ -234,7 +236,7 @@ async function lookup(call: Call, question: string, turn: Turn, recognizeCreatio
         throw error;
       }
     }).then(packet =>
-      packet.kind === 'unrelated' || packet.kind === 'clarify' || ('workflowCreation' in packet && packet.workflowCreation) || packet.refs.length ? packet : { text: JSON.stringify({ type: 'read_only_history', sources: [], limitations: 'No matching original records were found for this question in the prepared history. This does not establish that the information is absent. Ask which project or detail is intended; do not substitute an old conversation as current project status.' }), refs: [] }
+      packet.kind === 'unrelated' || packet.kind === 'clarify' || ('workflowCreation' in packet && packet.workflowCreation) || ('workflowStart' in packet && packet.workflowStart) || packet.refs.length ? packet : { text: JSON.stringify({ type: 'read_only_history', sources: [], limitations: 'No matching original records were found for this question in the prepared history. This does not establish that the information is absent. Ask which project or detail is intended; do not substitute an old conversation as current project status.' }), refs: [] }
     ).catch(() => ({
       text: JSON.stringify({ type: 'read_only_history', sources: [], limitations: 'Archive lookup failed or is busy. No other search mode or provider was substituted. Say earlier history could not be checked; do not invent a historical answer.' }), refs: [],
     })).then(packet => snapshot && !('kind' in packet && packet.kind !== 'ready') ? { ...packet, snapshot } : packet));
@@ -292,20 +294,21 @@ async function turnResponse(call: Call, turn: Turn, respond: () => Promise<strin
 async function requestedContext(call: Call, turn: Turn, question: string) {
   return turnResponse(call, turn, async () => deliverContext(call, turn, await lookup(call, question, turn)));
 }
-async function deliverWorkflowResult(call: Call, turn: Turn, result: WorkflowCreationResult): Promise<string> {
+async function deliverWorkflowResult(call: Call, turn: Turn, result: WorkflowCreationResult | WorkflowStartResult, type = 'workflow_creation_result'): Promise<string> {
+  const id = 'id' in result ? result.id : undefined;
   const delivery = call.contextDelivery.then(async () => {
     if (!ownsTurn(call, turn) || !call.native) throw Error('Workflow reply superseded');
     await nativeOperation(call, 'Workflow result delivery', async () => {
-      if (result.id) await readDiscovery(result.id, turn.life.signal);
+      if (id) await readDiscovery(id, turn.life.signal);
       if (!ownsTurn(call, turn)) throw Error('Workflow reply superseded');
-      await call.native!.context(JSON.stringify({ type: 'workflow_creation_result', turn: turn.user.id, result }));
+      await call.native!.context(JSON.stringify({ type, turn: turn.user.id, result }));
     });
-    if (result.id) await readDiscovery(result.id, turn.life.signal);
+    if (id) await readDiscovery(id, turn.life.signal);
     if (!ownsTurn(call, turn)) throw Error('Workflow reply superseded');
     const receipt = result.message + (result.url ? `\n${result.url}` : '');
     getDb().prepare("INSERT INTO sync_messages(sync_id,role,content,created_at) VALUES (?,'assistant',?,?)").run(call.sync.id, receipt, new Date().toISOString());
     invalidateRecap(call.sync.id);
-    turn.workflowReply = receipt; turn.workflowId = result.id;
+    turn.workflowReply = receipt; turn.workflowId = id;
     return receipt;
   });
   call.contextDelivery = delivery.then(() => {}, () => {});
@@ -316,24 +319,30 @@ async function supplyRequestedContext(call: Call, turn: Turn) {
   turn.initial ||= turnResponse(call, turn, async () => {
     turn.initialEvidence ||= lookup(call, turn.user.text, turn, true);
     const packet = await turn.initialEvidence;
-    if (!packet.workflowCreation) return deliverContext(call, turn, packet);
+    if (!packet.workflowCreation && !packet.workflowStart) return deliverContext(call, turn, packet);
     if (!ownsTurn(call, turn) || !turn.selectionRun) throw Error('Workflow request superseded');
+    turn.workflowStarting = !!packet.workflowStart;
     turn.workflowPending = true; turn.completed = false; turn.continuation.actionStarted();
     const db = getDb(), runId = turn.selectionRun, signal = turn.life.signal;
     db.prepare("UPDATE sync_runs SET status='running',completed_at=NULL,stage='Creating workflow' WHERE id=?").run(runId);
-    let result: WorkflowCreationResult;
+    let result: WorkflowCreationResult | WorkflowStartResult;
     try {
-      result = await createWorkflowFromHistory({ syncId: call.sync.id, turn: { kind: 'voice', id: turn.user.id }, runId,
-        model: call.sync.models.final, selection: packet.workflowCreation, signal,
+      if (packet.workflowStart) {
+        db.prepare("UPDATE sync_runs SET stage='Selecting workflow to start' WHERE id=?").run(runId);
+        result = await startWorkflowFromChat({ syncId: call.sync.id, turn: { kind: 'voice', id: turn.user.id }, runId,
+          token: call.token, signal, checkCurrent: () => { if (!ownsTurn(call, turn)) throw Error('Workflow request superseded'); assertCallEvidence(call); },
+          ask: (payload, system) => modelCall(payload, system, { models: call.sync.models, runId, signal, final: true }) });
+      } else result = await createWorkflowFromHistory({ syncId: call.sync.id, turn: { kind: 'voice', id: turn.user.id }, runId,
+        model: call.sync.models.final, selection: packet.workflowCreation!, signal,
         checkCurrent: () => { if (!ownsTurn(call, turn)) throw Error('Workflow request superseded'); assertCallEvidence(call); },
         ask: (payload, system) => modelCall(payload, system, { models: call.sync.models, runId, signal, final: true }) });
       db.prepare("UPDATE sync_runs SET status='completed',stage='Workflow request complete',completed_at=? WHERE id=?").run(new Date().toISOString(), runId);
     } catch (error) {
       db.prepare('UPDATE sync_runs SET status=?,error=?,completed_at=? WHERE id=?').run(signal.aborted ? 'cancelled' : 'failed', cleanText(error instanceof Error ? error.message : 'Workflow creation failed', 1500), new Date().toISOString(), runId);
       if (!ownsTurn(call, turn)) throw error;
-      result = { kind: 'failed', message: 'Workflow creation did not complete. The attempt and any saved discovery are retained; check Factory before requesting another attempt.' };
+      result = { kind: 'failed', message: 'The workflow request did not complete. Its attempt is retained; check Factory before requesting another attempt.' };
     }
-    return deliverWorkflowResult(call, turn, result);
+    return deliverWorkflowResult(call, turn, result, packet.workflowStart ? 'workflow_start_result' : 'workflow_creation_result');
   });
   try { await turn.initial; } finally { turn.workflowPending = false; }
 }
@@ -387,7 +396,7 @@ function nativeEvent(call: Call, event: any) {
     }
   } catch { emit(call, { type: 'error', error: 'The live transcript could not be retained safely.' }); endQuietly(call.id, 'Transcript safety limit'); }
 }
-export async function createLiveCall(syncId: number, signal: AbortSignal, reservationId: string = randomUUID()) {
+export async function createLiveCall(syncId: number, signal: AbortSignal, reservationId: string = randomUUID(), token = '') {
   validateVoiceConfig();
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(reservationId)) throw new HttpError(400, 'Invalid call identifier');
   pruneReservations();
@@ -408,7 +417,7 @@ export async function createLiveCall(syncId: number, signal: AbortSignal, reserv
   if (!latest.tree.complete || !latest.briefing) throw new HttpError(409, 'Prepare the briefing before calling.');
   if (!conversationStatus(syncId).history_before) throw new HttpError(409, 'History changed. Prepare history before calling. No call was started.');
   const now = Date.now();
-  const call: Call = { id: reservationId, sync: latest, started: now, touched: now, sequence: 0, events: [], connecting: false, connected: false, closed: false, released: false, question: '', refs: [], typedEcho: null, stopEcho: null, historyLife: new AbortController(), contextDelivery: Promise.resolve(), drains: new Set(), nativeDrains: new Set(), release: activity.beginCall(syncId) };
+  const call: Call = { id: reservationId, token, sync: latest, started: now, touched: now, sequence: 0, events: [], connecting: false, connected: false, closed: false, released: false, question: '', refs: [], typedEcho: null, stopEcho: null, historyLife: new AbortController(), contextDelivery: Promise.resolve(), drains: new Set(), nativeDrains: new Set(), release: activity.beginCall(syncId) };
   try { getDb().prepare('INSERT INTO live_calls(id, sync_id, started_at) VALUES (?, ?, ?)').run(call.id, syncId, new Date(now).toISOString()); }
   catch (error) { call.release(); throw error; }
   calls.set(call.id, call);
@@ -432,6 +441,7 @@ export async function connectLiveCall(id: string, sdp: string, signal: AbortSign
     if (turn.workflowPending) {
       if (backendSignal.aborted || !ownsTurn(call, turn)) throw Error('Workflow request superseded');
       assertCallEvidence(call);
+      if (turn.workflowStarting) return 'The application is handling the workflow-start request. Wait for its workflow_start_result; do not claim execution or repeat the request.';
       return 'The application is preparing the workflow requested by this user turn. Wait for its workflow_creation_result. Do not claim it is saved or repeat the request.';
     }
     if (turn.initial) await turn.initial;
@@ -512,7 +522,7 @@ export function endLiveCall(id: string, reason = 'Ended by user'): Promise<void>
   }
   if (call.closing) return call.closing;
   call.release.hold();
-  call.closed = true; call.touched = Date.now();
+  call.closed = true; call.token = ''; call.touched = Date.now();
   void drainBackground(call);
   cancelTurn(call); call.historyLife.abort();
   for (const message of [call.user, call.assistant]) if (message && !message.final) finishMessage(call, message, 'interrupted');

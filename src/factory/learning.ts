@@ -49,7 +49,7 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
     const repairs: { raw: string; error: string }[] = [];
     const verifySaved = () => {
       if (saved.some(candidate => {
-        const current = savedWorkflowCandidates(locationKey, candidate.id)[0];
+        const current = savedWorkflowCandidates(before[0].location.path, candidate.id)[0];
         return !current || !sameWorkflowDefinition(current.workflow, candidate.workflow);
       })) throw Error('Saved workflow definitions changed during inference');
       signal.throwIfAborted();
@@ -120,7 +120,7 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
         candidates: ids.map((id, i) => ({ id, goal: inputs[i + 1].goal, context: inputs[i + 1].context })) }, CANDIDATE_PROMPT,
         raw => ({ selected: candidateSelection(raw, ids) }));
       for (const id of selected.selected) {
-        const index = ids.indexOf(id) + 1, pair = [inputs[0], inputs[index]], saved = savedWorkflowCandidates(first.location.key);
+        const index = ids.indexOf(id) + 1, pair = [inputs[0], inputs[index]], saved = savedWorkflowCandidates(first.location.path);
         const operationKey = JSON.stringify([digest(CONTRACT_MATCH_PROMPT), model, [identities[0], identities[index]].sort()]);
         await preparationOperation(run, 'comparison', operationKey, signal, () =>
           invoke(parents, identities, first.location.key, 'match', [0, index], workflowComparisonPayload(pair, saved), CONTRACT_MATCH_PROMPT,

@@ -147,13 +147,13 @@ router.post('/syncs/:id/messages', route((req, res) => {
   const question = text(req.body?.message, 'Message');
   if (!question) throw new HttpError(400, 'Message cannot be empty');
   if (Object.keys(req.body).some(key => key !== 'message')) throw new HttpError(400, 'Unknown discussion option. Refresh the page.');
-  res.status(202).json(metadata(launchReply(id(req), question)));
+  res.status(202).json(metadata(launchReply(id(req), question, undefined, req.headers.authorization?.replace(/^Bearer /, '') || '')));
 }));
 router.post('/syncs/:id/chat/messages', route((req, res) => {
   const question = text(req.body?.message, 'Message');
   if (!question) throw new HttpError(400, 'Message cannot be empty');
   if (Object.keys(req.body).some(key => !['message', 'request_id'].includes(key)) || typeof req.body.request_id !== 'string') throw new HttpError(400, 'Only a message and chat request ID are accepted');
-  res.status(202).json(metadata(launchChat(id(req), question, req.body.request_id)));
+  res.status(202).json(metadata(launchChat(id(req), question, req.body.request_id, req.headers.authorization?.replace(/^Bearer /, '') || '')));
 }));
 router.post('/syncs/:id/complete', route((req, res) => {
   res.json(metadata(completeSync(id(req), text(req.body?.decisions, 'Decisions'), text(req.body?.carry_forward, 'Carry forward'), req.body?.reviewed === true)));

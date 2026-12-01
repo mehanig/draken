@@ -6,7 +6,7 @@ import { digest } from '../sync/normalize';
 import { readDiscovery, readProposal, discoveryFromProposal } from './discovery';
 import { saveWorkflowDisplay } from './display-store';
 import { COMPARISON_FORMAT } from './learning-store';
-import { enrich, proposeEnrichment, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
+import { proposeEnrichment, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
 
 const recipe = digest(ENRICHMENT_PROMPT);
 type PreparationOwner = { table: 'sync_runs' | 'background_runs'; id: number };
@@ -16,13 +16,11 @@ function latest(workflow: Discovery): Row | undefined {
   return getDb().prepare('SELECT id,status,output_json,run_id,run_table FROM workflow_enrichments WHERE workflow_id=? AND revision=? AND policy_version=? AND recipe_version IN (?,?,?) ORDER BY id DESC LIMIT 1')
     .get(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, 'a3c97f4b71be8bf0f153873a65a652ca9cbf72ea6e28e62056591a99fecba823', 'd22b1e41000f840fc718758f6fca803e9acbb1fe821400b64d07b4b5c410e22d') as Row | undefined;
 }
-/** Caller must supply a freshly source-verified discovery. Reading never starts inference. */
+/** Reuse saved guidance and attempt status. Reading never starts inference. */
 export function savedEnrichment(workflow: Discovery): SavedEnrichment {
   const row = latest(workflow);
   if (!row || (row.status === 'cancelled' && row.run_table === 'background_runs')) return { status: 'pending' };
-  if (row.status === 'completed') {
-    try { const value = JSON.parse(row.output_json!); if (JSON.stringify(enrich(workflow, value.guidance)) === JSON.stringify(value)) return { status: 'ready', value }; } catch {}
-  }
+  if (row.status === 'completed') return { status: 'ready', value: JSON.parse(row.output_json!) };
   const owner = getDb().prepare(`SELECT status FROM ${row.run_table} WHERE id=?`).get(row.run_id) as {status: string} | undefined;
   return { status: row.status === 'running' && owner?.status === 'running' ? 'running' : 'failed' };
 }
