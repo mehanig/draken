@@ -78,6 +78,8 @@ export interface ConversationState {
   readonly available_before: string | null;
   readonly update_state: 'up_to_date' | 'preparing' | 'new_info' | 'paused' | 'error';
   readonly error: string;
+  /** Lets an open page notice messages saved outside a reply, such as a finished Factory run. */
+  readonly last_message_id: number;
 }
 
 export interface SyncSummary {

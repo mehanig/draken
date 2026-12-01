@@ -59,6 +59,8 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
     };
     void poll(); return () => { controller.abort(); clearTimeout(timer); };
   }, [id, sync?.busy, sync?.briefing, sync?.status, voiceActive, chat]);
+  const lastMessageId = useRef(0);
+  lastMessageId.current = sync?.messages[sync.messages.length - 1]?.id || 0;
   useEffect(() => {
     const controller = new AbortController(); let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
@@ -69,8 +71,14 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
           setConversation({ id, state: value });
           setUpdatesUnavailable(false); ended = Boolean(value.ended_at);
         }
+        // Messages can arrive outside a reply, e.g. a finished Factory run. Update only messages, not note drafts.
+        if (value.last_message_id > lastMessageId.current) {
+          const fresh = await api.sync(id);
+          if (!controller.signal.aborted) setSync(current => current ? { ...current, messages: fresh.messages } : current);
+        }
       } catch { if (!controller.signal.aborted) setUpdatesUnavailable(true); }
-      if (!controller.signal.aborted && !ended) timer = setTimeout(() => void poll(), 3000);
+      // Ended conversations can still receive a run result, so keep checking, less often.
+      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), ended ? 10000 : 3000);
     };
     void poll(); return () => { controller.abort(); clearTimeout(timer); };
   }, [id]);
