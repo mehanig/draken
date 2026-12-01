@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.7
+
+- Workflow selection from chat and voice now sees only workflows for the configured repository. Starting a run reuses the loaded workflow instead of querying it again.
+- Model prompts no longer quote one user's messages as examples.
+- Removed PR-report documents, an audit-config test and stale text. No data, schema or dependency changes; upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.6
 
 - Start saved Factory workflows from explicit text or native-voice requests through the existing executor. The configured final model chooses whether to answer, create a workflow, start one or clarify. Missing inputs, branch/ref and delivery scope are clarified; accepted runs continue independently of the conversation.
