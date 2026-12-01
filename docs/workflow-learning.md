@@ -23,11 +23,11 @@ Factory shows purpose, applicability, proposed steps, outcome qualifications and
 
 ## Repository and folder groups
 
-Factory groups proposals by the Git repository containing the session’s recorded working folder. Subdirectories, symlinks and linked worktrees share the canonical common repository path. Identity does not depend on device numbers, inodes or creation timestamps. Nested repositories and separate clones stay separate, even if their names or remotes match. No Git commands or remote requests are used to determine the location.
+Factory groups proposals by the Git repository containing the session’s recorded working folder. Subdirectories, symlinks and linked worktrees share the canonical common repository path. Nested repositories and separate clones stay separate, even if their names or remotes match. No Git commands or remote requests are used to determine the location.
 
 Candidate selection filters by this location **before** taking up to 24 candidates. Different repositories and different non-Git folders are never compared. Existing comparisons with a pair spanning locations are withheld. Non-Git directories are labelled **Not a Git repository** and show their full path; missing or unreadable locations are withheld, not guessed to be non-Git.
 
-New records retain their location path. Saved definitions keep their original receipt fields; matching and execution compare repository paths rather than obsolete filesystem-derived keys. Older records without location metadata use the current layout of their recorded folder. This is session-location attribution, not an inference about where individual commands ran. The group path identifies the recorded location; this attribution rule is documented here rather than repeated on every card.
+New records retain their location path; matching and execution compare repository paths. Older records without location metadata use the current layout of their recorded folder. This is session-location attribution, not an inference about where individual commands ran. The group path identifies the recorded location; this attribution rule is documented here rather than repeated on every card.
 
 ## Storage and limits
 

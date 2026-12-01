@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { getDataDir } from '../data-dir';
 import { HttpError } from '../errors';
 import { workflowLocation } from './location';
-import { readDiscovery } from './discovery';
+import { readProposal, discoveryFromProposal } from './discovery';
 import { savedEnrichment } from './enrichment';
 import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
@@ -85,7 +85,6 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
 }
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
-  check();
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown } | null;
   if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
   if (starting || stopping) throw new HttpError(409, 'Workspace execution is busy.');
@@ -94,11 +93,9 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
   try {
     const settings = config(); if (!settings.available) throw new HttpError(409, 'Repository workspace is not configured or is unavailable.');
     if (!settings.agentAvailable || !token) throw new HttpError(409, 'An authenticated session and configured Factory Pi agent are required.');
-    const signal = options.signal || new AbortController().signal;
-    const discovery = await readDiscovery(input.workflowId, signal);
+    const proposal = await readProposal(input.workflowId, options.signal || new AbortController().signal), discovery = discoveryFromProposal(proposal);
     check();
-    const proposal = getDb().prepare("SELECT json_extract(display_json,'$.location.path') repository FROM workflow_discoveries WHERE id=?").get(input.workflowId) as { repository: string } | undefined;
-    if (proposal?.repository !== settings.location!.path) throw new HttpError(409, 'Workflow belongs to a different repository.');
+    if (proposal.location.path !== settings.location!.path) throw new HttpError(409, 'Workflow belongs to a different repository.');
     const enrichment = savedEnrichment(discovery).value;
     if (!enrichment) throw new HttpError(409, 'Workflow enrichment is not ready. Prepare it in Factory before running a task.');
     let execution;

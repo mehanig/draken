@@ -74,7 +74,7 @@ An old capped snapshot must be explicitly **expanded to full history** before ge
 
 ### Text chat
 
-Chat and voice can start an existing saved Factory workflow from an explicit request. Supply the branch/ref, required inputs and delivery scope; missing or ambiguous details are clarified. The application returns a run ID and Factory link, not a claim of completion. Closing the conversation does not cancel an accepted run. See [starting workflows from chat or voice](docs/factory-enrichment.md#start-a-saved-workflow-from-chat-or-voice).
+Chat and voice can start a saved Factory workflow when you ask; give the branch and any required inputs. The reply links to the run in Factory. See [starting workflows from chat or voice](docs/factory-enrichment.md#start-a-saved-workflow-from-chat-or-voice).
 
 **Chat instead** is available on Home and beside **Call Draken** on a sync. Home prepares a new snapshot; opening chat on an existing sync reuses its briefing. `/syncs/:id/chat` restores the saved conversation and any running reply. Chat needs configured pi, not voice setup, ChatGPT native sign-in, microphone permission, WebRTC or a secure-context audio API. Dashboard authentication and normal transport-security requirements still apply.
 
