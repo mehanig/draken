@@ -219,6 +219,12 @@ test('old workflow aliases resolve to the canonical run and declared inputs are 
  control.workflowRunSelection.inputs={delivery_scope:'review-ready PR'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();
  assert.equal(started[0].body.workflowId,proposal.id);assert.deepEqual(started[0].body.inputs,{delivery_scope:'review-ready PR'});
 });
+test('the final run outcome is saved to the conversation that started it',async()=>{
+ const {started}=await launchFixture();await startChat();const run=started[0].run;
+ started[0].options.onFinished({...run,status:'blocked',detail:'No configured Git remote or workflow credentials.'});
+ const last=db.prepare("SELECT content FROM sync_messages WHERE sync_id=? AND role='assistant' ORDER BY id DESC LIMIT 1").get(syncId).content;
+ assert.match(last,new RegExp(`Factory run ${run.id} finished: blocked`));assert.match(last,/No configured Git remote/);
+});
 test('a launch receipt survives cancellation after Factory has accepted the run',async()=>{
  const {started}=await launchFixture(),controller=new AbortController(),start=workspace.startWorkspace;
  workspace.startWorkspace=async(...args)=>{const run=await start(...args);controller.abort();return run;};

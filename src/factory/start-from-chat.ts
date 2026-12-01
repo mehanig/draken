@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '../db/schema';
 import { assertConversationActive } from '../sync/conversation';
 import { cleanText } from '../sync/normalize';
+import { invalidateRecap } from '../sync/recap';
 import { evidenceDiscussion } from '../evidence-adapter';
 import { workflowRequest } from '../factory-enrichment';
 import { readFactory } from './service';
@@ -95,7 +96,12 @@ export async function startWorkflowFromChat(input: {
     catch (error) { return finish({ kind: 'clarify', message: cleanText((error as Error).message, Number.MAX_SAFE_INTEGER) }); }
     const selection = { requestId: id, workflowId: proposal.id, ref: selected.ref, inputs: values };
     db.prepare('UPDATE workflow_launch_requests SET selection_json=? WHERE id=?').run(JSON.stringify(selection), id);
-    const run = await startWorkspace(selection, input.token, { signal, checkCurrent: check });
+    const run = await startWorkspace(selection, input.token, { signal, checkCurrent: check, onFinished: finished => {
+      // Report the final outcome in the conversation that started the run.
+      const content = `Factory run ${finished.id} finished: ${finished.status}.${finished.detail ? `\n${cleanText(finished.detail, 4000)}` : ''}\n/factory#workflow-${proposal.id}`;
+      db.prepare("INSERT INTO sync_messages(sync_id,role,content,created_at) VALUES (?,'assistant',?,?)").run(syncId, content, new Date().toISOString());
+      invalidateRecap(syncId);
+    } });
     // Persist the run receipt even if the conversation was interrupted after launch.
     return finish(receipt(run));
   } catch (error) {

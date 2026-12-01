@@ -83,7 +83,7 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!text) text = view(item).detail || 'No completed command output yet.';
   return { text: text.slice(-64000) };
 }
-export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void } = {}): Promise<WorkspaceRun> {
+export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown } | null;
   if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
@@ -122,6 +122,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
       child.once('error', () => done(1)); child.once('close', done);
     });
     jobs.set(request.id, { stopped, cancel: () => { cancelled = true; child.kill('SIGTERM'); } });
+    if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(() => console.error('Workspace result could not be reported.'));
     return view(request);
   } finally { release?.(); starting = false; }
 }

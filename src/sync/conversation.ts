@@ -34,7 +34,8 @@ export function conversationStatuses(ids: number[]): ConversationState[] {
   return ids.map(id => {
     const value = row(id), end = ended(value, now);
     const base = { last_user_at: value.conversation_last_user_at || value.created_at,
-      expires_at: new Date(deadline(value)).toISOString(), ended_at: end, history_before: value.conversation_before };
+      expires_at: new Date(deadline(value)).toISOString(), ended_at: end, history_before: value.conversation_before,
+      last_message_id: (getDb().prepare('SELECT MAX(id) id FROM sync_messages WHERE sync_id=?').get(id) as { id: number | null }).id || 0 };
     if (end || value.status !== 'open') return Object.freeze({ ...base, available_before: null, update_state: 'paused', error: '' });
     const { history, progress, enabled, background } = shared ||= {
       history: historyPreparationStatus(), progress: historyProgress(), background: backgroundUpdateStatus(),

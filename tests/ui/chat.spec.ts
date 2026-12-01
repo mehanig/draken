@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import Database from 'better-sqlite3';
 let control: string, sessions: string;
 function activity() {
   const id = crypto.randomUUID(), timestamp = new Date().toISOString();
@@ -140,4 +141,14 @@ test('Chat instead consumes an auto-call intent while preparation is still runni
   await page.getByRole('button', { name: 'Chat instead', exact: true }).click(); await expect(page).toHaveURL(/\/chat$/);
   await expect(page.getByRole('textbox', { name: 'Message Draken' })).toBeEnabled({ timeout: 20000 });
   expect(calls).toEqual([]); expect(await page.evaluate(() => (window as any).__chatMedia)).toEqual({ microphone: 0, audio: 0, peers: 0 });
+});
+
+test('an idle chat shows a message saved later, such as a finished Factory run, without losing a draft', async ({ page }) => {
+  await noAudio(page); const id = await start(page), chat = page.getByRole('region', { name: 'Chat with Draken', exact: true });
+  await page.getByRole('textbox', { name: 'Message Draken' }).fill('Unsent draft');
+  const db = new Database(path.join(path.dirname(sessions), 'state/draken.db'));
+  try { db.prepare("INSERT INTO sync_messages(sync_id,role,content,created_at) VALUES (?,'assistant',?,?)").run(id, 'Factory run abc finished: blocked.', new Date().toISOString()); }
+  finally { db.close(); }
+  await expect(chat).toContainText('Factory run abc finished: blocked.', { timeout: 10000 });
+  await expect(page.getByRole('textbox', { name: 'Message Draken' })).toHaveValue('Unsent draft');
 });
