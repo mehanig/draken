@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.6
+
+- Start saved Factory workflows from explicit text or native-voice requests through the existing executor. The configured final model chooses whether to answer, create a workflow, start one or clarify. Missing inputs, branch/ref and delivery scope are clarified; accepted runs continue independently of the conversation.
+- Return durable launch receipts and Factory links, not promises of completion. Preserve ownership, cancellation before launch, accounting and failed attempts without automatic paid replay.
+- Identify repositories by canonical path instead of filesystem device, inode and creation time. Recover old execution history from stored paths without rewriting receipts. Saved runs and logs remain visible when the execution environment or current enrichment is unavailable.
+- Reuse completed preparation instead of replaying old comparison, consolidation and reconstruction checks. Remove duplicate discovery reads and obsolete helpers, types and fields. Preserve current source permissions, first-time validation, prepared guidance and pointer-only session storage.
+- Qualification: 927 unit/contract tests, 82 browser tests, typechecks, unused-code checks and isolated package checks passed. Disposable Docker tests cover text/native-voice execution with a deterministic SDK, not real-model recognition or spoken audio. No new paid-model evaluation was performed.
+- Upgrading does not execute workflows, retry failed paid work or rewrite the catalog. Enabled automatic preparation retains its existing allowances. Synthetic tests do not guarantee recognition of every request or completion of an arbitrary workflow.
+
 ## 0.15.5
 
 - Represent supported conditional delivery in ordinary workflow instructions: implement and validate; deploy locally only when requested. Matching and explicit consolidation can retain one shared procedure rather than separate delivery variants. Different jobs and entry conditions remain separate.
