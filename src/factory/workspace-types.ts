@@ -3,4 +3,4 @@ export interface WorkspaceRun {
   workflowId?: string; task?: string; inputs?: Record<string, string>; sessionId?: string;
   modelCalls: number | null; stages: { name: string; status: string }[]; patchBytes: number;
 }
-export interface WorkspacePage { maxCalls: number; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }
+export interface WorkspacePage { maxCalls: number | null; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }

@@ -18,6 +18,8 @@ Ask in chat or voice to run a saved workflow, giving the branch or commit, any r
 
 Text and voice both use `src/factory/start-from-chat.ts`, which picks a workflow from the saved catalog and calls the same start operation as the Run button. The final model makes the answer/create/start/clarify decision for each user turn and picks the workflow, using the conversation's call allowance. The reply contains the run ID and a Factory link; an accepted run is not a finished run. Each attempt is saved in `workflow_launch_requests` (without the login token), so a repeated delivery does not pay for selection again or start a second run.
 
+Runs have no model-call limit unless one is set in Factory → Execution settings.
+
 Stop or a newer turn before launch cancels the request. After launch, closing the chat or call does not cancel the run; use Factory's Cancel button.
 
 ## Background task reconstruction

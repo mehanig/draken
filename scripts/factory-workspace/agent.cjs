@@ -32,8 +32,8 @@ function createTools(sdk,invoke,authorize,signal){
   }};
  });
 }
-async function runAgent({directory,sessionDirectory,brief,ref,environment,invoke,authorize,signal,record,maxCalls=16}){
- const config=sdkConfiguration();if(!Number.isInteger(maxCalls)||maxCalls<1||maxCalls>64)throw Error('Invalid agent invocation allowance');
+async function runAgent({directory,sessionDirectory,brief,ref,environment,invoke,authorize,signal,record,maxCalls=null}){
+ const config=sdkConfiguration();if(maxCalls!==null&&(!Number.isInteger(maxCalls)||maxCalls<1))throw Error('Invalid agent invocation allowance');
  const sdk=await import(pathToFileURL(config.entry).href);
  for(const key of ['createAgentSession','ModelRuntime','SessionManager','SettingsManager','createExtensionRuntime','createReadTool','createWriteTool','createEditTool','createBashTool'])if(!sdk[key])throw Error('Pi SDK contract is incompatible: '+key);
  fs.mkdirSync(directory,{mode:0o700});const append=value=>{const fd=fs.openSync(path.join(directory,'accounting.jsonl'),'a',0o600);try{fs.writeFileSync(fd,JSON.stringify(value)+'\n');fs.fsyncSync(fd);}finally{fs.closeSync(fd);}};
@@ -58,7 +58,7 @@ async function runAgent({directory,sessionDirectory,brief,ref,environment,invoke
   session.agent.toolExecution='sequential';
   const stream=session.agent.streamFunction;if(typeof stream!=='function')throw Error('Pi request accounting interface is unavailable');
   session.agent.streamFunction=async(model,context,options)=>{
-   signal.throwIfAborted();if(fatal)throw fatal;if(unknown||pending)throw Error('Previous model usage is unconfirmed');if(calls>=maxCalls)throw Error('Agent invocation allowance reached');
+   signal.throwIfAborted();if(fatal)throw fatal;if(unknown||pending)throw Error('Previous model usage is unconfirmed');if(maxCalls!==null&&calls>=maxCalls)throw Error('Agent invocation allowance reached');
    await authorize();signal.throwIfAborted();pending=++calls;append({type:'request',call:calls,model:config.model});save('status.json',status());record({type:'agent-request',call:calls});
    return stream(model,context,{...options,maxTokens:4096});
   };

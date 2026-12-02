@@ -11,7 +11,7 @@ import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
 
 import type { WorkspaceRun, WorkspacePage } from './workspace-types';
-interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number }
+interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null }
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
 let starting = false, stopping = false;
 const root = () => path.join(getDataDir(), 'factory-workspaces');
@@ -21,8 +21,9 @@ function read<T>(file: string): T | undefined { try { return JSON.parse(fs.readF
 function save(file: string, value: unknown) { const fd = fs.openSync(file, 'wx', 0o600); try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
 export function saveExecutionSettings(body: unknown): void {
   const value = body as {maxCalls?: unknown} | null;
-  if (!value || Object.keys(value).length !== 1 || !Number.isInteger(value.maxCalls) || Number(value.maxCalls) < 1 || Number(value.maxCalls) > 64) throw new HttpError(400, 'Model call limit must be an integer from 1 to 64.');
-  getDb().prepare("INSERT INTO sync_settings(key,value) VALUES ('factory_max_calls',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(value.maxCalls));
+  if (!value || Object.keys(value).length !== 1 || (value.maxCalls !== null && (!Number.isInteger(value.maxCalls) || Number(value.maxCalls) < 1))) throw new HttpError(400, 'Model call limit must be empty (no limit) or a whole number of at least 1.');
+  if (value.maxCalls === null) getDb().prepare("DELETE FROM sync_settings WHERE key='factory_max_calls'").run();
+  else getDb().prepare("INSERT INTO sync_settings(key,value) VALUES ('factory_max_calls',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(value.maxCalls));
 }
 function config() {
   const repository = process.env.DRAKEN_WORKSPACE_REPO || '';
@@ -30,8 +31,8 @@ function config() {
   const available = process.platform !== 'win32' && location?.kind === 'repository' && !!process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES
     && !!process.env.DRAKEN_DOCKER_BIN && !!process.env.DRAKEN_DOCKER_HOST && fs.existsSync(entry);
   const saved = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get() as {value: string} | undefined;
-  const maxCalls = saved ? Number(saved.value) : 16;
-  if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > 64) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
+  const maxCalls = saved ? Number(saved.value) : null;
+  if (maxCalls !== null && (!Number.isInteger(maxCalls) || maxCalls < 1)) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
   return { maxCalls, repository, location, available: !!available, agentAvailable: !!available && !!process.env.DRAKEN_FACTORY_PI_SDK && fs.existsSync(process.env.DRAKEN_FACTORY_PI_SDK) };
 }
 function requests(): Request[] {
@@ -103,7 +104,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const plan = sessionPlan(discovery, execution.task, discovery.locationKey, enrichment, settings.maxCalls);
     const existing = requests(), prior = existing.find(r => r.id === input.requestId);
     if (prior) {
-      if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls ?? 16) !== plan.policy.maxCalls) throw new HttpError(409, 'Run request ID already used.');
+      if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls) throw new HttpError(409, 'Run request ID already used.');
       return view(prior);
     }
     if (jobs.size || existing.some(r => ['running', 'interrupted'].includes(view(r).status))) throw new HttpError(409, 'A workspace is running or needs cleanup.');
