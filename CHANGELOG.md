@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.8
+
+- When a workflow started from chat or voice finishes, its final status and the agent's summary appear in the same conversation, with the Factory link. An open chat page shows it without a refresh, including after the conversation has ended.
+- The bundled Pi runtime installs patched `cross-spawn` 7.1.2, `minimatch` 11.0.10 and `ws` 8.23.1. The `cross-spawn` audit exception from 0.15.6 is removed.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.7
 
 - Workflow selection from chat and voice now sees only workflows for the configured repository. Starting a run reuses the loaded workflow instead of querying it again.
