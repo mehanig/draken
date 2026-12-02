@@ -82,3 +82,8 @@ test('different and insufficient relations cannot also claim shared stages', () 
   }
   assert.throws(()=>validateProcessMatch(JSON.stringify({...result(),sharedStages:[]}),[input,input]),/disagrees/);
 });
+
+test('a missing top-level limitations list is treated as empty; other missing fields still fail', () => {
+  const value=sample();delete value.limitations;assert.deepEqual(validateProcess(JSON.stringify(value),['A','B']).limitations,[]);
+  const noMatching=sample();delete noMatching.fragments[0].matching;assert.throws(()=>validateProcess(JSON.stringify(noMatching),['A','B']),/fields/);
+});

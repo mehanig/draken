@@ -14,7 +14,7 @@ interface Group { episode?: string; parents: ProcessParent[] }
 interface Receipt { source_dependencies_json: string; output_json: string; assembly_index?: number | null }
 const FORMAT = 'task-reconstruction-v1';
 const key = (p: ProcessParent) => JSON.stringify([p.extraction, p.fragment]);
-const payload = (loaded: Loaded[]) => ({ task: 'reconstruct_task', stage: 'task_reconstruction', current: { fragment: 'F0', goal: loaded[0].fragment.goal, context: loaded[0].fragment.context }, fragments: loaded.map((v, i): TaskFragment => ({ id: `F${i}`, process: v.fragment, ...reconstructionEvidence(v.fragment, v.records, 1000) })) });
+const payload = (loaded: Loaded[], existingTasks: string[][] = []) => ({ task: 'reconstruct_task', stage: 'task_reconstruction', current: { fragment: 'F0', goal: loaded[0].fragment.goal, context: loaded[0].fragment.context }, existing_tasks: existingTasks, fragments: loaded.map((v, i): TaskFragment => ({ id: `F${i}`, process: v.fragment, ...reconstructionEvidence(v.fragment, v.records, 1000) })) });
 
 function currentRoots(parents: ProcessParent[]) {
   return [...new Set(parents.flatMap(parent => {
@@ -127,7 +127,9 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
     }
     } finally { for (const { id, error } of contextErrors) recordPreparationError(run, 'reconstruction-context', id, error, undefined, {}, 2); }
     const identities = loaded.map(v => v.identity), deps = { format: FORMAT, projection: 'task-excerpts-v2', prompt: TASK_RECONSTRUCTION_PROMPT, parents, identities, location: first.location.key };
-    const input = payload(loaded), inputKey = learningInputKey(deps, input, model), recipe = digest(TASK_RECONSTRUCTION_PROMPT);
+    // Show the model which fragments already form a saved task, so it does not select only part of one.
+    const position = new Map(parents.map((p, i) => [key(p), `F${i}`]));
+    const input = payload(loaded, groups.filter(g => g.episode).map(g => g.parents.map(p => position.get(key(p))!))), inputKey = learningInputKey(deps, input, model), recipe = digest(TASK_RECONSTRUCTION_PROMPT);
     const previous = db.prepare('SELECT status,input_key,error FROM episode_reconstructions WHERE current_extraction=? AND current_fragment=? AND model=? ORDER BY rowid DESC LIMIT 1').get(current.extraction, current.fragment, model) as { status: string; input_key: string; error?: string } | undefined;
     if (previous?.status === 'failed' && !preparationRetryRequested('reconstruction', `${model}:${current.extraction}:${current.fragment}`)) throw Error(previous.error || 'Previously failed task reconstruction retained without automatic retry');
     if (previous?.status === 'running') throw Error('Task reconstruction still has a running owner');
