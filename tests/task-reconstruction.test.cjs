@@ -165,6 +165,14 @@ test('the reconstruction request lists fragments that already form a saved task'
  let seen;await reconstruct(async input=>{seen=input;return JSON.stringify(decision(input));},2);
  assert.deepEqual(seen.existing_tasks,[['F1','F2']]);assert.equal(seen.fragments.length,3);
 });
+test('re-running a fragment that already belongs to a saved task extends that task instead of creating a duplicate',async()=>{
+ await fragment('first');await fragment('second');await reconstruct();const before=tasks();assert.equal(before.length,1);
+ db.prepare("UPDATE work_episodes SET learning_status='pending' WHERE assembly='fragment'").run();
+ let seen;await reconstruct(async input=>{seen=input;return JSON.stringify(decision(input));},2);
+ assert.ok(seen.existing_tasks.some(t=>t.includes('F0')),'the current fragment\'s own task is shown');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM episode_reconstructions WHERE status='failed'").get().n,0);
+ const after=tasks();assert.equal(after.length,1);assert.equal(after[0].episode,before[0].episode);assert.equal(after[0].revision,before[0].revision+1);
+});
 test('migration does not replay completed legacy fragments or rewrite old extraction receipts',async()=>{
  await fragment('legacy');db.prepare("UPDATE work_episodes SET learning_status='completed'").run();const before=db.prepare('SELECT * FROM process_extractions').all();initProcessSchema(db);initProcessSchema(db);await reconstruct();
  assert.equal(calls.length,0);assert.deepEqual(db.prepare('SELECT * FROM process_extractions').all(),before);assert.equal(db.pragma('foreign_key_check').length,0);
