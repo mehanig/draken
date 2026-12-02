@@ -93,6 +93,8 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
   const consume = () => { consumeIntent(); setCallAfterPreparation(false); };
   const disabled = Boolean(work || sync?.busy || voiceActive), open = sync?.status === 'open';
   const conversationEnded = Boolean(sync?.conversation?.ended_at), conversationOpen = open && !conversationEnded;
+  // While a reply is being written, the conversation shows its own status; preparation panels would repeat it.
+  const replying = work === 'Sending message…' || Boolean(sync?.tree.run?.question && sync.tree.run.status === 'running');
   const prepare = () => void run('Preparing your conversation…', async () => {
     if (!sync) return;
     if (chat && dirty) throw new Error('Save or undo your note edits before preparing chat.');
@@ -150,9 +152,9 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
         <p>Recaps are AI summaries, not saved decisions. Review is manual. Sessions end after 30 minutes without a user message; transcripts and notes are kept.</p>
       </InfoDisclosure>
       {conversationEnded && open && <div className="alert warning" role="status"><strong>Session ended</strong><p>There have been no user messages for 30 minutes. The transcript and notes are retained; nothing was marked reviewed automatically.</p><button className="btn btn-secondary" onClick={() => navigate('/')}>Start a new sync</button></div>}
-      {(work || sync.busy) && !(chat && (work === 'Sending message…' || (sync.tree.run?.question && sync.tree.run.status === 'running'))) && <div className="working" role="status"><span className="spinner" />{work || (sync.recap_state === 'running' ? 'Making a short conversation recap…' : readiness?.preparing ? 'Preparing searchable history…' : sync.tree.run?.stage || 'Preparing your conversation…')}
+      {(work || sync.busy) && !(chat && replying) && <div className="working" role="status"><span className="spinner" />{work || (sync.recap_state === 'running' ? 'Making a short conversation recap…' : readiness?.preparing ? 'Preparing searchable history…' : sync.tree.run?.stage || 'Preparing your conversation…')}
         {sync.busy && <button className="btn btn-secondary" onClick={cancel}>Cancel preparation</button>}</div>}
-      <HistoryProgress enabled={sync.busy} />
+      <HistoryProgress enabled={sync.busy && !replying} />
       {preparationFailed && conversationOpen && !(chat && sync.tree.run?.question) && <div className="alert warning" role="alert"><strong>{sync.tree.run?.question ? 'Reply stopped.' : 'Preparation stopped.'}</strong><p>{sync.tree.run?.error || 'Your snapshot is retained. Nothing was marked reviewed.'}</p><button className="btn btn-primary" disabled={disabled} onClick={resume}>{sync.tree.run?.question ? 'Retry reply' : chat ? 'Retry preparation' : 'Retry preparation & call'}</button></div>}
       {conversationOpen && !sync.briefing && !sync.busy && !preparationFailed && sync.snapshot_version === 2 && <button className="btn btn-primary" disabled={disabled} onClick={prepare}>{chat ? 'Prepare for chat' : 'Prepare & call'}</button>}
       {chat ? <TextChat sync={sync} updatesUnavailable={updatesUnavailable} readiness={readiness} draft={question} setDraft={setQuestion} disabled={disabled} sending={work === 'Sending message…'} onSend={sendChat} onCancel={cancel} onPrepareHistory={prepareHistory} onVoice={() => navigate(`/syncs/${id}`)} /> : <VoiceCall key={id} sync={sync} updatesUnavailable={updatesUnavailable} readiness={readiness} onPrepareHistory={prepareHistory} disabled={disabled} onActiveChange={setVoiceActive}
