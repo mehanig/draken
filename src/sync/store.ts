@@ -1,10 +1,10 @@
 import { getDb } from '../db/schema';
-import { Evidence, HomeOverview, ObservedSession, Overview, SyncDetail, SyncModels, SyncSummary, TreeNode, TreeProgress, TreeRun } from '../types';
+import { Evidence, HomeOverview, ObservedSession, Overview, SyncDetail, SyncModels, SyncSummary, TreeProgress, TreeRun } from '../types';
 import { EntryReader } from './source-files';
 import { getSessionRoot } from './jsonl';
 import { EvidenceReader } from '../db/evidence';
 import { EvidenceScope } from './evidence-scope';
-import { cleanText, sourceKey, sourceRepresentatives } from './normalize';
+import { cleanText, sourceKey } from './normalize';
 import { aggregationCost } from './cost';
 import { recapInput, invalidateRecap, type RecapInput } from './recap';
 import { recentSession, activityDays, withinActivityWindow } from '../sources/activity-window';
@@ -99,14 +99,9 @@ export function getProgress(id: number): TreeProgress {
   const db = getDb();
   const sync = db.prepare('SELECT compression_complete FROM syncs WHERE id = ?').get(id) as { compression_complete: number } | undefined;
   if (!sync) throw new HttpError(404, 'Sync not found');
-  const run = db.prepare(`SELECT id, status, stage, summary_model, final_model, invocations, max_invocations,
-    processed_entries, total_entries, cache_hits, error, question, request_id, started_at, completed_at, metrics_json
-    FROM sync_runs WHERE sync_id = ? AND (request_id IS NULL OR request_id NOT LIKE 'voice:%') ORDER BY id DESC LIMIT 1`).get(id) as (Omit<TreeRun, 'metrics'> & { metrics_json: string }) | undefined;
-  const nodes = (db.prepare('SELECT key, kind, label, status, children_json, source_count, error FROM sync_tree_nodes WHERE sync_id = ? AND last_run_id IS ? ORDER BY rowid').all(id, run?.id ?? null) as any[])
-    .map(({ children_json, ...node }) => ({ ...node, children: JSON.parse(children_json) })) as TreeNode[];
-  const { metrics_json, ...fields } = run || { metrics_json: '[]' };
-  return { busy: activity.jobActive(id), complete: Boolean(sync.compression_complete),
-    run: run ? { ...fields, metrics: JSON.parse(metrics_json) } as TreeRun : null, nodes };
+  const run = db.prepare(`SELECT status, stage, error, question, request_id
+    FROM sync_runs WHERE sync_id = ? AND (request_id IS NULL OR request_id NOT LIKE 'voice:%') ORDER BY id DESC LIMIT 1`).get(id) as TreeRun | undefined;
+  return { busy: activity.jobActive(id), complete: Boolean(sync.compression_complete), run: run || null };
 }
 
 export function getSync(id: number, evidence: boolean | readonly string[] = true): SyncDetail {
@@ -303,15 +298,6 @@ export function configureModels(id: number, models: SyncModels): SyncDetail {
     getDb().prepare('UPDATE syncs SET model_config_json = ? WHERE id = ?').run(JSON.stringify(models), id);
   })();
   return getSync(id, false);
-}
-
-export function getTreeNode(id: number, key: string) {
-  const node = getDb().prepare(`SELECT n.kind, n.label, c.output_json FROM sync_tree_nodes n
-    JOIN summary_cache c ON c.key = n.key WHERE n.sync_id = ? AND n.key = ?`).get(id, key) as any;
-  if (!node) throw new HttpError(404, 'Completed summary node not found');
-  const sync = getSync(id);
-  return { kind: node.kind, label: node.label, output: JSON.parse(node.output_json),
-    refs: Object.fromEntries([...sourceRepresentatives(sync.items, sync.context)].map(([key, item]) => [key, item.ref])) };
 }
 
 export function recoverInterruptedRuns(): void {

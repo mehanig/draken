@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const {test,beforeEach,afterEach}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{randomUUID}=require('node:crypto');
@@ -44,7 +45,7 @@ test('chat requires prepared history, deduplicates delivery and retains the user
  memory.searchPreparedHistory=async query=>{assert.equal(query.kind,'sources');return{mode:'hybrid',results:[],limitations:'Synthetic no match; not proof of absence.'};};
  fs.writeFileSync(control,JSON.stringify({delay:300}));const key=randomUUID();const active=launchChat(id,'What remains?',key);
  assert.equal(active.busy,true);assert.equal(active.messages.at(-1).content,'What remains?');assert.equal(active.tree.run.request_id,key);
- assert.equal(launchChat(id,'What remains?',key).tree.run.id,active.tree.run.id);assert.throws(()=>launchChat(id,'Another question',key),/already used/);
+ assert.equal(launchChat(id,'What remains?',key).tree.run.request_id,active.tree.run.request_id);assert.equal(latestRun(id).id,latestRun(active.id).id);assert.throws(()=>launchChat(id,'Another question',key),/already used/);
  await idle();const done=store.getSync(id);assert.equal(done.messages.length,2);assert.equal(done.tree.run.status,'completed');assert.equal(calls().length-before,3);
  closeDb();assert.equal(launchChat(id,'What remains?',key).messages.length,2);assert.equal(calls().length-before,3,'Reloaded delivery cannot pay twice');
  assert.equal(store.homeOverview().covered,coverage);assert.equal(store.getSync(id).status,'open');assert.equal(getDb().prepare('SELECT COUNT(*) n FROM live_calls').get().n,0);
@@ -206,7 +207,7 @@ test('chat uses the configured summary model to select evidence and the final mo
  launchChat(id,'What remains in Trailboard?',randomUUID());await idle();
  const used=calls().slice(before),sync=store.getSync(id);
  assert.deepEqual(used.map(call=>[call.task,call.model]),[['plan_evidence','test/strong'],['select_evidence','test/cheap'],['final_verdict','test/strong']]);
- assert.equal(sync.tree.run.invocations,3);assert.equal(sync.tree.run.metrics.length,3);
+ assert.equal(latestRun(sync.id).invocations,3);assert.equal(latestRun(sync.id).metrics.length,3);
  assert.equal(used[2].historical_evidence.sources.length,3);
  assert.ok(sync.messages.at(-1).content.includes('H'));assert.equal(store.homeOverview().covered,0);
 });
@@ -215,7 +216,7 @@ test('invalid selection fails the message without an answer call or automatic re
  const {id,trail}=await ready();reconciliationFixture(trail);const before=calls().length,key=randomUUID();
  fs.writeFileSync(control,JSON.stringify({badSelection:true}));launchChat(id,'What remains?',key);await idle();
  const sync=store.getSync(id);assert.equal(sync.tree.run.status,'failed');assert.match(sync.tree.run.error,/Evidence selection/);
- assert.equal(sync.tree.run.invocations,2);assert.equal(calls().length-before,2);assert.equal(sync.messages.length,1);
+ assert.equal(latestRun(sync.id).invocations,2);assert.equal(calls().length-before,2);assert.equal(sync.messages.length,1);
  launchChat(id,'What remains?',key);assert.equal(calls().length-before,2);
 });
 
@@ -223,12 +224,12 @@ test('selection reserves the answer call and cancellation never publishes a part
  const {id,trail}=await ready();reconciliationFixture(trail);const before=calls().length;
  store.configureModels(id,{...store.getSync(id).models,max_invocations:1});
  launchChat(id,'What remains?',randomUUID());await idle();
- assert.equal(store.getProgress(id).run.invocations,0);assert.equal(calls().length,before);assert.match(store.getProgress(id).run.error,/Invocation budget/);
+ assert.equal(latestRun(id).invocations,0);assert.equal(calls().length,before);assert.match(store.getProgress(id).run.error,/Invocation budget/);
  store.configureModels(id,{...store.getSync(id).models,max_invocations:3});fs.writeFileSync(control,JSON.stringify({delay:1000}));
  launchChat(id,'What remains?',randomUUID());
- const until=Date.now()+5000;while(store.getProgress(id).run.invocations!==2){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}
+ const until=Date.now()+5000;while(latestRun(id).invocations!==2){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}
  assert.equal(store.getProgress(id).run.stage,'Selecting evidence');cancelReply(id);await idle();
- assert.equal(store.getProgress(id).run.status,'cancelled');assert.equal(store.getProgress(id).run.invocations,2);
+ assert.equal(store.getProgress(id).run.status,'cancelled');assert.equal(latestRun(id).invocations,2);
  assert.ok(store.getSync(id).messages.every(message=>message.role==='user'));
 });
 
@@ -262,7 +263,7 @@ for (const [scope, question, expected] of [
  fs.writeFileSync(control, JSON.stringify({evidenceScope:scope}));
  launchChat(id, question, key); await idle();
  const done=store.getSync(id);
- assert.equal(done.tree.run.status,'completed'); assert.equal(done.tree.run.invocations,1);
+ assert.equal(done.tree.run.status,'completed'); assert.equal(latestRun(done.id).invocations,1);
  assert.deepEqual(calls().slice(before).map(call=>call.task),['plan_evidence']);
  assert.match(done.messages.at(-1).content,expected);
  assert.equal(done.decisions,initial.decisions); assert.equal(done.briefing,initial.briefing); assert.equal(store.homeOverview().covered,0);

@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -88,7 +89,7 @@ for (const model of [LUNA, 'test/cheap']) test(`${model}: background builds reus
   const sync = store.startSync(); store.configureModels(sync.id, { ...value.models, max_invocations: 1 });
   const before = calls().length, result = await generateReply(sync.id);
   assert.equal(calls().length - before, 1); assert.equal(calls().at(-1).task, 'final_verdict');
-  assert.ok(result.tree.complete); assert.ok(result.tree.run.cache_hits > 0); assert.equal(result.tree.run.processed_entries, 300);
+  assert.ok(result.tree.complete); assert.ok(latestRun(result.id).cache_hits > 0); assert.equal(latestRun(result.id).processed_entries, 300);
   assert.equal(store.pendingCount(), 300); assert.equal(getDb().prepare('SELECT count(*) n FROM sync_coverage').get().n, 0);
 });
 

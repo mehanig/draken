@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import Database from 'better-sqlite3';
 import { nativePeer } from './native-fixture';
 
 async function fixtures(page: Page) {
@@ -35,7 +36,7 @@ test('one click scans, freezes, prepares and calls; compact cards and independen
   await microphone(page); const { sessions, control } = await fixtures(page); addActivity(sessions, 55); fs.writeFileSync(control, JSON.stringify({ delay: 50 }));
   await page.goto('/'); await expect(page.getByRole('button', { name: 'Sync with Draken', exact: true })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__captures)).toBe(0);
-  await expect(page.locator('textarea, .tree-card, .session-source')).toHaveCount(0);
+  await expect(page.locator('textarea, .session-source')).toHaveCount(0);
   await page.getByRole('button', { name: 'Sync with Draken', exact: true }).click();
   await expect(page).toHaveURL(/\/syncs\/\d+$/); const firstId = Number(new URL(page.url()).pathname.split('/').pop());
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 30000 });
@@ -170,8 +171,8 @@ test('sync cost distinguishes unknown, partial and tiny estimates without mobile
   expect(await page.evaluate(() => (window as any).__captures)).toBe(0);
 });
 
-test('Luna batch preparation exposes qualified timing without starting a call or reviewing evidence', async ({ page }) => {
-  await microphone(page); const { sessions, control } = await fixtures(page); fs.writeFileSync(control, JSON.stringify({ delay: 20 }));
+test('Luna batch preparation processes every entry without starting a call or reviewing evidence', async ({ page }) => {
+  await microphone(page); const { root, sessions, control } = await fixtures(page); fs.writeFileSync(control, JSON.stringify({ delay: 20 }));
   const sessionId = randomUUID(), timestamp = new Date().toISOString();
   fs.writeFileSync(path.join(sessions, sessionId + '.jsonl'), [
     { type: 'session', version: 3, id: sessionId, timestamp, cwd: '/synthetic/batch-ui' },
@@ -185,13 +186,13 @@ test('Luna batch preparation exposes qualified timing without starting a call or
   expect((await page.request.post(`/api/syncs/${sync.id}/briefing`)).status()).toBe(202);
   await expect.poll(async () => (await (await page.request.get(`/api/syncs/${sync.id}/progress`)).json()).run?.status, { timeout: 15000 }).toBe('completed');
   const ready = await (await page.request.get(`/api/syncs/${sync.id}`)).json();
-  expect(ready.tree.run.processed_entries).toBe(ready.item_count); expect(ready.tree.run.metrics.length).toBeGreaterThan(1);
-  await page.goto(`/syncs/${sync.id}`); await page.getByText('Preparation details', { exact: true }).click();
-  await page.getByText('Model request timing', { exact: true }).click();
-  await expect(page.locator('.tree-card')).toContainText('not billed usage');
-  await expect(page.locator('.tree-card')).toContainText(`${ready.item_count} / ${ready.item_count} entries processed`);
+  // Run accounting is an internal record, read from the database rather than the sync API.
+  const latestRun = () => { const db = new Database(path.join(root, 'state/draken.db'), { readonly: true });
+    try { return db.prepare('SELECT processed_entries,invocations,metrics_json FROM sync_runs WHERE sync_id=? ORDER BY id DESC LIMIT 1').get(sync.id) as { processed_entries: number; invocations: number; metrics_json: string }; } finally { db.close(); } };
+  const run = latestRun(); expect(run.processed_entries).toBe(ready.item_count); expect(JSON.parse(run.metrics_json).length).toBeGreaterThan(1);
+  await page.goto(`/syncs/${sync.id}`); await expect(page.getByText('Preparation details', { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__captures)).toBe(0); await expect(page.getByRole('dialog')).not.toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const after = await (await page.request.get(`/api/syncs/${sync.id}`)).json(); expect(after.status).toBe('open'); expect(after.decisions).toBe('');
-  expect(after.tree.run.invocations).toBe(ready.tree.run.invocations);
+  expect(latestRun().invocations).toBe(run.invocations);
 });

@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -77,7 +78,7 @@ for (const deployed of [false, true]) test(`expired unreviewed snapshots combine
   assertCoverage(current, specs); assert.ok(oldKeys.every(key => specs.some(spec => spec.key === key)));
   const before = calls().length, result = await generateReply(current.id);
   assert.deepEqual(primaryCallsSince(before), current.items.slice(-3).map(item => [item.session_id, item.sequence]));
-  assert.equal(result.tree.run.processed_entries, 25);
+  assert.equal(latestRun(result.id).processed_entries, 25);
   assert.equal(getDb().prepare('SELECT count(*) n FROM summary_leaf_inputs').get().n, 3);
   assert.equal(getDb().prepare("SELECT value FROM sync_settings WHERE key='auto_summary'").get()?.value || 'false', 'false');
   assert.equal(calls().slice(before).filter(call => call.stage === 'overview').length, 0, 'small tails fit beside saved roots without another merge');
@@ -97,7 +98,7 @@ for (const deployed of [false, true]) test(`interleaved completed batches retain
   assert.ok(specs.every(spec => spec.reuseOnly), 'newly interleaved entries do not invalidate unchanged complete batch inputs');
   const result = await generateReply(current.id);
   assert.deepEqual(primaryCallsSince(before), [], 'no old primary record is sent for leaf processing again');
-  assert.equal(result.tree.run.processed_entries, current.items.length);
+  assert.equal(latestRun(result.id).processed_entries, current.items.length);
 });
 
 test('output-only v3 plus deployed legacy islands are reconstructed using original boundaries, not current chunks', async () => {
@@ -125,7 +126,7 @@ for (const cache of frozen.caches) test(`${cache.version} deployed partial tails
     timestamp: '2026-01-03T00:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'NEW DATA: Deployment still NOT verified.' }] } }) + '\n');
   expire(); const next = await start(), before = calls().length; await generateReply(next.id);
   assert.deepEqual(primaryCallsSince(before), next.items.slice(-1).map(item => [item.session_id, item.sequence]));
-  assert.equal(store.getProgress(next.id).run.processed_entries, 3);
+  assert.equal(latestRun(next.id).processed_entries, 3);
 });
 
 for (const cancelled of [false, true]) test(`old background-only output cache is backfilled without sync nodes (cancelled=${cancelled})`, async () => {
@@ -142,7 +143,7 @@ for (const cancelled of [false, true]) test(`old background-only output cache is
 test('cancelled deployed run retains its completed leaves after expiry and new data', async () => {
   session(8); session(9); const first = await start(); fs.writeFileSync(control, JSON.stringify({ delay: 180 }));
   const pending = generateReply(first.id), rejected = assert.rejects(pending, /cancelled/);
-  for (let n = 0; n < 250 && store.getProgress(first.id).run.processed_entries === 0; n++) await new Promise(resolve => setTimeout(resolve, 10));
+  for (let n = 0; n < 250 && latestRun(first.id).processed_entries === 0; n++) await new Promise(resolve => setTimeout(resolve, 10));
   cancelReply(first.id); await rejected;
   const completed = getDb().prepare("SELECT key FROM summary_cache WHERE kind='chunk'").all(); assert.equal(completed.length, 1);
   const original = (await plan(store.getSync(first.id))).find(spec => spec.key === completed[0].key).sources;
@@ -150,7 +151,7 @@ test('cancelled deployed run retains its completed leaves after expiry and new d
   const before = calls().length; await generateReply(next.id);
   const requested = new Set(primaryCallsSince(before).map(JSON.stringify));
   for (const item of next.items.filter(item => original.includes(sourceKey(item)))) assert.ok(!requested.has(JSON.stringify([item.session_id, item.sequence])));
-  assert.equal(store.getProgress(next.id).run.processed_entries, 19); assertCoverage(next, await plan(next));
+  assert.equal(latestRun(next.id).processed_entries, 19); assertCoverage(next, await plan(next));
 });
 
 test('full background dependencies omitted by citations remain verified, persisted, and citation-resolvable', async () => {
@@ -172,7 +173,7 @@ test('full background dependencies omitted by citations remain verified, persist
   assert.ok(final.summary_tree.flatMap(node => node.observations).some(item => item.background_only));
   const receipt = JSON.parse(getDb().prepare('SELECT input_json FROM summary_leaf_inputs WHERE key=?').get(old).input_json);
   assert.equal(receipt.background.length, 6); assert.ok(receipt.background.every(item => item.source_pointer && !Object.hasOwn(item, 'text')));
-  assert.equal(store.getProgress(next.id).run.processed_entries, 4);
+  assert.equal(latestRun(next.id).processed_entries, 4);
 });
 
 for (const scope of ['E', 'C']) for (const attribution of ['cwd', 'sequence'])
@@ -222,7 +223,7 @@ for (const corruption of ['output', 'changed-valid-output', 'recipe', 'model']) 
   expire(); const next = await start(); const before = calls().length; await generateReply(next.id);
   const requested = primaryCallsSince(before); assert.equal(requested.length, input.evidence.length);
   assert.ok(requested.every(([session]) => session === input.session));
-  assert.equal(store.getProgress(next.id).run.processed_entries, 13);
+  assert.equal(latestRun(next.id).processed_entries, 13);
   assert.doesNotMatch(store.getSync(next.id).briefing, /CORRUPTED/);
 });
 
@@ -234,7 +235,7 @@ for (const deployed of [false, true]) test(`overlapping whole leaves use union c
   const sync = store.startSync(), before = calls().length, specs = await plan(sync);
   assertCoverage(sync, specs); assert.equal(specs.length, 2); assert.equal(specs.reduce((n, spec) => n + spec.sources.length, 0), 10);
   await generateReply(sync.id); assert.equal(primaryCallsSince(before).length, 0);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 8, 'overlapping original inputs counted once');
+  assert.equal(latestRun(sync.id).processed_entries, 8, 'overlapping original inputs counted once');
 });
 
 test('subset membership cannot borrow the full coverage or claims of a larger cached leaf', async () => {
@@ -608,10 +609,10 @@ for (const interrupted of [false, true]) test(`generateReply same-snapshot midpo
       closeDb();
     }
     const result = await generateReply(sync.id, undefined, undefined, { deferHistory: true });
-    assert.equal(result.tree.run.processed_entries, 340);
-    assert.deepEqual(new Set(result.tree.nodes.filter(node => node.kind === 'chunk').map(node => node.key)), new Set(old.map(spec => spec.key)));
-    assert.ok(result.tree.nodes.some(node => node.key === parent.key), 'deployed parent topology survives');
-    assert.ok(!result.tree.nodes.some(node => node.key === 'stale'));
+    assert.equal(latestRun(result.id).processed_entries, 340);
+    assert.deepEqual(new Set(runNodes(result.id).filter(node => node.kind === 'chunk').map(node => node.key)), new Set(old.map(spec => spec.key)));
+    assert.ok(runNodes(result.id).some(node => node.key === parent.key), 'deployed parent topology survives');
+    assert.ok(!runNodes(result.id).some(node => node.key === 'stale'));
     assert.ok(getDb().prepare("SELECT 1 FROM sync_tree_nodes WHERE sync_id=? AND key='stale'").get(sync.id), 'display filtering never deletes history');
     assert.equal(calls().length, 0);
   } finally { SummaryTree.prototype.call = originalCall; }
@@ -627,9 +628,9 @@ test('node display migration tags existing topology with latest known run only o
   db.exec('ALTER TABLE sync_tree_nodes DROP COLUMN last_run_id');
   initSchema(db);
   assert.equal(db.prepare("SELECT last_run_id FROM sync_tree_nodes WHERE key='root'").get().last_run_id, latest);
-  assert.deepEqual(store.getProgress(sync.id).nodes[0].children, ['leaf']);
+  assert.deepEqual(runNodes(sync.id)[0].children, ['leaf']);
   run(); initSchema(db);
-  assert.equal(store.getProgress(sync.id).nodes.length, 0, 'restart must not relabel historical nodes as current');
+  assert.equal(runNodes(sync.id).length, 0, 'restart must not relabel historical nodes as current');
   assert.equal(db.prepare("SELECT count(*) n FROM sync_tree_nodes WHERE key='root'").get().n, 1);
 });
 
@@ -690,7 +691,7 @@ for (const boundary of ['before-final', 'queued-exclusion', 'queued-cancel', 're
       const result = store.getSync(sync.id);
       assert.equal(result.briefing, ''); assert.equal(result.messages.filter(message => message.role === 'assistant').length, 0);
       assert.equal(result.messages.filter(message => message.role === 'user').length, 0);
-      assert.equal(result.tree.run.invocations, expected); assert.equal(result.tree.complete, false);
+      assert.equal(latestRun(result.id).invocations, expected); assert.equal(result.tree.complete, false);
       assert.equal(calls().length, 0);
     } finally {
       SummaryTree.prototype.build = originalBuild; SummaryTree.prototype.call = originalCall; SummaryTree.prototype.verifyFinal = originalVerify;

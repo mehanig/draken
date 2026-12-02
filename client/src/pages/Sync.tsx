@@ -3,7 +3,6 @@ import { ArrowLeft, Check } from 'lucide-react';
 import * as api from '../api';
 import type { CallReadiness, ConversationState, SyncDetail } from '../types';
 import { CitedText, SourceInspector } from '../components/EvidenceList';
-import { SummaryTree } from '../components/SummaryTree';
 import { VoiceCall } from '../components/VoiceCall';
 import { TextChat } from '../components/TextChat';
 import { requestId } from '../request-id';
@@ -180,9 +179,6 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
       </section></details>}
       <details className="detail-section"><summary>Decisions &amp; carry-forward{dirty ? ' · unsaved' : ''}</summary><section className="notes-card"><div className="notes-grid"><div><label htmlFor="decisions">Decisions</label><textarea id="decisions" rows={4} maxLength={4000} disabled={!open || disabled} value={decisions} onChange={event => setDecisions(event.target.value)} /></div><div><label htmlFor="carry-forward">Carry into the next sync</label><textarea id="carry-forward" rows={4} maxLength={4000} disabled={!open || disabled} value={carry} onChange={event => setCarry(event.target.value)} /></div></div>{open && <button className="btn btn-secondary" disabled={disabled || !dirty} onClick={() => void run('Saving notes…', async () => show(await api.notes(id, decisions, carry)))}>Save notes</button>}</section></details>
       <SourceInspector key={`source-${id}`} syncId={id} />
-      <details className="detail-section"><summary>Preparation details</summary>
-        <SummaryTree syncId={id} progress={sync.tree} onResume={conversationOpen ? resume : undefined} resumeEnabled={!disabled} onCancel={cancel} />
-      </details>
       {open && <div className="detail-footer"><button className="btn btn-ghost" disabled={disabled} onClick={() => {
         if (window.confirm('Discard this sync and release its unreviewed entries? Its history is retained.')) void run('Discarding sync…', async () => show(await api.discard(id)));
       }}>Discard sync</button></div>}
