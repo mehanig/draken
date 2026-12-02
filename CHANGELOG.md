@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.10
+
+- Preparation status counts each failing operation once ("N preparation operations failed") instead of every error row ever recorded. Automatically retried operations count only if they failed in the last 24 hours. The full error history is kept.
+- Task reconstruction no longer records skipped fragments from sessions outside the activity window as errors on every run.
+- Task reconstruction tells the model which fragments already form a saved task, so it no longer returns answers that would split one. Fragments already in a current saved task are not rebuilt again. The size check measures the exact request.
+- Step extraction accepts an omitted empty `limitations` list instead of discarding the result.
+- Previously failed operations are not retried automatically; "Retry failed operations" in Settings re-runs them (paid calls, including any workflow matching they trigger). No data migration; upgrading does not execute workflows.
+
 ## 0.15.9
 
 - Factory runs have no model-call limit or overall time limit by default. An optional call limit can still be set in Execution settings. The four-minute limit per command remains, and a command that runs out of time is reported as timed out, not cancelled.
