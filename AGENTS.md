@@ -33,6 +33,12 @@
 - Trace application callers, not just references. Tests calling a helper do not prove the application still uses it. Remove tests that only preserve obsolete behavior; keep coverage for current requirements, permissions, accounting and cancellation.
 - Run the unused-code checks and manually review the PR diff. Do not hide unused code with ignore rules or retain a replaced implementation just to keep its tests passing.
 
+## Finish PRs only after CI passes
+
+- After pushing to a PR, watch its CI (`gh pr checks <n> --watch`) before reporting it ready, merging or releasing. Local test runs do not replace CI.
+- If CI fails, read the failing log, state the cause and fix it, even when the failure is unrelated to the change (for example, a new audit advisory). Do not report a PR as done while its CI is failing or still running.
+- The same applies to release workflows: report a release only after the workflow passes and the published package is verified.
+
 ## Keep UI content focused
 
 - Think like a product marketer: make the value clear and the page easy to scan, not crowded with explanations.
