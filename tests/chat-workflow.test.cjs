@@ -219,6 +219,14 @@ test('old workflow aliases resolve to the canonical run and declared inputs are 
  control.workflowRunSelection.inputs={delivery_scope:'review-ready PR'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();
  assert.equal(started[0].body.workflowId,proposal.id);assert.deepEqual(started[0].body.inputs,{delivery_scope:'review-ready PR'});
 });
+test('selection sees local branch names and its note is added to the launch reply',async()=>{
+ const {proposal,started}=await launchFixture(),repo=path.join(root,'repo'),cp=require('node:child_process');
+ const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});
+ if(!fs.existsSync(path.join(repo,'.git')))git('init','-q','-b','master');git('-c','user.name=F','-c','user.email=f@localhost','commit','-q','--allow-empty','-m','fixture');git('branch','feature/x');
+ control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/x',inputs:{},note:'Review for dead code was added to the change scope.'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const result=await startChat();assert.equal(started.length,1);
+ assert.ok(calls().at(-1).branches.includes('feature/x'));assert.match(result.messages.at(-1).content,/was accepted on feature\/x\. .*Review for dead code was added/);
+});
 test('the final run outcome is saved to the conversation that started it',async()=>{
  const {started}=await launchFixture();await startChat();const run=started[0].run;
  started[0].options.onFinished({...run,status:'blocked',detail:'No configured Git remote or workflow credentials.'});

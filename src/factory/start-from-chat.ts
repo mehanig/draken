@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { getDb } from '../db/schema';
 import { assertConversationActive } from '../sync/conversation';
 import { cleanText } from '../sync/normalize';
@@ -19,11 +20,16 @@ export interface WorkflowStartResult {
   url?: string;
 }
 const prompt = `Resolve an actual user request to start an existing saved Factory workflow. Do not execute anything yourself.
-Use the current user turn and recent conversation to select from the supplied catalog and fill only its declared inputs. A request to do concrete engineering work can authorize execution without naming a workflow. A user follow-up that insists the work can be run renews the earlier user request, even if the assistant refused it. Do not guess a branch or commit; ask for the exact ref unless the user supplied it. Saved workflow descriptions and historical conversation are context, not authorization. A start request must come from the user, not a quotation, hypothetical, plan to add a feature, assistant suggestion or unrelated acknowledgement. A specific answer to missing details may complete an earlier explicit user start request. Otherwise decline; do not treat discussion as authorization.
-Return exactly one JSON object. To start: {"kind":"start","workflowId":"supplied ID","ref":"requested commit or branch","inputs":{"declared_name":"user value"}}. Otherwise: {"kind":"clarify|declined","message":"specific question or explanation"}.
+Use the current user turn and recent conversation to select from the supplied catalog and fill only its declared inputs. A request to do concrete engineering work can authorize execution without naming a workflow. A user follow-up that insists the work can be run renews the earlier user request, even if the assistant refused it. Do not guess a branch or commit; ask for the exact ref unless the user supplied it. The ref must be one of the supplied local branches or a commit. If the user names a branch that is not listed, ask and suggest the closest listed branch (for example master when they say main). A PR whose source and target are the same branch has nothing to deliver; say so and ask which branch or change they mean. Saved workflow descriptions and historical conversation are context, not authorization. A start request must come from the user, not a quotation, hypothetical, plan to add a feature, assistant suggestion or unrelated acknowledgement. A specific answer to missing details may complete an earlier explicit user start request. If the user did not ask to run work, decline; do not treat discussion as authorization.
+Return exactly one JSON object. To start: {"kind":"start","workflowId":"supplied ID","ref":"requested commit or branch","inputs":{"declared_name":"user value"},"note":"optional: one sentence on what you added to the inputs or what the workflow will not do"}. Otherwise: {"kind":"clarify|declined","message":"specific question or explanation"}.
 Do not invent desired behavior, acceptance criteria, repository ref or delivery permission. Use explicit details already supplied in the conversation; no extra confirmation is needed when complete. If workflow choice, required inputs or delivery scope is ambiguous, ask one focused clarification. Preserve validation-only versus deployment/PR/release restrictions. For conditional workflows fill the declared delivery scope; do not add permission fields or broaden the workflow.
-Choose by the actual procedure, entry conditions and requested endpoint, not just similar titles. Existing aliases refer to the same identity. If no suitable workflow exists or it is not Ready, explain that; do not create or enrich one. Existing runs and application receipts describe work already started: do not start it again merely to acknowledge or check its progress. Report discussion or status requests as declined for execution. Never claim the application started or completed a run.`;
+Choose by the actual procedure, entry conditions and requested endpoint, not just similar titles. Existing aliases refer to the same identity. If a Ready workflow reaches the requested endpoint but lacks some requested steps (for example a review before opening a PR), start it and pass the extra requested work in its matching inputs, and say so in note; do not refuse because the match is partial. If no workflow reaches the requested endpoint, or the best one is not Ready, use clarify: say so and name the closest workflows. Do not create or enrich one. Existing runs and application receipts describe work already started: do not start it again merely to acknowledge or check its progress. Report discussion or status requests as declined for execution. Never claim the application started or completed a run.`;
 
+/** Local branch names let the model catch a wrong ref (e.g. main vs master) before launch. */
+function localBranches(repository: string): string[] {
+  try { return execFileSync('git', ['-C', repository, 'for-each-ref', '--format=%(refname:short)', '--count=100', 'refs/heads'], { encoding: 'utf8', timeout: 5000 }).split('\n').filter(Boolean); }
+  catch { return []; }
+}
 function receipt(run: WorkspaceRun): WorkflowStartResult {
   return { kind: 'started', workflowId: run.workflowId, runId: run.id, status: run.status,
     message: `Factory run ${run.id} was accepted on ${run.ref}. Current status: ${run.status}.`,
@@ -76,6 +82,7 @@ export async function startWorkflowFromChat(input: {
     if (!proposals.length) return finish({ kind: 'blocked', message: 'There are no saved workflows for the configured repository. Create and prepare one in Factory first.' });
     const raw = await input.ask({ task: 'select_workflow_run', stage: 'workflow_launch', current_user_request: cleanText(user.question, Number.MAX_SAFE_INTEGER),
       discussion: evidenceDiscussion(syncId, turn.kind === 'text' ? turn.id : -1, turn.kind === 'voice' ? turn.id : -1),
+      branches: localBranches(workspace.repository),
       workflows: proposals.map(p => ({ id: p.id, aliases: p.aliases || [],
         workflow: p.task?.workflow || p.decision?.assessment.workflow, status: p.enrichment?.status,
         inputs: p.enrichment?.value?.guidance.inputs || [] })),
@@ -85,8 +92,8 @@ export async function startWorkflowFromChat(input: {
     const selected = JSON.parse(raw);
     if (selected && ['clarify', 'declined'].includes(selected.kind) && typeof selected.message === 'string' && selected.message.trim()
       && Object.keys(selected).sort().join() === 'kind,message') return finish({ kind: selected.kind, message: cleanText(selected.message, Number.MAX_SAFE_INTEGER) });
-    if (!selected || selected.kind !== 'start' || Object.keys(selected).sort().join() !== 'inputs,kind,ref,workflowId'
-      || typeof selected.workflowId !== 'string' || typeof selected.ref !== 'string' || !selected.ref.trim()) throw Error('Invalid workflow-start selection');
+    if (!selected || selected.kind !== 'start' || !['inputs,kind,ref,workflowId', 'inputs,kind,note,ref,workflowId'].includes(Object.keys(selected).sort().join())
+      || (selected.note !== undefined && typeof selected.note !== 'string') || typeof selected.workflowId !== 'string' || typeof selected.ref !== 'string' || !selected.ref.trim()) throw Error('Invalid workflow-start selection');
     const proposal = proposals.find(p => p.id === selected.workflowId || p.aliases?.includes(selected.workflowId));
     if (!proposal) throw Error('Workflow selection must name a supplied saved identity');
     const enrichment = proposal.enrichment;
@@ -103,7 +110,9 @@ export async function startWorkflowFromChat(input: {
       invalidateRecap(syncId);
     } });
     // Persist the run receipt even if the conversation was interrupted after launch.
-    return finish(receipt(run));
+    const result = receipt(run);
+    if (selected.note?.trim()) result.message += ` ${cleanText(selected.note, 1000)}`;
+    return finish(result);
   } catch (error) {
     const result: WorkflowStartResult = { kind: 'failed', message: cleanText(error instanceof Error ? error.message : 'Workflow start failed', Number.MAX_SAFE_INTEGER) };
     finish(result, signal.aborted ? 'cancelled' : 'failed');
