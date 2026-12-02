@@ -186,6 +186,8 @@ test('saved workspace results and logs remain readable without revisiting origin
  fs.writeFileSync(path.join(run,'work/result.json'),JSON.stringify({status:'completed',modelCalls:2,sessionId:'fixture'}));fs.writeFileSync(path.join(run,'work/events.jsonl'),JSON.stringify({type:'stage-result',name:'Test',code:0,stdout:'Verified fixture output'})+'\n');
  fs.mkdirSync(path.join(run,'work/agent'));fs.writeFileSync(path.join(run,'work/agent/enrichment.json'),JSON.stringify({guidance:{review:['Private task review']},requirements:['Do not publish']}));
  assert.equal((await readWorkspaces()).runs[0].workflowId,id);assert.match((await workspaceLog(requestId)).text,/fixture output/);assert.match((await workspaceLog(requestId)).text,/Private task review/);
+ // Requests saved before the limit became optional ran with 16 calls.
+ require('../dist/factory/workspace').saveExecutionSettings({maxCalls:16});
  assert.equal((await startWorkspace({requestId,ref:'HEAD',workflowId:id,inputs:{}},'fixture-token')).id,requestId);
  await assert.rejects(startWorkspace({requestId,ref:'HEAD',workflowId:id,inputs:{task:'A different task'}},'fixture-token'),/Unexpected workflow input/);
  await assert.rejects(startWorkspace({requestId,ref:'HEAD',workflowId:id,task:'A different task'},'fixture-token'),/request ID/);
@@ -198,9 +200,11 @@ test('saved workspace results and logs remain readable without revisiting origin
 });
 test('execution settings persist and reject invalid call allowances',async()=>{
  const {saveExecutionSettings,readWorkspaces}=require('../dist/factory/workspace');
- for(const value of [0,65,-1,1.5,'32',null])assert.throws(()=>saveExecutionSettings({maxCalls:value}),/integer/);
- assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/integer/);
- saveExecutionSettings({maxCalls:32});assert.equal((await readWorkspaces()).maxCalls,32);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get().value,'32');
+ assert.equal((await readWorkspaces()).maxCalls,null,'no limit by default');
+ for(const value of [0,-1,1.5,'32',undefined])assert.throws(()=>saveExecutionSettings({maxCalls:value}),/whole number/);
+ assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/whole number/);
+ saveExecutionSettings({maxCalls:120});assert.equal((await readWorkspaces()).maxCalls,120);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get().value,'120');
+ saveExecutionSettings({maxCalls:null});assert.equal((await readWorkspaces()).maxCalls,null);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get(),undefined);
 });
 test('execution refuses invalid input, unauthenticated starts and unknown cancellations',async()=>{
  const {startWorkspace,cancelWorkspace}=require('../dist/factory/workspace');

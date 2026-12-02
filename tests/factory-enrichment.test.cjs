@@ -78,7 +78,7 @@ for(const endpoint of [
  assert.deepEqual(plan.workflow,source);assert.deepEqual(plan.enrichment,saved);
  assert.deepEqual(plan.enrichment.guidance.steps.map(s=>s.approach),endpoint.method);
  assert.deepEqual(plan.enrichment.guidance.completion,endpoint.completion);
- assert.deepEqual(plan.policy,{locationKey:'repo',maxCalls:16,tools:['read','write','edit','bash']});
+ assert.deepEqual(plan.policy,{locationKey:'repo',maxCalls:null,tools:['read','write','edit','bash']});
  for(const contract of [saved,plan.enrichment]){
   assert.equal(Object.hasOwn(contract,'publication'),false);
   const requirements=contract.requirements.join(' ');

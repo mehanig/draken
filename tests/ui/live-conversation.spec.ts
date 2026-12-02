@@ -83,8 +83,9 @@ test('an ended metadata response survives a later stale initial snapshot respons
   await page.waitForTimeout(100); releaseFull();
   await expect(page.getByRole('button', { name: 'Start a new sync', exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message Draken' })).toHaveCount(0);
-  const reads = observed.reads; await page.clock.runFor(10000);
-  expect(observed.reads).toBe(reads); expect(observed.mutations).toEqual([]);
+  // After the conversation ends, the page still checks status every 10 s (a run result can arrive), but never reloads or writes.
+  const reads = observed.reads, full = observed.fullReads; await page.clock.runFor(10000);
+  expect(observed.reads - reads).toBeLessThanOrEqual(1); expect(observed.fullReads).toBe(full); expect(observed.mutations).toEqual([]);
 });
 
 test('server-side idle expiry at send time preserves the rejected draft and offers a new sync without replaying it', async ({ page }) => {

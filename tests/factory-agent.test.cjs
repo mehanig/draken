@@ -36,6 +36,11 @@ test('one session accounts for all requests and source failure prevents subseque
  const result=await runAgent({...common,directory:path.join(dir,'success'),authorize:async()=>{}});assert.equal(result.modelCalls,2);assert.equal(result.completedCalls,2);assert.equal(result.accountingComplete,true);assert.equal(result.sessionId,'fixture-session');const enriched=JSON.parse(fs.readFileSync(path.join(dir,'success/enrichment.json')));assert.deepEqual(enriched,common.brief.enrichment);assert.equal(enriched.guidance.steps.length,3);assert.ok(enriched.requirements.some(s=>s.includes('repair and retest')));
  const failed=path.join(dir,'revoked');await assert.rejects(runAgent({...common,directory:failed,authorize:async()=>{if(fs.existsSync(path.join(failed,'fixture-provider-calls')))throw Error('Source revoked');}}),/revoked/);assert.equal(fs.readFileSync(path.join(failed,'fixture-provider-calls'),'utf8'),'call\n');
 }));
+test('a run with no call limit completes normally',async()=>sdkFixture(async dir=>{
+ const brief={...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base'};assert.equal(brief.policy.maxCalls,null);
+ const result=await runAgent({directory:path.join(dir,'unlimited'),brief,invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:null});
+ assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
+}));
 test('blocked endpoint remains blocked with confirmed usage',async()=>sdkFixture(async dir=>{
  const result=await runAgent({directory:path.join(dir,'blocked'),brief:{...sessionPlan(workflow,'fixture-blocked','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base'},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
 }));
