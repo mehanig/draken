@@ -132,7 +132,7 @@ test('Factory explains paused learning and preparation errors without starting w
   await expect(page.getByText('Automatic workflow preparation is off. Saved workflows remain visible.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Verify a database backup' })).toBeVisible();
   learning = 'enabled';preparationErrors = 3; await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: '3 preparation errors recorded.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '3 preparation operations failed.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Preparation settings' })).toHaveAttribute('href', '/settings');
   await expect(page.getByText(/preparation stopped|paused after a fail/)).toHaveCount(0);
   await expect(page.getByText('1 failed attempt', { exact: true })).toHaveCount(0);

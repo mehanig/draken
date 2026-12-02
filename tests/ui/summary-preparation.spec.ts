@@ -41,7 +41,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   await page.reload(); await expect(page.getByRole('status').filter({ hasText: 'Workflow comparison…' })).toBeVisible();
   summary = { ...summary, status: 'waiting', error_count: 2, failed_operations: 2, operation: undefined };
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Automatic preparation', exact: true })).toContainText('2 preparation errors recorded.');
+  await expect(page.getByRole('region', { name: 'Automatic preparation', exact: true })).toContainText('2 preparation operations failed.');
   dialog = await open(); toggle = dialog.getByRole('switch', { name: /Automatically prepare history/ });
   await expect(toggle).toBeChecked();
   await expect(dialog).toContainText('Local indexing: enabled (no model API). Model preparation: enabled.');
@@ -51,7 +51,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   await expect(dialog.getByRole('alert')).toHaveText(indexingError);
   await expect(dialog).toContainText('Local indexing: enabled');
   await dialog.getByRole('button', { name: 'Retry failed operations' }).click();
-  await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog).toContainText('2 preparation errors recorded.');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog).toContainText('2 preparation operations failed.');
   await expect(dialog.getByRole('button', { name: 'Retry failed operations' })).toHaveCount(0);
   await toggle.uncheck(); await expect(toggle).toBeEnabled(); await expect(toggle).not.toBeChecked();
   expect(mutations).toEqual([true, true, true, false].map(enabled => ({ path: '/api/settings/auto-index', body: { enabled, summaries: true } })));
