@@ -55,7 +55,9 @@ test('citation correction shows its real stage and never displays rejected draft
   await expect(chat).not.toContainText('Unsupported draft');
   await expect(page.getByRole('textbox', { name: 'Message Draken' })).toBeEnabled({ timeout: 15000 });
   const sync = await (await page.request.get(`/api/syncs/${id}`)).json();
-  expect(sync.tree.run.status).toBe('completed'); expect(sync.tree.run.invocations).toBe(4);
+  expect(sync.tree.run.status).toBe('completed');
+  const db = new Database(path.join(path.dirname(sessions), 'state/draken.db'), { readonly: true });
+  try { expect((db.prepare('SELECT invocations FROM sync_runs WHERE sync_id=? ORDER BY id DESC LIMIT 1').get(id) as { invocations: number }).invocations).toBe(4); } finally { db.close(); }
   expect(sync.messages.at(-1).content).toMatch(/\[[ECH]/); expect(sync.messages.at(-1).content).not.toMatch(/\[R\d+\]/);
   expect(await page.evaluate(() => (window as any).__chatMedia)).toEqual({ microphone: 0, audio: 0, peers: 0 });
 });

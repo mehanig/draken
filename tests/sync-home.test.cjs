@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const {test,beforeEach,afterEach}=require('node:test');
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{randomUUID}=require('node:crypto');
@@ -64,10 +65,10 @@ test('preparation retains content-free recap validation reasons in the existing 
  session(2);await scanSessions();const first=store.startConversationSync(randomUUID());await generateReply(first.id);
  const next=store.startConversationSync(randomUUID());fs.writeFileSync(control,JSON.stringify({badRecap:true}));
  await assert.rejects(generateReply(next.id),/after two responses: Return only the JSON/);
- const run=store.getSync(next.id).tree.run;assert.equal(run.invocations,2);assert.equal(run.metrics.length,2);
+ const run= latestRun(next.id);assert.equal(run.invocations,2);assert.equal(run.metrics.length,2);
  assert.ok(run.metrics.every(m=>m.task==='sync_recap'&&m.status==='completed'&&m.recap_validation.status==='invalid'));
  assert.ok(run.metrics.every(m=>m.recap_validation.reason.includes('JSON')));assert.doesNotMatch(JSON.stringify(run.metrics),/previous_output|Invalid recap|Synthetic report/);
- fs.writeFileSync(control,'{}');await generateReply(next.id);assert.equal(store.getSync(next.id).tree.run.metrics.find(m=>m.task==='sync_recap').recap_validation.status,'valid');
+ fs.writeFileSync(control,'{}');await generateReply(next.id);assert.equal(latestRun(next.id).metrics.find(m=>m.task==='sync_recap').recap_validation.status,'valid');
  assert.equal(store.homeOverview().covered,0);
 });
 
@@ -84,13 +85,13 @@ test('preparation cost covers all aggregation calls and retries, but not questio
  session(3);await scanSessions();const sync=store.startConversationSync(randomUUID());assert.equal(sync.aggregation_cost,null);
  fs.writeFileSync(control,JSON.stringify({repairableSources:true}));let ready=await generateReply(sync.id);
  let records=calls();assert.ok(records.some(call=>call.repair));assert.equal(ready.aggregation_cost.complete,true);assert.ok(Math.abs(ready.aggregation_cost.usd-records.length*.0031)<1e-12);
- assert.equal(ready.tree.run.metrics.length,records.length);assert.ok(ready.tree.run.metrics.every(metric=>metric.accounting.source==='pi-usage/catalog-pricing'));
+ assert.equal(latestRun(ready.id).metrics.length,records.length);assert.ok(latestRun(ready.id).metrics.every(metric=>metric.accounting.source==='pi-usage/catalog-pricing'));
  const cost=ready.aggregation_cost;assert.deepEqual(store.homeOverview().syncs[0].aggregation_cost,cost);assert.deepEqual(store.overview().syncs[0].aggregation_cost,cost);
- fs.writeFileSync(control,'{}');ready=await generateReply(sync.id,'What remains unverified?');assert.deepEqual(ready.aggregation_cost,cost);assert.ok(ready.tree.run.metrics.every(metric=>metric.accounting?.source==='pi-usage/catalog-pricing'),'Chat usage is retained separately, not added to preparation cost');
+ fs.writeFileSync(control,'{}');ready=await generateReply(sync.id,'What remains unverified?');assert.deepEqual(ready.aggregation_cost,cost);assert.ok(latestRun(ready.id).metrics.every(metric=>metric.accounting?.source==='pi-usage/catalog-pricing'),'Chat usage is retained separately, not added to preparation cost');
  launchRecap(sync.id);await waitIdle();assert.deepEqual(store.getSync(sync.id).aggregation_cost,cost);
  const before=calls().length;ready=await generateReply(sync.id);assert.equal(calls().length,before,'An already prepared sync makes no new request');assert.deepEqual(ready.aggregation_cost,cost);
  store.configureModels(sync.id,{...ready.models,final:'test/other'});ready=await generateReply(sync.id);assert.equal(calls().length-before,1,'Cached summaries add no new model charges on rebuild');assert.ok(Math.abs(ready.aggregation_cost.usd-cost.usd-.0031)<1e-12);
- store.saveNotes(sync.id,'A new explicit note for the next preparation.','');const second=store.startConversationSync(randomUUID());await generateReply(second.id);const last=store.getSync(second.id).tree.run;assert.ok(last.metrics.every(metric=>metric.accounting));assert.ok(last.metrics.some(metric=>metric.task==='sync_recap'),'Frozen prior recaps made during preparation are accounted');
+ store.saveNotes(sync.id,'A new explicit note for the next preparation.','');const second=store.startConversationSync(randomUUID());await generateReply(second.id);const last= latestRun(second.id);assert.ok(last.metrics.every(metric=>metric.accounting));assert.ok(last.metrics.some(metric=>metric.task==='sync_recap'),'Frozen prior recaps made during preparation are accounted');
  assert.equal(store.homeOverview().covered,0);
 });
 test('missing historical usage stays unavailable; captured retries expose only a partial subtotal',async()=>{
@@ -115,10 +116,10 @@ test('usage GETs are metadata-only, strictly bounded and do not scan, infer or c
 test('an active request has one durable timestamped slot, which cancellation completes without duplicating its cost',async()=>{
  session(2);await scanSessions();const sync=store.startSync();fs.writeFileSync(control,JSON.stringify({delay:2000}));
  const pending=generateReply(sync.id).then(()=>null,error=>error);const until=Date.now()+5000;
- while(!store.getProgress(sync.id).run?.metrics.some(m=>m.status==='running')){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}
- const active=store.getProgress(sync.id).run;assert.equal(active.invocations,active.metrics.length);assert.ok(active.metrics[0].started_at);assert.equal(active.metrics[0].finished_at,undefined);
+ while(!latestRun(sync.id)?.metrics.some(m=>m.status==='running')){assert.ok(Date.now()<until);await new Promise(r=>setTimeout(r,10));}
+ const active= latestRun(sync.id);assert.equal(active.invocations,active.metrics.length);assert.ok(active.metrics[0].started_at);assert.equal(active.metrics[0].finished_at,undefined);
  const usage=require('../dist/sync/usage').preparationUsage(getDb(),{},Date.now()+1);assert.equal(usage.active_attempts,1);assert.equal(usage.totals.requests,1);assert.equal(usage.totals.cost.usd,null);
- cancelReply(sync.id);assert.ok(await pending);const stopped=store.getProgress(sync.id).run;assert.equal(stopped.metrics.length,1);assert.equal(stopped.metrics[0].started_at,active.metrics[0].started_at);assert.ok(stopped.metrics[0].finished_at);assert.equal(stopped.metrics[0].status,'cancelled');
+ cancelReply(sync.id);assert.ok(await pending);const stopped= latestRun(sync.id);assert.equal(stopped.metrics.length,1);assert.equal(stopped.metrics[0].started_at,active.metrics[0].started_at);assert.ok(stopped.metrics[0].finished_at);assert.equal(stopped.metrics[0].status,'cancelled');
 });
 
 test('home API is compact, paginated, same-origin protected and one-click preparation is idempotent',async()=>{

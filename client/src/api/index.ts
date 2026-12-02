@@ -1,5 +1,5 @@
 import type { ActivityWindowSettings } from '../../../src/types';
-import type { Evidence, ConversationState, PreparationUsage, UsageRange, UsageBucket, CallReadiness, PiSetupStatus, AutoIndexSettings, Overview, HomeOverview, ScanResult, SyncDetail, TreeProgress, NodeSummary, TopicGroups } from '../types';
+import type { Evidence, ConversationState, PreparationUsage, UsageRange, UsageBucket, CallReadiness, PiSetupStatus, AutoIndexSettings, Overview, HomeOverview, ScanResult, SyncDetail, TreeProgress } from '../types';
 import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from '../../../src/memory/types';
 
 import { authorizationHeaders, clearSession } from '../auth/session';
@@ -57,7 +57,6 @@ export const progress = (id: number) => request<TreeProgress>(`/syncs/${id}/prog
 export const callReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/call-readiness`, 'GET', undefined, signal);
 export const chatReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/chat-readiness`, 'GET', undefined, signal);
 export const prepareCall = (id: number) => request<SyncDetail>(`/syncs/${id}/prepare-call`, 'POST');
-export const treeNode = (id: number, key: string) => request<{ label: string; output: NodeSummary | TopicGroups; refs: Record<string, string> }>(`/syncs/${id}/tree/${key}`);
 export const expand = (id: number) => request<{ sync: SyncDetail; scan: ScanResult }>(`/syncs/${id}/expand`, 'POST');
 export const cancel = (id: number) => request<TreeProgress>(`/syncs/${id}/cancel`, 'POST');
 export const brief = (id: number) => request<SyncDetail>(`/syncs/${id}/briefing`, 'POST');

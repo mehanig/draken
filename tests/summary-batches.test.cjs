@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -72,7 +73,7 @@ test('aggregate citation compaction preserves all claims, uses one targeted repa
   });
   await assert.rejects(generateReply(sync.id), /Synthetic final-provider interruption/);
   const result = store.getSync(sync.id);
-  assert.equal(result.tree.run.status, 'failed'); assert.equal(result.tree.run.invocations, 4);
+  assert.equal(result.tree.run.status, 'failed'); assert.equal(latestRun(result.id).invocations, 4);
   assert.deepEqual(requests.map(r => r.task), ['summarize', 'summarize', 'repair_summary_citations', 'final_verdict']);
   const final = requests.at(-1); assert.equal(final.verification_evidence.length, 96);
   assert.deepEqual(final.summary_tree[0].observations.map(({ topic, state, summary }) => ({ topic, state, summary })), claims);
@@ -114,7 +115,7 @@ test('oversized history selects recent project state with few citations while re
   assert.deepEqual(requests.map(r => r.task), ['summarize', 'summarize', 'final_verdict']);
   const leaf = getDb().prepare("SELECT output_json FROM summary_cache WHERE kind='chunk'").get();
   assert.equal(JSON.parse(leaf.output_json).observations.length, 24, 'Historical observations remain cached for follow-up');
-  assert.equal(result.tree.run.processed_entries, 151); unchanged(sync, 151);
+  assert.equal(latestRun(result.id).processed_entries, 151); unchanged(sync, 151);
   const compactKey = getDb().prepare('SELECT key FROM summary_parent_inputs WHERE compact=1').get().key;
   store.discardSync(sync.id);
   fs.appendFileSync(data.file, JSON.stringify({ type: 'message', id: 'appended', parentId: data.rows.at(-1).id,
@@ -123,7 +124,7 @@ test('oversized history selects recent project state with few citations while re
   const updated = await generateReply(next.id), delta = requests.slice(before);
   assert.equal(delta.filter(r => r.stage === 'chunk').length, 1);
   assert.equal(delta.filter(r => r.stage === 'overview').length, 0);
-  assert.ok(updated.tree.nodes.some(node => node.key === compactKey));
+  assert.ok(runNodes(updated.id).some(node => node.key === compactKey));
   assert.equal(getDb().prepare('SELECT output_json FROM summary_cache WHERE key=?').get(compactKey) !== undefined, true);
   assert.equal(JSON.parse(leaf.output_json).observations.length, 24);
   unchanged(next, 152);
@@ -148,7 +149,7 @@ test('Luna uses complete batches and sends a fitting forest directly to the brie
   session(1305); const sync = await start();
   const conservativeLeaves = [...new SummaryTree(sync, 0, new AbortController().signal).chunkSpecs(false).values()].flat().length;
   const result = await generateReply(sync.id), recorded = calls(), leaves = recorded.filter(call => call.stage === 'chunk');
-  assert.equal(result.tree.run.processed_entries, 1305); assert.match(result.briefing, /LATEST OUTCOME/);
+  assert.equal(latestRun(result.id).processed_entries, 1305); assert.match(result.briefing, /LATEST OUTCOME/);
   assert.equal(leaves.reduce((sum, call) => sum + call.input.evidence.length, 0), 1305);
   assert.ok(leaves.some(call => call.input.evidence.length > 100)); assert.ok(leaves.some(call => call.input_characters > 300000));
   assert.ok(leaves.length < conservativeLeaves / 3);
@@ -166,7 +167,7 @@ test('Luna uses complete batches and sends a fitting forest directly to the brie
   assert.ok(final.verification_evidence.length > 0); assert.ok(final.input_characters < 100000);
   assert.ok(final.summary_tree.every(root => root.observations.every(obs => obs.evidence.every(ref =>
     final.verification_evidence.some(source => source.ref === ref && Number.isInteger(source.sequence))))));
-  const metrics = result.tree.run.metrics; assert.equal(metrics.length, recorded.length);
+  const metrics = latestRun(result.id).metrics; assert.equal(metrics.length, recorded.length);
   assert.equal(metrics.filter(call => call.stage === 'chunk').length, leaves.length);
   assert.equal(metrics.filter(call => call.stage === 'overview').length, 0);
   assert.ok(metrics.every(call => call.elapsed_ms >= 0 && call.input_tokens_estimate > 0 && call.output_tokens_estimate > 0));
@@ -204,9 +205,9 @@ test('cached leaf islands are reused; only the uncached gap is repacked', async 
   assert.ok(old.length >= 4); seedCache(old[0]); seedCache(old.at(-1));
   const original = getDb().prepare('SELECT key,output_json FROM summary_cache ORDER BY key').all();
   const result = await generateReply(sync.id), leaves = calls().filter(call => call.stage === 'chunk');
-  assert.equal(leaves.length, 1); assert.equal(result.tree.run.cache_hits, 2);
+  assert.equal(leaves.length, 1); assert.equal(latestRun(result.id).cache_hits, 2);
   assert.equal(leaves[0].input.evidence.length, 240 - old[0].sources.length - old.at(-1).sources.length);
-  assert.equal(result.tree.nodes.filter(node => node.kind === 'chunk').reduce((sum, node) => sum + node.source_count, 0), 240);
+  assert.equal(runNodes(result.id).filter(node => node.kind === 'chunk').reduce((sum, node) => sum + node.source_count, 0), 240);
   for (const row of original) assert.equal(getDb().prepare('SELECT output_json FROM summary_cache WHERE key=?').get(row.key).output_json, row.output_json);
   unchanged(sync, 240);
 });
@@ -223,7 +224,7 @@ test('new caches survive reference renumbering and allow a final-only one-call b
   }
   store.configureModels(second.id, { ...second.models, max_invocations: 1 });
   const result = await generateReply(second.id);
-  assert.equal(calls().length - count, 1); assert.equal(calls().at(-1).model, ASTRA); assert.ok(result.tree.run.cache_hits);
+  assert.equal(calls().length - count, 1); assert.equal(calls().at(-1).model, ASTRA); assert.ok(latestRun(result.id).cache_hits);
   assert.match(result.briefing, /\[E10\d+\]/); unchanged(second, 600);
 });
 
@@ -236,7 +237,7 @@ test('appending source history retains every completed batch and summarizes only
     message: { role: 'assistant', content: [{ type: 'text', text: 'NEW TAIL: deployment still NOT checked.' }] } }) + '\n');
   const second = await start(), result = await generateReply(second.id);
   const newLeaves = calls().slice(count).filter(call => call.stage === 'chunk');
-  assert.equal(newLeaves.length, 1); assert.ok(result.tree.run.cache_hits > 0);
+  assert.equal(newLeaves.length, 1); assert.ok(latestRun(result.id).cache_hits > 0);
   assert.deepEqual(newLeaves[0].input.evidence.map(item => item.text), ['NEW TAIL: deployment still NOT checked.'], 'a completed partial tail is not sent for leaf summarization again');
   assert.match(result.briefing, /NEW TAIL/); unchanged(second, 1306);
 });
@@ -245,10 +246,10 @@ test('required reconciliation failure keeps completed leaves and never calls Ast
   const fits = SummaryTree.prototype.compactRoots;
   t.mock.method(SummaryTree.prototype, 'compactRoots', function(nodes) { return nodes.length === 1 && fits.call(this, nodes); });
   session(3, { workspace: '/synthetic/a' }); session(3, { workspace: '/synthetic/b' }); const sync = await start(); control({ failStage: 'overview' });
-  await assert.rejects(generateReply(sync.id), /provider unavailable/); assert.equal(store.getProgress(sync.id).run.processed_entries, 6);
+  await assert.rejects(generateReply(sync.id), /provider unavailable/); assert.equal(latestRun(sync.id).processed_entries, 6);
   assert.equal(calls().filter(call => call.model === ASTRA).length, 0); assert.throws(() => store.completeSync(sync.id, '', '', true), /incomplete/);
   const count = calls().length; control({}); const result = await generateReply(sync.id);
-  assert.equal(calls().slice(count).filter(call => call.stage === 'chunk').length, 0); assert.equal(result.tree.run.cache_hits, 2); unchanged(sync, 6);
+  assert.equal(calls().slice(count).filter(call => call.stage === 'chunk').length, 0); assert.equal(latestRun(result.id).cache_hits, 2); unchanged(sync, 6);
 });
 
 test('large-batch citation repair still changes only overfull reference lists and counts against the budget', async () => {
@@ -256,13 +257,13 @@ test('large-batch citation repair still changes only overfull reference lists an
   const recorded = calls(), repair = recorded.find(call => call.task === 'repair_summary_citations');
   assert.ok(repair); assert.equal(repair.model, LUNA); assert.equal(Object.hasOwn(repair.repair, 'previous_output'), false);
   assert.match(result.briefing, /LATEST OUTCOME.*deployment was NOT checked/);
-  assert.equal(result.tree.run.metrics.filter(call => call.task === 'repair_summary_citations' && call.repair).length, 1); unchanged(sync, 120);
+  assert.equal(latestRun(result.id).metrics.filter(call => call.task === 'repair_summary_citations' && call.repair).length, 1); unchanged(sync, 120);
 });
 
 test('invalid references stop after one repair without cached or reviewed success', async () => {
   session(120); const sync = await start(); control({ invalidSources: true });
   await assert.rejects(generateReply(sync.id), /unknown source/); assert.equal(calls().length, 2);
-  assert.equal(getDb().prepare('SELECT count(*) n FROM summary_cache').get().n, 0); assert.equal(store.getProgress(sync.id).run.processed_entries, 0); unchanged(sync, 120);
+  assert.equal(getDb().prepare('SELECT count(*) n FROM summary_cache').get().n, 0); assert.equal(latestRun(sync.id).processed_entries, 0); unchanged(sync, 120);
 });
 
 test('invocation ceiling reserves the verdict and resumes with already cached batches', async t => {
@@ -270,24 +271,24 @@ test('invocation ceiling reserves the verdict and resumes with already cached ba
   t.mock.method(SummaryTree.prototype, 'compactRoots', function(nodes) { return nodes.length === 1 && fits.call(this, nodes); });
   session(3, { workspace: '/synthetic/a' }); session(3, { workspace: '/synthetic/b' }); const sync = await start();
   store.configureModels(sync.id, { ...sync.models, max_invocations: 3 }); await assert.rejects(generateReply(sync.id), /Invocation budget reached/);
-  assert.equal(calls().length, 2); assert.equal(store.getProgress(sync.id).run.processed_entries, 6);
-  store.configureModels(sync.id, { ...sync.models, max_invocations: 4 }); assert.equal((await generateReply(sync.id)).tree.run.cache_hits, 2); unchanged(sync, 6);
+  assert.equal(calls().length, 2); assert.equal(latestRun(sync.id).processed_entries, 6);
+  store.configureModels(sync.id, { ...sync.models, max_invocations: 4 }); assert.equal(latestRun((await generateReply(sync.id)).id).cache_hits, 2); unchanged(sync, 6);
 });
 
 test('Stop cancels an active large-batch request, preserves earlier cache and records no source content in metrics', async () => {
   session(3, { workspace: '/synthetic/a' }); session(3, { workspace: '/synthetic/b' }); const sync = await start(); control({ delay: 250 });
   const pending = generateReply(sync.id); const failure = assert.rejects(pending, /cancelled/);
-  for (let n = 0; n < 200 && store.getProgress(sync.id).run.processed_entries < 3; n++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 3); cancelReply(sync.id); await failure;
-  const stopped = store.getProgress(sync.id).run; assert.equal(stopped.status, 'cancelled'); assert.ok(stopped.metrics.some(call => call.status === 'cancelled'));
-  assert.equal(calls().filter(call => call.model === ASTRA).length, 0); control({}); const result = await generateReply(sync.id); assert.ok(result.tree.run.cache_hits >= 1); unchanged(sync, 6);
+  for (let n = 0; n < 200 && latestRun(sync.id).processed_entries < 3; n++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(latestRun(sync.id).processed_entries, 3); cancelReply(sync.id); await failure;
+  const stopped = latestRun(sync.id); assert.equal(stopped.status, 'cancelled'); assert.ok(stopped.metrics.some(call => call.status === 'cancelled'));
+  assert.equal(calls().filter(call => call.model === ASTRA).length, 0); control({}); const result = await generateReply(sync.id); assert.ok(latestRun(result.id).cache_hits >= 1); unchanged(sync, 6);
 });
 
 test('an irreducibly dense result stops after one extra compaction instead of looping or enlarging Astra input', async () => {
   session(120); const sync = await start(); control({ denseOutput: true });
   await assert.rejects(generateReply(sync.id), /compact final budget/i);
   assert.equal(calls().length, 3, 'one compaction node plus one bounded repair'); assert.equal(calls().filter(call => call.model === ASTRA).length, 0);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 120); assert.equal(getDb().prepare('SELECT count(*) n FROM summary_cache').get().n, 1);
+  assert.equal(latestRun(sync.id).processed_entries, 120); assert.equal(getDb().prepare('SELECT count(*) n FROM summary_cache').get().n, 1);
   const count = calls().length; control({ compactOutput: true }); const result = await generateReply(sync.id);
   assert.equal(calls().slice(count).filter(call => call.stage === 'chunk').length, 0, 'raw batches were retained, not thrown away');
   assert.ok(result.tree.complete); unchanged(sync, 120);
@@ -298,13 +299,13 @@ test('canonical citation expansion has separate cache headroom from wire output'
   await assert.rejects(generateReply(sync.id), /compact final budget/i);
   const leaf = getDb().prepare("SELECT output_json FROM summary_cache WHERE kind='chunk'").get();
   assert.ok(leaf.output_json.length > 64000 && leaf.output_json.length <= 96000);
-  assert.ok(store.getProgress(sync.id).run.metrics[0].output_characters < 64000);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 120); unchanged(sync, 120);
+  assert.ok(latestRun(sync.id).metrics[0].output_characters < 64000);
+  assert.equal(latestRun(sync.id).processed_entries, 120); unchanged(sync, 120);
 });
 
 test('token-bounded planning still admits a complete snapshot beyond 2000 entries', async () => {
   session(2305, { width: 0 }); const sync = await start(), result = await generateReply(sync.id);
-  assert.equal(result.tree.run.processed_entries, 2305);
+  assert.equal(latestRun(result.id).processed_entries, 2305);
   assert.equal(calls().filter(call => call.stage === 'chunk').reduce((sum, call) => sum + call.input.evidence.length, 0), 2305);
   assert.match(result.briefing, /LATEST OUTCOME/); unchanged(sync, 2305);
 });
@@ -314,7 +315,7 @@ test('the metrics migration preserves old run metadata and defaults history to a
   const db = getDb(); db.prepare(`INSERT INTO sync_runs(sync_id,status,summary_model,final_model,max_invocations,total_entries,started_at)
     VALUES (?,'completed',?,?,120,3,'2026-01-01T00:00:00.000Z')`).run(sync.id, LUNA, ASTRA);
   db.exec('ALTER TABLE sync_runs DROP COLUMN metrics_json'); closeDb();
-  const run = store.getProgress(sync.id).run; assert.equal(run.status, 'completed'); assert.equal(run.total_entries, 3); assert.deepEqual(run.metrics, []);
+  const run = latestRun(sync.id); assert.equal(run.status, 'completed'); assert.equal(run.total_entries, 3); assert.deepEqual(run.metrics, []);
   unchanged(sync, 3);
 });
 
@@ -324,7 +325,7 @@ test('an oversized final input is rejected before spending its reserved invocati
     VALUES (?,?,?,120,3,?)`).run(sync.id, LUNA, ASTRA, new Date().toISOString()).lastInsertRowid);
   const tree = new SummaryTree(sync, runId, new AbortController().signal);
   await assert.rejects(tree.call({ task: 'final_verdict', discussion: ' !?'.repeat(40000) }, 'Read-only synthetic final', true), /compact token budget/);
-  assert.equal(calls().length, 0); assert.equal(store.getProgress(sync.id).run.invocations, 0); unchanged(sync, 3);
+  assert.equal(calls().length, 0); assert.equal(latestRun(sync.id).invocations, 0); unchanged(sync, 3);
 });
 
 test('token and UTF-8 byte guards include framing and reject before launching oversized requests', async () => {

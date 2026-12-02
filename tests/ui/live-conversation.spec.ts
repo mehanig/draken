@@ -8,7 +8,7 @@ async function fixture(page: Page, delayFull = false) {
     created_at: before, completed_at: null, decisions: '', carry_forward: '', item_count: 0, remaining_count: 0, previously_included_count: 0,
     snapshot_version: 2, snapshot_at: before, recap: '', recap_state: 'empty', recap_error: '', aggregation_cost: null,
     items: [], context: [], memory: [], history_since: null, models: { summary: 'openai/gpt-5-mini', final: 'openai/gpt-5', max_invocations: 30 },
-    tree: { complete: true, busy: false, run: null, nodes: [] }, conversation: state,
+    tree: { complete: true, busy: false, run: null }, conversation: state,
     messages: [{ id: 90001, role: 'user', content: 'Earlier question', created_at: before },
       { id: 90002, role: 'assistant', content: 'Earlier answer stays unchanged.', created_at: before }] };
   const observed = { reads: 0, endedReads: 0, fullReads: 0, fail: false, mutations: [] as string[] };

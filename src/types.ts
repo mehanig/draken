@@ -159,15 +159,6 @@ interface Observation {
 }
 export interface NodeSummary { observations: Observation[]; limitations: string[] }
 export interface TopicGroups { groups: { topic: string; members: string[] }[] }
-export interface TreeNode {
-  key: string;
-  kind: NodeKind;
-  label: string;
-  status: 'pending' | 'running' | 'done' | 'cached' | 'failed';
-  children: string[];
-  source_count: number;
-  error: string;
-}
 export interface RecapValidation {
   status: 'valid' | 'reflowed' | 'invalid';
   reason?: string;
@@ -192,24 +183,13 @@ export interface ModelCallMetric {
 }
 
 export interface TreeRun {
-  id: number;
   status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted';
   stage: string;
-  summary_model: string;
-  final_model: string;
-  invocations: number;
-  max_invocations: number;
-  processed_entries: number;
-  total_entries: number;
-  cache_hits: number;
-  metrics: ModelCallMetric[];
   error: string;
   question: string | null;
   request_id: string | null;
-  started_at: string;
-  completed_at: string | null;
 }
-export interface TreeProgress { busy: boolean; complete: boolean; run: TreeRun | null; nodes: TreeNode[] }
+export interface TreeProgress { busy: boolean; complete: boolean; run: TreeRun | null }
 
 export interface ScanResult {
   files: number;

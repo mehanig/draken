@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -62,7 +63,7 @@ test('a full large-history tree reaches the tail, uses cheap merges and sends on
   assert.equal(sync.items.length, 1305);
   assert.equal(sync.remaining_count, 0);
   const finished = await generateReply(sync.id);
-  assert.equal(finished.tree.run.processed_entries, 1305);
+  assert.equal(latestRun(finished.id).processed_entries, 1305);
   assert.equal(finished.tree.run.status, 'completed');
   assert.equal(finished.tree.complete, true);
   assert.match(finished.briefing, /LATEST OUTCOME/);
@@ -107,10 +108,10 @@ test('a merge hitting the invocation ceiling stops, preserves cached leaves, and
   await assert.rejects(() => generateReply(sync.id), /Invocation budget reached/);
   assert.equal(calls().length, 2, 'one slot remains reserved for the final verdict');
   assert.equal(store.pendingCount(), 4);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 4);
+  assert.equal(latestRun(sync.id).processed_entries, 4);
   store.configureModels(sync.id, { ...sync.models, max_invocations: 120 });
   const result = await generateReply(sync.id);
-  assert.ok(result.tree.run.cache_hits >= 2);
+  assert.ok(latestRun(result.id).cache_hits >= 2);
   assert.equal(result.tree.complete, true);
 });
 
@@ -132,7 +133,7 @@ test('cache hits across retries/syncs are source-addressed, not tied to old E re
   const before = calls().length;
   const result = await generateReply(second.id);
   assert.equal(calls().length - before, 1, 'only the stronger verdict is called');
-  assert.ok(result.tree.run.cache_hits > 0);
+  assert.ok(latestRun(result.id).cache_hits > 0);
   assert.match(result.briefing, /\[E10\d+\]/);
   assert.doesNotMatch(result.briefing, /\[E\d{1,3}\]/);
 });
@@ -143,14 +144,14 @@ test('failure after leaf processing preserves the cache and blocks coverage unti
   const sync = store.startSync();
   control({ failStage: 'topics' });
   await assert.rejects(() => generateReply(sync.id), /provider unavailable/);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 4);
+  assert.equal(latestRun(sync.id).processed_entries, 4);
   assert.equal(store.getProgress(sync.id).run.status, 'failed');
   assert.throws(() => store.completeSync(sync.id, '', '', true), /incomplete/);
   assert.equal(store.pendingCount(), 4);
   const before = calls().length;
   control({});
   const retried = await generateReply(sync.id);
-  assert.ok(retried.tree.run.cache_hits >= 2);
+  assert.ok(latestRun(retried.id).cache_hits >= 2);
   assert.equal(calls().slice(before).filter(call => call.stage === 'chunk').length, 0);
   assert.equal(retried.tree.complete, true);
 });
@@ -161,7 +162,7 @@ test('invented references and incomplete topic partitions are rejected, not cach
   await assert.rejects(() => generateReply(sync.id), /unknown source/);
   assert.equal(calls().length, 2, 'one bounded schema-repair attempt');
   assert.equal(getDb().prepare('SELECT COUNT(*) AS n FROM summary_cache').get().n, 0);
-  assert.equal(store.getProgress(sync.id).run.processed_entries, 0);
+  assert.equal(latestRun(sync.id).processed_entries, 0);
   assert.equal(store.pendingCount(), 3);
   assert.throws(() => validateGroups({ groups: [{ topic: 'Work', members: ['one'] }] }, new Set(['one', 'two'])), /omitted/);
   assert.throws(() => validateGroups({ groups: [{ topic: 'Work', members: ['one', 'one'] }] }, new Set(['one', 'two'])), /duplicated/);
@@ -345,8 +346,8 @@ for (const cache of caches) {
       .run(cache.key, 'chunk', cache.model, cache.version, JSON.stringify(output), '2026-01-02T00:00:00.000Z');
     const result = await generateReply(sync.id);
     assert.equal(calls().filter(call => call.stage === 'chunk').length, 0);
-    assert.equal(result.tree.run.cache_hits, 1);
-    assert.equal(result.tree.run.invocations, calls().length);
+    assert.equal(latestRun(result.id).cache_hits, 1);
+    assert.equal(latestRun(result.id).invocations, calls().length);
     assert.equal(result.tree.complete, true);
     const source = store.getSync(sync.id).items.find(item => item.text.includes('Deployment remains unverified'));
     assert.ok(source);

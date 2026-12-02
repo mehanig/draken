@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -156,7 +157,7 @@ test('mixed-agent complete-snapshot summaries still invoke only the isolated pi 
   const runner = path.join(root, 'summary-pi'), log = path.join(root, 'pi-calls.jsonl'); fs.copyFileSync(path.join(__dirname, 'fixtures/fake-pi.cjs'), runner); fs.chmodSync(runner, 0o700);
   Object.assign(process.env, { DRAKEN_PI_BIN: runner, DRAKEN_PI_SUMMARY_MODEL: 'test/cheap', DRAKEN_PI_FINAL_MODEL: 'test/strong', DRAKEN_TEST_CALL_LOG: log }); delete process.env.DRAKEN_FAKE_CONTROL;
   const sync = store.startSync(); await require('../dist/sync/manager').generateReply(sync.id);
-  const ready = store.getSync(sync.id); assert.equal(ready.tree.complete, true); assert.equal(ready.tree.run.processed_entries, sync.items.length); assert.ok(ready.briefing);
+  const ready = store.getSync(sync.id); assert.equal(ready.tree.complete, true); assert.equal(latestRun(ready.id).processed_entries, sync.items.length); assert.ok(ready.briefing);
   assert.deepEqual(new Set(ready.items.map(item => item.agent)), new Set(['pi', 'codex', 'claude']));
   assert.ok(fs.readFileSync(log, 'utf8').trim().split('\n').length >= 2); assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /PRIVATE_THINKING|PRIVATE_WRITE_BODY|PRIVATE_SYSTEM/);
   assert.equal(db.prepare('SELECT count(*) n FROM sync_coverage').get().n, 0);

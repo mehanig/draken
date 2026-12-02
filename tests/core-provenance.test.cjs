@@ -1,3 +1,4 @@
+const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -47,7 +48,7 @@ test('a completed tree uses saved receipts without reopening originals at planni
 });
 
 test('append summarizes only the new tail and keeps completed roots without an unnecessary overview request', async () => {
-  const first = await prepared(), oldKeys = first.tree.nodes.filter(node => node.kind === 'chunk').map(node => node.key);
+  const first = await prepared(), oldKeys = runNodes(first.id).filter(node => node.kind === 'chunk').map(node => node.key);
   getDb().prepare('UPDATE syncs SET conversation_ended_at=? WHERE id=?').run(new Date().toISOString(), first.id);
   await append(20, 2); const second = store.startConversationSync('synthetic-append'), before = calls.length;
   await generateReply(second.id); const delta = calls.slice(before), chunks = delta.filter(call => call.stage === 'chunk');
@@ -55,7 +56,7 @@ test('append summarizes only the new tail and keeps completed roots without an u
   assert.equal(delta.filter(call => call.stage === 'overview').length, 0);
   assert.equal(delta.filter(call => call.task === 'final_verdict').length, 1);
   const result = store.getSync(second.id); assert.equal(result.items.length, 22);
-  assert.ok(oldKeys.every(key => result.tree.nodes.some(node => node.key === key)));
+  assert.ok(oldKeys.every(key => runNodes(result.id).some(node => node.key === key)));
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
 });
 
