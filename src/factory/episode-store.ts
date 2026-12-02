@@ -95,8 +95,14 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
     const first = await readProcessParent(current, signal);
     if (first.location.kind === 'unavailable') throw Error('Task location is unavailable');
     const groups: Group[] = [], parents: ProcessParent[] = [{ extraction: current.extraction, fragment: current.fragment }], loaded = [first];
-    const fits = (values: Loaded[]) => {
-      const input = JSON.stringify(payload(values));
+    // Saved tasks are shown to the model as fragment ID lists, so it does not select only part of one.
+    const existingTasks = (gs: Group[], ps: ProcessParent[]) => {
+      const position = new Map(ps.map((p, i) => [key(p), `F${i}`]));
+      return gs.filter(g => g.episode).map(g => g.parents.map(p => position.get(key(p))!));
+    };
+    // Measure the exact request that will be sent, including existing_tasks.
+    const fits = (values: Loaded[], gs = groups, ps = parents) => {
+      const input = JSON.stringify(payload(values, existingTasks(gs, ps)));
       return Buffer.byteLength(input) <= LUNA_BATCH.requestBytes && promptTokens(input, TASK_RECONSTRUCTION_PROMPT) <= (isBatchSummaryModel(model) ? LUNA_BATCH.plannedRequestTokens : LUNA_BATCH.finalTokens);
     };
     if (!fits(loaded)) throw Error('Task fragment exceeds the reconstruction input budget');
@@ -117,19 +123,23 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
       const members = db.prepare(`SELECT l.extraction_id extraction,l.fragment_key fragment,json_extract(p.source_dependencies_json,'$.input.workspace') workspace,
         EXISTS(SELECT 1 FROM agent_sessions s WHERE s.id=json_extract(p.source_dependencies_json,'$.input.session') AND ${recentSession('s')}) recent
         FROM ${candidate.assembly === 'reconciled' ? 'episode_memberships' : 'episode_extractions'} l JOIN process_extractions p ON p.id=l.extraction_id WHERE l.episode_id=? ORDER BY p.rowid,l.fragment_key`).all(candidate.id) as (ProcessParent & { workspace: string; recent: number })[];
-      if (!members.length || parents.length + members.length > 64 || members.some(p => !p.recent || workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
-      let values: Loaded[];
-      try { values = await load(members.map(({ extraction, fragment }) => ({ extraction, fragment })), signal); }
-      catch (error) { signal.throwIfAborted(); contextErrors.push({ id: candidate.id, error }); continue; }
-      if (values.some(v => v.location.key !== first.location.key) || !fits([...loaded, ...values])) continue;
+      // A saved task that already contains the current fragment is offered with F0, so the model can extend it
+      // instead of the code creating a second task with the same ID.
+      const own = candidate.assembly === 'reconciled' && members.some(p => key(p) === key(current));
+      const others = own ? members.filter(p => key(p) !== key(current)) : members;
       const group = { ...(candidate.assembly === 'reconciled' ? { episode: candidate.id } : {}), parents: members.map(({ extraction, fragment }) => ({ extraction, fragment })) };
-      groups.push(group); for (const p of group.parents) seen.add(key(p)); parents.push(...group.parents); loaded.push(...values);
+      if (own && !others.length) { groups.push(group); continue; }
+      if (!others.length || parents.length + others.length > 64 || others.some(p => !p.recent || workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
+      const added = others.map(({ extraction, fragment }) => ({ extraction, fragment }));
+      let values: Loaded[];
+      try { values = await load(added, signal); }
+      catch (error) { signal.throwIfAborted(); contextErrors.push({ id: candidate.id, error }); continue; }
+      if (values.some(v => v.location.key !== first.location.key) || !fits([...loaded, ...values], [...groups, group], [...parents, ...added])) continue;
+      groups.push(group); for (const p of added) seen.add(key(p)); parents.push(...added); loaded.push(...values);
     }
     } finally { for (const { id, error } of contextErrors) recordPreparationError(run, 'reconstruction-context', id, error, undefined, {}, 2); }
     const identities = loaded.map(v => v.identity), deps = { format: FORMAT, projection: 'task-excerpts-v2', prompt: TASK_RECONSTRUCTION_PROMPT, parents, identities, location: first.location.key };
-    // Show the model which fragments already form a saved task, so it does not select only part of one.
-    const position = new Map(parents.map((p, i) => [key(p), `F${i}`]));
-    const input = payload(loaded, groups.filter(g => g.episode).map(g => g.parents.map(p => position.get(key(p))!))), inputKey = learningInputKey(deps, input, model), recipe = digest(TASK_RECONSTRUCTION_PROMPT);
+    const input = payload(loaded, existingTasks(groups, parents)), inputKey = learningInputKey(deps, input, model), recipe = digest(TASK_RECONSTRUCTION_PROMPT);
     const previous = db.prepare('SELECT status,input_key,error FROM episode_reconstructions WHERE current_extraction=? AND current_fragment=? AND model=? ORDER BY rowid DESC LIMIT 1').get(current.extraction, current.fragment, model) as { status: string; input_key: string; error?: string } | undefined;
     if (previous?.status === 'failed' && !preparationRetryRequested('reconstruction', `${model}:${current.extraction}:${current.fragment}`)) throw Error(previous.error || 'Previously failed task reconstruction retained without automatic retry');
     if (previous?.status === 'running') throw Error('Task reconstruction still has a running owner');
