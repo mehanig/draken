@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.9
+
+- Factory runs have no model-call limit or overall time limit by default. An optional call limit can still be set in Execution settings. The four-minute limit per command remains, and a command that runs out of time is reported as timed out, not cancelled.
+- Starting a workflow from chat uses the closest ready workflow instead of refusing when it lacks some requested steps, and says what it added. Selection sees the repository's local branches, so a wrong branch name (e.g. `main` instead of `master`) gets a question instead of a launch.
+- Removed unused CSS (the first change made by a workflow started from chat).
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.8
 
 - When a workflow started from chat or voice finishes, its final status and the agent's summary appear in the same conversation, with the Factory link. An open chat page shows it without a refresh, including after the conversation has ended.
