@@ -92,6 +92,12 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
   const prepareTask = async (current: (typeof pending)[number]) => {
     signal.throwIfAborted();
     if (!(db.prepare("SELECT 1 FROM work_episodes WHERE id=? AND learning_status='pending'").get(current.id))) return;
+    // A fragment already in a current saved task needs no new reconstruction: its content does not change,
+    // and later fragments can still join that task when they are reconstructed.
+    if (db.prepare(`SELECT 1 FROM episode_memberships m JOIN work_episodes e ON e.id=m.episode_id
+      WHERE m.extraction_id=? AND m.fragment_key=? AND e.superseded_by IS NULL`).get(current.extraction, current.fragment)) {
+      db.prepare("UPDATE work_episodes SET learning_status='completed' WHERE id=?").run(current.id); return;
+    }
     const first = await readProcessParent(current, signal);
     if (first.location.kind === 'unavailable') throw Error('Task location is unavailable');
     const groups: Group[] = [], parents: ProcessParent[] = [{ extraction: current.extraction, fragment: current.fragment }], loaded = [first];
@@ -123,14 +129,9 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
       const members = db.prepare(`SELECT l.extraction_id extraction,l.fragment_key fragment,json_extract(p.source_dependencies_json,'$.input.workspace') workspace,
         EXISTS(SELECT 1 FROM agent_sessions s WHERE s.id=json_extract(p.source_dependencies_json,'$.input.session') AND ${recentSession('s')}) recent
         FROM ${candidate.assembly === 'reconciled' ? 'episode_memberships' : 'episode_extractions'} l JOIN process_extractions p ON p.id=l.extraction_id WHERE l.episode_id=? ORDER BY p.rowid,l.fragment_key`).all(candidate.id) as (ProcessParent & { workspace: string; recent: number })[];
-      // A saved task that already contains the current fragment is offered with F0, so the model can extend it
-      // instead of the code creating a second task with the same ID.
-      const own = candidate.assembly === 'reconciled' && members.some(p => key(p) === key(current));
-      const others = own ? members.filter(p => key(p) !== key(current)) : members;
-      const group = { ...(candidate.assembly === 'reconciled' ? { episode: candidate.id } : {}), parents: members.map(({ extraction, fragment }) => ({ extraction, fragment })) };
-      if (own && !others.length) { groups.push(group); continue; }
-      if (!others.length || parents.length + others.length > 64 || others.some(p => !p.recent || workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
-      const added = others.map(({ extraction, fragment }) => ({ extraction, fragment }));
+      if (!members.length || parents.length + members.length > 64 || members.some(p => !p.recent || workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
+      const added = members.map(({ extraction, fragment }) => ({ extraction, fragment }));
+      const group = { ...(candidate.assembly === 'reconciled' ? { episode: candidate.id } : {}), parents: added };
       let values: Loaded[];
       try { values = await load(added, signal); }
       catch (error) { signal.throwIfAborted(); contextErrors.push({ id: candidate.id, error }); continue; }
