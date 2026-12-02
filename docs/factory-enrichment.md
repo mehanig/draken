@@ -66,7 +66,7 @@ After execution/cancellation, the supervisor stops the task container and collec
 
 Source consent/revocation is checked before model/tool work and before serving saved source-derived content. Requests are durable and idempotent. One execution owner prevents overlapping runs and blocks starts when cleanup is uncertain; legacy receipts remain retained. Cancellation stops actual container processes. Failed collection retains the volume for inspection.
 
-Provider requests are reserved durably and reconciled with usage; unknown usage is not zero. Automatic retries, compaction and cache warming are disabled. Execution settings set the call allowance once (1–64, initially 16), frozen per run. The existing 15-minute overall deadline, four-minute command maximum, output/file limits and resource limits remain. Preparation has separate accounting; no background learning error is cleared implicitly.
+Provider requests are reserved durably and reconciled with usage; unknown usage is not zero. Automatic retries, compaction and cache warming are disabled. By default a run has no model-call limit and no overall time limit; Execution settings can set an optional call limit, saved with each new run. Use Cancel in Factory to stop a run. The four-minute limit per command, output/file limits and resource limits remain. Preparation has separate accounting; no background learning error is cleared implicitly.
 
 ## Preparation and compatibility
 
