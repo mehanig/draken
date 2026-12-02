@@ -20,7 +20,7 @@ export function AutomaticProgress({ settings }: { settings: AutoIndexSettings })
       <p className="small muted">{settings.pending_records.toLocaleString()} source changes waiting for local indexing. {settings.last_completed_at && `Last completed indexing batch: ${new Date(settings.last_completed_at).toLocaleString()}.`}</p>
       {settings.summary?.last_completed_at && <p className="small muted">Last completed automatic preparation attempt: {settings.summary.prepared_entries.toLocaleString()} entries, {new Date(settings.summary.last_completed_at).toLocaleString()}. Later changes may still need preparation.</p>}
     </InfoDisclosure>}
-    {!!settings.summary?.error_count && <p className="small muted">{settings.summary.error_count.toLocaleString()} preparation error{settings.summary.error_count === 1 ? '' : 's'} recorded.</p>}
+    {!!settings.summary?.error_count && <p className="small muted">{settings.summary.error_count.toLocaleString()} preparation operation{settings.summary.error_count === 1 ? '' : 's'} failed.</p>}
     {settings.error && <p role="alert">{settings.error}</p>}
     {settings.indexing_error && settings.indexing_error !== settings.error && <p role="alert">{settings.indexing_error}</p>}
     <HistoryProgress enabled={settings.enabled && settings.phase === 'indexing'} backgroundOnly />

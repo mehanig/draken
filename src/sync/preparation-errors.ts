@@ -13,6 +13,8 @@ export function preparationOperationFailed(scope: string, key: string): boolean 
 export function preparationRetryRequested(scope: string, key: string): boolean {
   return (getDb().prepare('SELECT retry_state FROM preparation_errors WHERE scope=? AND operation_key=? ORDER BY id DESC LIMIT 1').get(scope, key) as { retry_state: number } | undefined)?.retry_state === 1;
 }
+/** Each failing operation counts once. Operations waiting for an explicit retry always count; automatically
+ * retried ones (retry_state=2) are recorded on every attempt, so they count only if they failed in the last 24 hours. */
 export function preparationErrorCount(): number {
   return (getDb().prepare(`WITH receipts(scope,operation_key,run_id) AS (
     SELECT 'process-extraction',model||':'||json_extract(source_dependencies_json,'$.leaf'),json_extract(usage_json,'$.summaryRun.id') FROM process_extractions WHERE kind='summary' AND status='failed'
@@ -23,8 +25,10 @@ export function preparationErrorCount(): number {
       ELSE json_array(recipe_version,model,json_array(min(left_id,right_id),max(left_id,right_id))) END,json_extract(usage_json,'$.backgroundRun')
       FROM (SELECT *,json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[0]')||']') left_id,
         json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[1]')||']') right_id FROM process_extractions WHERE kind='comparison' AND status='failed')
-  ) SELECT (SELECT COUNT(*) FROM preparation_errors) + (SELECT COUNT(*) FROM receipts r WHERE NOT EXISTS
-    (SELECT 1 FROM preparation_errors e WHERE e.scope=r.scope AND e.operation_key=r.operation_key AND e.run_id IS r.run_id)) n`).get() as { n: number }).n;
+  ) SELECT (SELECT COUNT(*) FROM preparation_errors WHERE id IN (SELECT MAX(id) FROM preparation_errors GROUP BY scope,operation_key)
+      AND (retry_state<>2 OR created_at>=?))
+    + (SELECT COUNT(*) FROM receipts r WHERE NOT EXISTS
+    (SELECT 1 FROM preparation_errors e WHERE e.scope=r.scope AND e.operation_key=r.operation_key AND e.run_id IS r.run_id)) n`).get(new Date(Date.now() - 86400000).toISOString()) as { n: number }).n;
 }
 export function failedPreparationOperations(): number {
   return (getDb().prepare('SELECT COUNT(*) n FROM preparation_errors WHERE retry_state=0 AND id IN (SELECT MAX(id) FROM preparation_errors GROUP BY scope,operation_key)').get() as { n: number }).n;

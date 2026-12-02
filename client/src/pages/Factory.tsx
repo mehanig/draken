@@ -64,7 +64,7 @@ export function Factory() {
     {loading && <p role="status">Loading…</p>}
     {data && <>
       {data.learning === 'paused' && <p className="muted small" role="status">Automatic workflow preparation is off. Saved workflows remain visible.</p>}
-      {!!data.preparationErrors && <p className="muted small" role="status">{data.preparationErrors.toLocaleString()} preparation error{data.preparationErrors === 1 ? '' : 's'} recorded. <a href="/settings">Preparation settings</a>.</p>}
+      {!!data.preparationErrors && <p className="muted small" role="status">{data.preparationErrors.toLocaleString()} preparation operation{data.preparationErrors === 1 ? '' : 's'} failed. <a href="/settings">Preparation settings</a>.</p>}
       {data.unavailable > 0 && <p className="muted small" role="status">{data.unavailable} saved {data.unavailable === 1 ? 'result' : 'results'} unavailable</p>}
       {!data.proposals.length && <section className="factory-card"><h2>No workflows yet</h2></section>}
       {[...groups.values()].map(group => <section className="factory-group" key={group.location.path} aria-label={group.location.path}>

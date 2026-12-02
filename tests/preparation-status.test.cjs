@@ -29,3 +29,12 @@ for(const stage of ['validation','provider','sources'])test(`status counts saved
   assert.equal(db.prepare('SELECT total_changes() n').get().n,before);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='auto_summary_error'").get().value,legacy);
  }finally{fs.readFileSync=original;}
 });
+
+test('the error count shows each failing operation once; automatically retried ones only while they keep failing',async()=>{
+ const {recordPreparationError}=require('../dist/sync/preparation-errors'),db=getDb();
+ for(let i=0;i<3;i++)recordPreparationError(undefined,'reconstruction','op-a',Error('Model output rejected'));
+ recordPreparationError(undefined,'summary-node','op-b',Error('Flagged prompt'));
+ for(let i=0;i<5;i++)recordPreparationError(undefined,'workflow-context','auto-c',Error('Repository changed'),undefined,{},2);
+ assert.equal(summaryPreparationSettings().error_count,3);
+ db.prepare("UPDATE preparation_errors SET created_at='2020-01-01T00:00:00.000Z'").run();assert.equal((await readFactory(undefined,new AbortController().signal)).preparationErrors,2);
+});

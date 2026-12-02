@@ -139,6 +139,15 @@ test('a completed assembly still checks current permission for uncited sources',
 test('reconstruction does not cross repository or folder identities',async()=>{
  fs.mkdirSync(root+'/other');await fragment('first');await fragment('second',{session:'other',cwd:root+'/other'});await reconstruct();assert.equal(tasks().length,2);assert.ok(calls.every(c=>c.fragments.length===1));
 });
+test('fragments from sessions outside the activity window are skipped as context without recording errors',async()=>{
+ await fragment('old',{session:'old'});await fragment('new',{session:'new'});
+ db.prepare("INSERT OR REPLACE INTO sync_settings(key,value) VALUES ('activity_days','7')").run();
+ db.prepare("UPDATE agent_sessions SET last_message_at=? WHERE id='new'").run(new Date().toISOString());
+ db.prepare("UPDATE agent_sessions SET last_message_at='2020-01-01T00:00:00.000Z' WHERE id='old'").run();
+ await reconstruct();
+ const forNew=calls.filter(c=>c.fragments.some(f=>f.process.key==='new'));assert.ok(forNew.length);assert.ok(forNew.every(c=>c.fragments.length===1));
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM preparation_errors WHERE scope='reconstruction-context'").get().n,0);
+});
 test('new continuity evidence can join earlier task identities without deleting their revisions',async()=>{
  await fragment('first',{session:'a'});await fragment('second',{session:'b'});
  await reconstruct(async input=>JSON.stringify(decision(input,f=>f.id==='F0')));const old=tasks();assert.equal(old.length,2);

@@ -2,6 +2,7 @@ import { getDb } from '../db/schema';
 import { preparationOperation, preparationRetryRequested, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { digest, cleanText } from '../sync/normalize';
 import { workflowLocation } from './location';
+import { recentSession } from '../sources/activity-window';
 import { isBatchSummaryModel, LUNA_BATCH, promptTokens } from '../sync/summary-budget';
 import { readProcessParent, readProcessParents, learningInputKey, LEARNING_FORMAT, type ProcessParent } from './process-store';
 import { TASK_RECONSTRUCTION_PROMPT, reconstructTask, assembledTaskInput, reconstructionEvidence, type TaskFragment } from '../workflow-learning';
@@ -112,11 +113,13 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
     try { for (const candidate of candidates) {
       if (groups.length === 24 || parents.length === 64) break;
       if (++scanned % 32 === 0) { await new Promise<void>(resolve => setImmediate(resolve)); signal.throwIfAborted(); }
-      const members = db.prepare(`SELECT l.extraction_id extraction,l.fragment_key fragment,json_extract(p.source_dependencies_json,'$.input.workspace') workspace
-        FROM ${candidate.assembly === 'reconciled' ? 'episode_memberships' : 'episode_extractions'} l JOIN process_extractions p ON p.id=l.extraction_id WHERE l.episode_id=? ORDER BY p.rowid,l.fragment_key`).all(candidate.id) as (ProcessParent & { workspace: string })[];
-      if (!members.length || parents.length + members.length > 64 || members.some(p => workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
+      // Fragments from sessions outside the activity window are not permitted context; skip them without loading.
+      const members = db.prepare(`SELECT l.extraction_id extraction,l.fragment_key fragment,json_extract(p.source_dependencies_json,'$.input.workspace') workspace,
+        EXISTS(SELECT 1 FROM agent_sessions s WHERE s.id=json_extract(p.source_dependencies_json,'$.input.session') AND ${recentSession('s')}) recent
+        FROM ${candidate.assembly === 'reconciled' ? 'episode_memberships' : 'episode_extractions'} l JOIN process_extractions p ON p.id=l.extraction_id WHERE l.episode_id=? ORDER BY p.rowid,l.fragment_key`).all(candidate.id) as (ProcessParent & { workspace: string; recent: number })[];
+      if (!members.length || parents.length + members.length > 64 || members.some(p => !p.recent || workflowLocation(p.workspace).key !== first.location.key || seen.has(key(p)))) continue;
       let values: Loaded[];
-      try { values = await load(members, signal); }
+      try { values = await load(members.map(({ extraction, fragment }) => ({ extraction, fragment })), signal); }
       catch (error) { signal.throwIfAborted(); contextErrors.push({ id: candidate.id, error }); continue; }
       if (values.some(v => v.location.key !== first.location.key) || !fits([...loaded, ...values])) continue;
       const group = { ...(candidate.assembly === 'reconciled' ? { episode: candidate.id } : {}), parents: members.map(({ extraction, fragment }) => ({ extraction, fragment })) };
