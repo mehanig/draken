@@ -33,7 +33,10 @@ function parse(raw: string): unknown { if (new TextEncoder().encode(raw).length 
 function choice(v: unknown, options: string[]) { if (typeof v !== 'string' || !options.includes(v)) throw Error('Invalid process label'); }
 function complete(f: ProcessFragment) { return !!f.coverage.triggerRefs.length && !!f.coverage.outcomeRefs.length && !f.coverage.gaps.length; }
 export function validateProcess(raw: string, allowed: readonly string[]): ProcessExtraction {
-  const v = parse(raw); obj(v, ['summary', 'fragments', 'limitations']); text(v.summary, 'summary'); list(v.fragments, 4); strings(v.limitations, 12, 'limitations');
+  const v = parse(raw);
+  // Models sometimes omit an empty limitations list; that is the same as [] and should not discard the extraction.
+  if (v && typeof v === 'object' && !Array.isArray(v) && !('limitations' in v)) (v as Record<string, unknown>).limitations = [];
+  obj(v, ['summary', 'fragments', 'limitations']); text(v.summary, 'summary'); list(v.fragments, 4); strings(v.limitations, 12, 'limitations');
   const refs = (r: unknown, empty = false) => { strings(r, 24, 'refs'); const a = r as string[]; if ((!empty && !a.length) || new Set(a).size !== a.length || a.some(x => !allowed.includes(x))) throw Error('Invalid process source references'); };
   const claim = (c: unknown) => { obj(c, ['description', 'basis', 'refs']); text(c.description, 'claim.description'); choice(c.basis, ['requested', 'attempted', 'reported', 'observed', 'unknown']); refs(c.refs); };
   const keys = new Set<string>();

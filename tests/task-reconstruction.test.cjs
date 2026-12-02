@@ -160,6 +160,11 @@ test('a partial selection cannot silently split an existing reconstructed task',
  await fragment('first');await fragment('second');await reconstruct();const before=tasks();await fragment('third');
  await reconstruct(async input=>JSON.stringify({...decision(input),members:['F0','F1']}),2);assert.match(db.prepare("SELECT error FROM episode_reconstructions WHERE status='failed'").get().error,/split an existing task/);assert.deepEqual(tasks(),before);
 });
+test('the reconstruction request lists fragments that already form a saved task',async()=>{
+ await fragment('first');await fragment('second');await reconstruct();await fragment('third');
+ let seen;await reconstruct(async input=>{seen=input;return JSON.stringify(decision(input));},2);
+ assert.deepEqual(seen.existing_tasks,[['F1','F2']]);assert.equal(seen.fragments.length,3);
+});
 test('migration does not replay completed legacy fragments or rewrite old extraction receipts',async()=>{
  await fragment('legacy');db.prepare("UPDATE work_episodes SET learning_status='completed'").run();const before=db.prepare('SELECT * FROM process_extractions').all();initProcessSchema(db);initProcessSchema(db);await reconstruct();
  assert.equal(calls.length,0);assert.deepEqual(db.prepare('SELECT * FROM process_extractions').all(),before);assert.equal(db.pragma('foreign_key_check').length,0);
