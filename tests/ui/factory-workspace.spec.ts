@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 const enrichment = { status: 'ready', value: { guidance: { inputs: [{ name: 'version', label: 'Release version', description: 'Published version to verify', required: true }], steps: [{ step: 1, approach: 'Inspect published contents', checks: ['Verify package version'] }], review: ['Review release checks'], completion: ['Confirm published version'], risks: [] }, requirements: ['Do not publish'] } };
 const proposal = { id: 'a'.repeat(64), enrichment, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
-const state = () => ({ maxCalls: 16, available: true, agentAvailable: true, repository: '/parser', runs: [] as any[] });
+const state = () => ({ maxCalls: null as number | null, available: true, agentAvailable: true, repository: '/parser', runs: [] as any[] });
 
 test('workflow inputs replace the prompt box; refresh only reads saved results', async ({ page }) => {
   const data = state(); let posts = 0;
@@ -89,4 +89,7 @@ test('call limit is saved once in execution settings, not repeated under workflo
   await page.route('**/api/factory/workspaces/settings', route => { saves++; data.maxCalls = route.request().postDataJSON().maxCalls; return route.fulfill({ status: 204 }); });
   await page.goto('/factory'); await page.getByText('Execution settings', { exact: true }).click(); await page.getByLabel('Model call limit per run').fill('32'); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled(); await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Model call limit per run')).toHaveValue('32'); expect(saves).toBe(1);
+  await page.getByLabel('Model call limit per run').fill(''); await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => saves).toBe(2); expect(data.maxCalls).toBeNull();
+  await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Model call limit per run')).toHaveValue('');
 });

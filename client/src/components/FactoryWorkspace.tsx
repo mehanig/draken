@@ -19,13 +19,13 @@ export function useFactoryWorkspaces() {
   return { data, error, refresh };
 }
 export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof useFactoryWorkspaces> }) {
-  const [limit, setLimit] = useState(16), [error, setError] = useState(''), [saving, setSaving] = useState(false);
-  useEffect(() => { if (state.data) setLimit(state.data.maxCalls); }, [state.data?.maxCalls]);
+  const [limit, setLimit] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  useEffect(() => { if (state.data) setLimit(state.data.maxCalls === null ? '' : String(state.data.maxCalls)); }, [state.data?.maxCalls]);
   if (!state.data?.agentAvailable) return null;
   return <details><summary>Execution settings</summary><form className="factory-run-form" onSubmit={async event => {
     event.preventDefault(); setSaving(true); setError('');
-    try { await saveFactoryExecutionSettings(limit); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
-  }}><label>Model call limit per run<input className="input" type="number" min={1} max={64} required value={limit} onChange={event => setLimit(Number(event.target.value))} /></label><button type="submit" disabled={saving}>Save</button></form>
+    try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
+  }}><label>Model call limit per run<input className="input" type="number" min={1} step={1} placeholder="No limit" value={limit} onChange={event => setLimit(event.target.value)} /></label><button type="submit" disabled={saving}>Save</button></form>
     <p className="muted small">Applies to new runs, including publication or deployment steps in the selected workflow.</p>{error && <p role="alert">{error}</p>}
   </details>;
 }
@@ -33,7 +33,7 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
   const { data, refresh } = state;
   const [error, setError] = useState(''), [ref, setRef] = useState('HEAD'), [values, setValues] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<Record<string, string>>({});
-  const pending = useRef<{ id: string; ref: string; inputs: string; maxCalls: number } | null>(null);
+  const pending = useRef<{ id: string; ref: string; inputs: string; maxCalls: number | null } | null>(null);
   useEffect(() => { if (!data) setLogs({}); }, [data]);
   async function start() {
     setBusy(true); setError('');
