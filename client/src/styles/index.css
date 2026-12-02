@@ -141,7 +141,6 @@ p { line-height: 1.7; }
 .message.user { background: var(--paper); border-left-color: var(--blue); }
 .message-author { font-size: 10px; color: var(--ink); font-weight: 900; text-transform: uppercase; letter-spacing: .1em; display: block; margin-bottom: 10px; }
 .discussion form { margin-top: 20px; }
-.form-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; }
 .notes-card { box-shadow: 6px 6px 0 var(--yellow); }
 .notes-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin: 22px 0 10px; }
 .notes-grid > div { min-width: 0; }
@@ -354,8 +353,6 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.8 ui-monospac
   .notes-grid { grid-template-columns: 1fr; }
   .card { padding: 20px; }
   .section-heading { flex-wrap: wrap; }
-  .form-footer { flex-wrap: wrap; }
-  .form-footer > .btn { margin-left: auto; }
   .tree-browser ul { padding-left: 8px; }
   .tree-browser > ul { padding-left: 0; }
   .role-label { display: none; }
