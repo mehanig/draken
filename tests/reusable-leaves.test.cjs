@@ -856,7 +856,8 @@ test('deployed v3 recursive MIDPOINT leaves recover by exact keys, including the
   const limit = LUNA_BATCH.plannedRequestTokens; LUNA_BATCH.plannedRequestTokens = 14000;
   try {
     const data = session(170, 1200), old = await start(), job = background(old);
-    const specs = await job.tree.plannedBatches(old, false, () => false, undefined, true); assert.ok(specs.length >= 3);
+    // Deployed v3 packed leaves without the later process prompt (historical=true), as recovery does.
+    const specs = await job.tree.plannedBatches(old, false, () => false, undefined, true, true); assert.ok(specs.length >= 3);
     for (const spec of specs) {
       seedLeaf(job.tree, spec.leafInput.evidence, spec.leafInput.background);
       getDb().prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,status,children_json,source_count) VALUES (?,?,'chunk','Synthetic','done','[]',?)")
