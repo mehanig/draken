@@ -32,7 +32,8 @@ export function nativeTray(statePath: string, action: (action: TrayAction) => vo
   const failure = () => new Error(`Native tray could not start (${phase}). Check desktop availability and OS application-control policies.${diagnostic ? ' ' + diagnostic.slice(-800).trim() : ''}`);
   const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
   const fail = () => { rejectReady(failure()); child.kill(); };
-  const timer = setTimeout(fail, 10_000);
+  // PowerShell usually starts the helper in 3–4 s, but a cold start can take over 10 s (seen on CI Windows runners).
+  const timer = setTimeout(fail, 30_000);
   let pending = ''; const decoder = new StringDecoder('utf8');
   child.stdout!.on('data', (chunk: Buffer) => {
     pending += decoder.write(chunk);
