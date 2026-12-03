@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.13
+
+- Workflow learning no longer creates a new workflow when a task follows the same procedure with a different delivery ending (validate only, PR, merge, publish, deploy locally). Delivery is chosen per run, and the saved workflow is reused.
+- Chat and voice requests see the previous reply even when it was saved in the same millisecond as the next message.
+- Existing duplicate workflows are not merged automatically by upgrading. No data migration; upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.12
 
 - Info ("i") icons sit at the end of the line they explain instead of taking their own line. Their text opens as a panel below that line and closes with Escape or a click elsewhere.
