@@ -195,7 +195,7 @@ test('failed summary operations are retained without a global pause or automatic
 
 test('an explicit retry does not leave retired operation requests queued forever or mark them successful',async()=>{
  await append(1);await warm();const errors=require('../dist/sync/preparation-errors');errors.recordPreparationError(undefined,'summary-node','retired-node',Error('Retained old failure'));
- background.setAutoSummary(true);assert.equal(errors.preparationRetryPending(),true);const spent=calls().length;await warm();assert.equal(calls().length,spent);assert.equal(errors.preparationRetryPending(),false);assert.equal(errors.preparationOperationFailed('summary-node','retired-node'),true);assert.equal(errors.preparationErrorCount(),1);await warm();assert.equal(calls().length,spent);
+ background.setAutoSummary(true);assert.equal(errors.preparationRetryPending(),true);const spent=calls().length;await warm();assert.equal(calls().length,spent);assert.equal(errors.preparationRetryPending(),false);assert.equal(errors.preparationOperationFailed('summary-node','retired-node'),true);assert.equal(errors.preparationErrorCount(),0,'Retry found no current work for it, so it is not counted');await warm();assert.equal(calls().length,spent);errors.retryPreparationErrors();assert.equal(errors.preparationRetryRequested('summary-node','retired-node'),true,'a later Retry queues it again');
 });
 test('provider process failures retain unpriced request metadata and cannot retry automatically', async () => {
   background.setAutoSummary(true); await append(64); control({ failStage: 'chunk' }); await warm();

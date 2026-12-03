@@ -34,7 +34,8 @@ export function Settings() {
     {saving && <p role="status">Saving…</p>}
     {(error || readError) && <p className="small" role="alert">{error || readError}</p>}
     {settings && <AutomaticProgress settings={settings} />}
-    {settings?.enabled && (Boolean(settings.summary?.failed_operations) || settings.phase === 'error') && <><p className="small muted">Retrying makes paid model calls.</p><button type="button" className="btn btn-secondary" disabled={saving} onClick={async () => {
+    {settings?.enabled && settings.summary?.retry_pending && <p className="small muted" role="status">Retry queued. Failed operations run again on the next preparation batch.</p>}
+    {settings?.enabled && !settings.summary?.retry_pending && (Boolean(settings.summary?.error_count) || settings.phase === 'error') && <><p className="small muted">Retrying makes paid model calls.</p><button type="button" className="btn btn-secondary" disabled={saving} onClick={async () => {
       setSaving(true); setError(''); try { setSettings(await setAutoIndex(true)); } catch (error) { setError(error instanceof Error ? error.message : 'Could not retry preparation'); } finally { setSaving(false); }
     }}>Retry failed operations</button></>}
     <AgentSources open />

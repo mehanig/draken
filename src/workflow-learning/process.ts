@@ -58,6 +58,8 @@ export function validateProcess(raw: string, allowed: readonly string[]): Proces
       for (const field of ['tools', 'skills']) { list(s[field], 6); for (const u of s[field]) { obj(u, ['name', 'usage', 'refs']); text(u.name, 'usage.name'); text(u.usage, 'usage.usage'); refs(u.refs); } }
     }
     for (const field of ['dependencies', 'decisions', 'exceptions']) { list(f[field], 8); f[field].forEach(claim); }
+    // Models sometimes write a question as a claim object; its description is the question text.
+    if (Array.isArray(f.questions)) f.questions = f.questions.map(q => q && typeof q === 'object' && !Array.isArray(q) && typeof (q as { description?: unknown }).description === 'string' ? (q as { description: string }).description : q);
     strings(f.questions, 8, 'questions'); obj(f.matching, ['goal', 'context']); text(f.matching.goal, 'matching.goal'); text(f.matching.context, 'matching.context');
   }
   if (!v.fragments.length && !(v.limitations as unknown[]).length) throw Error('Empty process extraction needs a reason');

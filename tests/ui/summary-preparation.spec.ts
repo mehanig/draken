@@ -4,7 +4,7 @@ import { nativePeer } from './native-fixture';
 test('one preparation control preserves old opt-outs, exposes paid failures and retries both stages without creating a sync', async ({ page }) => {
   await nativePeer(page);
   let indexing = true, fail = false, indexingError = '';
-  let summary = { enabled: false, status: 'off', prepared_entries: 0, last_completed_at: null as string | null, error: '', error_count: 0, failed_operations: 0, operation: undefined as string | undefined };
+  let summary = { enabled: false, status: 'off', prepared_entries: 0, last_completed_at: null as string | null, error: '', error_count: 0, retry_pending: false, operation: undefined as string | undefined };
   const mutations: unknown[] = [];
   page.on('request', request => {
     if (request.method() !== 'GET') mutations.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
@@ -16,7 +16,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
         return route.fulfill({ status: 503, json: { error: 'Synthetic consent write failure' } });
       }
       indexing = route.request().postDataJSON().enabled; indexingError = '';
-      summary = { ...summary, enabled: indexing, status: indexing ? 'waiting' : 'off', error: '', failed_operations: 0 };
+      summary = { ...summary, enabled: indexing, status: indexing ? 'waiting' : 'off', error: '', retry_pending: indexing && summary.error_count > 0 };
     }
     return route.fulfill({ json: { enabled: indexing, summary_enabled: summary.enabled, summary,
       check_seconds: 60, batch_records: 1, phase: summary.error ? 'error' : summary.status === 'running' ? 'summarizing' : indexing ? 'waiting' : 'off', indexing_error: indexingError,
@@ -39,7 +39,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   fail = false; await toggle.check(); await expect(toggle).toBeEnabled(); await expect(toggle).toBeChecked();
   summary = { ...summary, status: 'running', operation: 'Workflow comparison' };
   await page.reload(); await expect(page.getByRole('status').filter({ hasText: 'Workflow comparison…' })).toBeVisible();
-  summary = { ...summary, status: 'waiting', error_count: 2, failed_operations: 2, operation: undefined };
+  summary = { ...summary, status: 'waiting', error_count: 2, operation: undefined };
   await page.reload();
   await expect(page.getByRole('region', { name: 'Automatic preparation', exact: true })).toContainText('2 preparation operations failed.');
   dialog = await open(); toggle = dialog.getByRole('switch', { name: /Automatically prepare history/ });
@@ -53,6 +53,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   await dialog.getByRole('button', { name: 'Retry failed operations' }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog).toContainText('2 preparation operations failed.');
   await expect(dialog.getByRole('button', { name: 'Retry failed operations' })).toHaveCount(0);
+  await expect(dialog).toContainText('Retry queued.');
   await toggle.uncheck(); await expect(toggle).toBeEnabled(); await expect(toggle).not.toBeChecked();
   expect(mutations).toEqual([true, true, true, false].map(enabled => ({ path: '/api/settings/auto-index', body: { enabled, summaries: true } })));
   expect(await page.evaluate(() => (window as any).__captures)).toBe(0);

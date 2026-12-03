@@ -87,3 +87,9 @@ test('a missing top-level limitations list is treated as empty; other missing fi
   const value=sample();delete value.limitations;assert.deepEqual(validateProcess(JSON.stringify(value),['A','B']).limitations,[]);
   const noMatching=sample();delete noMatching.fragments[0].matching;assert.throws(()=>validateProcess(JSON.stringify(noMatching),['A','B']),/fields/);
 });
+
+test('a question written as a claim object is read as its description text', () => {
+  const value=sample();value.fragments[0].questions=[{description:'Should the release be published?',basis:'reported',refs:['A']},'Is CI green?'];
+  assert.deepEqual(validateProcess(JSON.stringify(value),['A','B']).fragments[0].questions,['Should the release be published?','Is CI green?']);
+  value.fragments[0].questions=[{text:'no description'}];assert.throws(()=>validateProcess(JSON.stringify(value),['A','B']),/questions/);
+});

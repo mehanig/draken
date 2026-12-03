@@ -6,6 +6,8 @@ const {scanSessions}=require('../dist/sync/collector');
 const store=require('../dist/sync/store');
 const {generateReply}=require('../dist/sync/manager');
 const {warmSummaryCache,prepareWorkflowEnrichment}=require('../dist/sync/summary-preparation');
+const {retryPreparationErrors}=require('../dist/sync/preparation-errors');
+const retryWarm=()=>{retryPreparationErrors();return warmSummaryCache(controller.signal);};
 const {createAutoIndexer,setAutoSummary,stopBackgroundIndexing}=require('../dist/sync/background');
 const {readFactory}=require('../dist/factory/service');
 const {pendingWorkflows}=require('../dist/factory/learning-store');
@@ -360,33 +362,32 @@ test('a failed process-repair provider call does not discard a valid ordinary su
  const db=getDb();assert.equal(calls().length,2);assert.equal(db.prepare('SELECT status FROM background_runs').get().status,'completed');
  assert.ok(db.prepare('SELECT COUNT(*) n FROM summary_cache').get().n>0);assert.equal((await factory()).preparationErrors,1);
 });
-test('explicit cached preparation retains the failed validation attempt before correction',async()=>{
+test('Retry re-extracts failed steps for saved chunks and keeps the failed attempt before correction',async()=>{
  history(1);await scanSessions();controls({invalidProcess:true});await warm();const db=getDb();
- const keys=db.prepare('SELECT key FROM summary_leaf_inputs').all().map(r=>r.key),before=db.prepare('SELECT * FROM summary_cache ORDER BY key').all();
- controls({repairableCachedProcess:true});await warmSummaryCache(controller.signal,undefined,keys);
+ const before=db.prepare('SELECT * FROM summary_cache ORDER BY key').all();
+ controls({repairableCachedProcess:true});await retryWarm();
  assert.equal(calls().filter(c=>c.task==='prepare_workflow_process').length,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='failed'").get().n,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE kind='summary' AND status='completed'").get().n,1);
  assert.deepEqual(db.prepare('SELECT * FROM summary_cache ORDER BY key').all(),before);
 });
-test('explicit preparation of selected cached leaves preserves summaries and failed attempts',async()=>{
+test('Retry re-extraction preserves summaries, clears the count and runs once per Retry',async()=>{
  history();await scanSessions();controls({invalidProcess:true});await warm();
  const db=getDb(),before=db.prepare('SELECT * FROM summary_cache ORDER BY key').all();
  const failed=db.prepare("SELECT output_json FROM process_extractions WHERE status='failed'").all();
  assert.equal(failed.length,2);assert.ok(failed.every(r=>JSON.parse(r.output_json).failure.message==='Invalid process object fields'));
- const keys=db.prepare('SELECT key FROM summary_leaf_inputs ORDER BY key').all().map(r=>r.key);
- controls({});await warmSummaryCache(controller.signal,undefined,keys);
+ assert.equal((await factory()).preparationErrors,2,'each failed chunk counts once');
+ controls({});await retryWarm();
  assert.deepEqual(db.prepare('SELECT * FROM summary_cache ORDER BY key').all(),before);
- assert.equal((await factory()).proposals.length,1);assert.equal((await factory()).preparationErrors,2);
- const count=calls().length;await warmSummaryCache(controller.signal,undefined,keys);assert.equal(calls().length,count);
+ assert.equal((await factory()).proposals.length,1);assert.equal((await factory()).preparationErrors,0,'re-extracted chunks are no longer counted');
+ const count=calls().length;await warm();assert.equal(calls().length,count,'no re-extraction without another Retry');
 });
-test('explicit cached preparation respects opt-out and current source permissions',async()=>{
+test('Retry re-extraction respects opt-out and current source permissions',async()=>{
  history(1);await scanSessions();controls({invalidProcess:true});await warm();const db=getDb();
- const keys=db.prepare('SELECT key FROM summary_leaf_inputs').all().map(r=>r.key),count=calls().length;
- setAutoSummary(false);await warmSummaryCache(controller.signal,undefined,keys);assert.equal(calls().length,count);
- setAutoSummary(true);db.prepare("UPDATE agent_sessions SET included=0 WHERE id='job-0'").run();
- await warmSummaryCache(controller.signal,undefined,keys);assert.equal(calls().length,count);
- await assert.rejects(warmSummaryCache(controller.signal,undefined,Array(7).fill(keys[0])),/one to six/);
+ const count=calls().length;
+ setAutoSummary(false);retryPreparationErrors();await warmSummaryCache(controller.signal);assert.equal(calls().length,count);
+ db.prepare("UPDATE agent_sessions SET included=0 WHERE id='job-0'").run();setAutoSummary(true);
+ await warmSummaryCache(controller.signal);assert.equal(calls().length,count);
 });
 test('source revocation during candidate inference prevents admission and further matching',async()=>{
  history();await scanSessions();controls({taskDelays:{select_workflow_candidates:400}});

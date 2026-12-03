@@ -1,24 +1,36 @@
 import { getDb } from '../db/schema';
 import { HttpError } from '../errors';
 import { cleanText } from './normalize';
+import { recentSession } from '../sources/activity-window';
 
 export class SkippedPreparationOperation extends Error {}
 export function isPreparationLimit(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.message.startsWith('Invocation budget reached.');
 }
+/** retry_state: 0 failed, waiting for Retry · 1 queued by Retry · 2 retried automatically · 3 failed, and Retry found no current work for it. */
 export function preparationOperationFailed(scope: string, key: string): boolean {
   const row = getDb().prepare('SELECT retry_state FROM preparation_errors WHERE scope=? AND operation_key=? ORDER BY id DESC LIMIT 1').get(scope, key) as { retry_state: number } | undefined;
-  return row?.retry_state === 0;
+  return row?.retry_state === 0 || row?.retry_state === 3;
+}
+/** Saved summary chunks whose step extraction failed with no later success, and whose session is in the activity window.
+ * Two plain scans plus a lookup per remaining chunk: a correlated JSON query here took ~700 ms on real data. */
+export function failedProcessLeaves(): string[] {
+  const db = getDb(), leaf = "json_extract(source_dependencies_json,'$.leaf')";
+  const done = new Set((db.prepare(`SELECT ${leaf} leaf FROM process_extractions WHERE kind='summary' AND status='completed'`).all() as { leaf: string }[]).map(row => row.leaf));
+  const usable = db.prepare(`SELECT 1 FROM summary_leaf_inputs l JOIN summary_cache c ON c.key=l.key
+    JOIN agent_sessions s ON s.id=json_extract(l.input_json,'$.session') WHERE l.key=? AND ${recentSession('s')}`);
+  return (db.prepare(`SELECT DISTINCT ${leaf} leaf FROM process_extractions WHERE kind='summary' AND status='failed'`).all() as { leaf: string }[])
+    .map(row => row.leaf).filter(key => !done.has(key) && usable.get(key));
 }
 export function preparationRetryRequested(scope: string, key: string): boolean {
   return (getDb().prepare('SELECT retry_state FROM preparation_errors WHERE scope=? AND operation_key=? ORDER BY id DESC LIMIT 1').get(scope, key) as { retry_state: number } | undefined)?.retry_state === 1;
 }
-/** Each failing operation counts once. Operations waiting for an explicit retry always count; automatically
- * retried ones (retry_state=2) are recorded on every attempt, so they count only if they failed in the last 24 hours. */
+/** Failures that Retry can re-run, each counted once: operations waiting for Retry; automatically retried
+ * ones that failed in the last 24 hours; and failed step extractions of chunks Retry can re-extract. */
 export function preparationErrorCount(): number {
-  return (getDb().prepare(`WITH receipts(scope,operation_key,run_id) AS (
-    SELECT 'process-extraction',model||':'||json_extract(source_dependencies_json,'$.leaf'),json_extract(usage_json,'$.summaryRun.id') FROM process_extractions WHERE kind='summary' AND status='failed'
-    UNION ALL SELECT 'reconstruction',model||':'||current_extraction||':'||current_fragment,run_id FROM episode_reconstructions WHERE status='failed'
+  const leaves = failedProcessLeaves();
+  return leaves.length + (getDb().prepare(`WITH receipts(scope,operation_key,run_id) AS (
+    SELECT 'reconstruction',model||':'||current_extraction||':'||current_fragment,run_id FROM episode_reconstructions WHERE status='failed'
     UNION ALL SELECT 'enrichment',workflow_id||':'||revision||':'||model,run_id FROM workflow_enrichments WHERE status='failed' AND run_table='background_runs'
     UNION ALL SELECT CASE WHEN json_extract(source_dependencies_json,'$.phase')='select' THEN 'workflow-task' ELSE 'comparison' END,
       CASE WHEN json_extract(source_dependencies_json,'$.phase')='select' THEN model||':'||json_extract(source_dependencies_json,'$.parents[0].episode')||':'||json_extract(source_dependencies_json,'$.parents[0].revision')
@@ -26,24 +38,26 @@ export function preparationErrorCount(): number {
       FROM (SELECT *,json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[0]')||']') left_id,
         json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[1]')||']') right_id FROM process_extractions WHERE kind='comparison' AND status='failed')
   ) SELECT (SELECT COUNT(*) FROM preparation_errors WHERE id IN (SELECT MAX(id) FROM preparation_errors GROUP BY scope,operation_key)
-      AND (retry_state<>2 OR created_at>=?))
+      AND scope<>'process-extraction' AND (retry_state IN (0,1) OR (retry_state=2 AND created_at>=?)))
     + (SELECT COUNT(*) FROM receipts r WHERE NOT EXISTS
     (SELECT 1 FROM preparation_errors e WHERE e.scope=r.scope AND e.operation_key=r.operation_key AND e.run_id IS r.run_id)) n`).get(new Date(Date.now() - 86400000).toISOString()) as { n: number }).n;
 }
-export function failedPreparationOperations(): number {
-  return (getDb().prepare('SELECT COUNT(*) n FROM preparation_errors WHERE retry_state=0 AND id IN (SELECT MAX(id) FROM preparation_errors GROUP BY scope,operation_key)').get() as { n: number }).n;
-}
 export function preparationRetryPending(): boolean {
-  return !!getDb().prepare('SELECT 1 FROM preparation_errors WHERE retry_state=1 LIMIT 1').get();
+  return !!getDb().prepare("SELECT 1 FROM preparation_errors WHERE retry_state=1 UNION ALL SELECT 1 FROM sync_settings WHERE key='process_retry_requested' AND value='true' LIMIT 1").get();
+}
+/** Step extractions are re-run once per Retry. */
+export function takeProcessRetry(): boolean {
+  return getDb().prepare("DELETE FROM sync_settings WHERE key='process_retry_requested' AND value='true'").run().changes > 0;
 }
 export function finishPreparationRetries(): void {
-  // Unvisited failures may no longer belong to current work. Keep them failed, not queued forever.
-  getDb().prepare('UPDATE preparation_errors SET retry_state=0 WHERE retry_state=1').run();
+  // Retry found no current work for these: keep them failed and out of the count, not queued forever.
+  getDb().prepare('UPDATE preparation_errors SET retry_state=3 WHERE retry_state=1').run();
 }
 export function retryPreparationErrors(): void {
   const db = getDb();
-  db.prepare("UPDATE work_episodes SET learning_status='pending' WHERE superseded_by IS NULL AND id IN (SELECT entity_id FROM preparation_errors WHERE retry_state=0)").run();
-  db.prepare('UPDATE preparation_errors SET retry_state=1 WHERE retry_state=0').run();
+  db.prepare("UPDATE work_episodes SET learning_status='pending' WHERE superseded_by IS NULL AND id IN (SELECT entity_id FROM preparation_errors WHERE retry_state IN (0,3))").run();
+  db.prepare('UPDATE preparation_errors SET retry_state=1 WHERE retry_state IN (0,3)').run();
+  db.prepare("INSERT INTO sync_settings(key,value) VALUES ('process_retry_requested','true') ON CONFLICT(key) DO UPDATE SET value='true'").run();
 }
 export function recordPreparationError(run: number | undefined, scope: string, key: string, error: unknown, entity?: string, details: unknown = {}, retryState = 0): void {
   const db = getDb(), at = new Date().toISOString();
