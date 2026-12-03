@@ -1,5 +1,8 @@
 /* A line plus its "i" icon. The icon's text opens as a panel below the whole row. */
-.info-row { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+/* nowrap: the icon never drops to its own line; the text wraps inside itself instead.
+   (A wrapping row could flip between one and two lines as a scrollbar appeared and disappeared.) */
+.info-row { position: relative; display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; }
+.info-row > :first-child { min-width: 0; }
 .info-disclosure { display: inline-flex; flex: none; }
 /* 44px tap target, but only ~24px of layout space so the icon never adds a line. */
 .info-disclosure > summary { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -10px 0 -10px -10px; padding: 0; color: var(--muted); cursor: pointer; list-style: none; }
