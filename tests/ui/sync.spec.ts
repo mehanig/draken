@@ -53,7 +53,7 @@ test('one click scans, freezes, prepares and calls; compact cards and independen
   await expect(page).toHaveURL(/\/$/); await expect(page.locator('.sync-tile').first()).toBeVisible();
   const card = page.locator('.sync-tile').first(); await expect(card).toHaveAttribute('href', `/syncs/${firstId}`);
   await expect(card.locator('.sync-cost')).toContainText('Est. cost: $');
-  await expect(card.locator('.sync-cost')).toHaveAttribute('title', /not a subscription charge or invoice/);
+  await expect(card.locator('.sync-cost')).toHaveAttribute('title', /not your bill/);
   expect(await card.locator('.sync-tile-preview').evaluate(element => element.getBoundingClientRect().height <= parseFloat(getComputedStyle(element).lineHeight) * 3 + 1)).toBe(true);
   const tracked = await (await page.request.get('/api/home')).json(); expect(tracked.covered).toBe(0); expect(tracked.included_unreviewed).toBe(first.item_count);
   await page.screenshot({ path: '.test-artifacts/sync-home-desktop.png', fullPage: true });
@@ -135,11 +135,11 @@ test('settings persist both preparation stages without sync creation, browser ca
   await page.reload();await button.click();await expect(toggle).toBeChecked();
   await expect(dialog.locator('.index-toggle').getByText('quota or API billing', {exact:false})).toBeVisible();
   await dialog.getByLabel('About automatic preparation',{exact:true}).click();
-  await expect(dialog.getByText('Preparation runs while Draken is idle.',{exact:false})).toBeVisible();
+  await expect(dialog.getByText('Runs while Draken is idle.',{exact:false})).toBeVisible();
   await expect(dialog).toContainText('Turning it off keeps completed work');
   await page.keyboard.press('Escape'); await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('About automatic preparation',{exact:true})).toBeFocused();
-  await expect(dialog.getByText('Preparation runs while Draken is idle.',{exact:false})).not.toBeVisible();
+  await expect(dialog.getByText('Runs while Draken is idle.',{exact:false})).not.toBeVisible();
   expect((await (await page.request.get('/api/settings/auto-index')).json()).summary.enabled).toBe(true);
   await page.setViewportSize({width:320,height:700});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
@@ -165,7 +165,7 @@ test('sync cost distinguishes unknown, partial and tiny estimates without mobile
   await expect(page.getByRole('main',{name:'Settings',exact:true})).toBeVisible();await page.goBack();
   await expect(page.locator('.sync-cost')).toHaveText('Est. cost: unavailable');
   cost = { usd: 0.123, complete: false }; await page.reload(); await expect(page.locator('.sync-cost')).toHaveText('Est. cost: $0.12 (partial)');
-  await expect(page.locator('.sync-cost')).toHaveAttribute('title', /some preparation usage\/pricing is missing/);
+  await expect(page.locator('.sync-cost')).toHaveAttribute('title', /some usage or pricing is missing/);
   cost = { usd: 0.0000001, complete: true }; await page.reload(); await expect(page.locator('.sync-cost')).toHaveText('Est. cost: <$0.000001');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.evaluate(() => (window as any).__captures)).toBe(0);

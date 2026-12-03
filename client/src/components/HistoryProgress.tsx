@@ -40,10 +40,9 @@ export function HistoryProgress({ enabled, waiting = false, backgroundOnly = fal
       <progress aria-label={downloading ? 'Model download' : 'History indexing'} max={total || 1} value={total ? completed : undefined} />
       <p>{downloading ? `${(completed / 1e6).toFixed(1)} / ${(total / 1e6).toFixed(1)} MB` : `${count(completed)} / ${count(total)} new or changed passages ready`} · {percent}%</p>
     </>}
-    <p className="small muted">{indexing && `${count(work.reused)} unchanged passages reused (not part of this progress). `}Elapsed {duration(progress.elapsed_ms / 1000)}.
+    <p className="small muted">Elapsed {duration(progress.elapsed_ms / 1000)}.
       {indexing && work.remaining_seconds !== null && work.remaining_seconds > 0 && ` About ${duration(work.remaining_seconds)} remaining (estimate).`}
-      {indexing && total > 0 && work.parallelism && ` Up to ${work.parallelism.workers} embedding worker${work.parallelism.workers === 1 ? '' : 's'}, ${work.parallelism.threads} CPU threads total.`}
       {progress.queued > 0 && ` ${count(progress.queued)} other history request${progress.queued === 1 ? '' : 's'} waiting.`}</p>
-    {(unavailable || staleSeconds >= 15) && <p className="small muted">{unavailable ? 'Progress updates are temporarily unavailable.' : `No new progress for ${duration(staleSeconds)}.`} Cancelling keeps completed embeddings for the next request.</p>}
+    {(unavailable || staleSeconds >= 15) && <p className="small muted">{unavailable ? 'Progress updates are temporarily unavailable.' : `No new progress for ${duration(staleSeconds)}.`}</p>}
   </section>;
 }

@@ -38,8 +38,7 @@ export function AgentSources({ open }: { open: boolean }) {
   const disabled = !sources || busy || working || Boolean(readError);
   return <details className="source-settings" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>Agents &amp; sessions</summary>
-    <p className="small muted">Directory presence is not an installation check. Opening this panel reads recorded metadata; it does not scan transcripts, index embeddings or call a model.</p>
-    <p className="small muted">Enable each history source before importing it. Codex and Claude history start off; existing pi choices are preserved. Enabling a source allows its logs into the next scan, sync or enabled background batch. Automatic local indexing is on by default for new installations; turn it off separately if you prefer manual indexing. It does not create syncs or generate briefings. New sessions from enabled agents are selected by default. Summarization still runs through pi, regardless of which agent produced the history.</p>
+    <p className="small muted">Enable an agent to include its sessions. New sessions from enabled agents are included by default.</p>
     <ActivityWindow active={open && expanded} disabled={disabled} onChanged={async () => { const next = await api.overview(); if (mounted.current) setSources(next); }} />
     {!sources && <p className="small muted" role="status">Loading session inventory…</p>}
     <button type="button" className="btn btn-secondary" disabled={disabled || !sources?.agents.some(agent => agent.enabled)} onClick={() => void perform(async () => {
@@ -57,10 +56,10 @@ export function AgentSources({ open }: { open: boolean }) {
         <label className="index-toggle"><input type="checkbox" role="switch" aria-label={`Enable ${agent.name} history`} checked={agent.enabled} disabled={disabled} onChange={event => {
           const enabled = event.target.checked;
           void perform(() => api.enableAgent(agent.id, enabled), { ...sources, agents: sources.agents.map(row => row.id === agent.id ? { ...row, enabled } : row) });
-        }} /><span><strong>Include {agent.name} history</strong><span className="small muted">{agent.enabled ? 'Enabled for scanning and future syncs' : 'Off — transcripts are not scanned or indexed'}</span></span></label>
+        }} /><span><strong>Include {agent.name} history</strong></span></label>
         {agent.roots.map(root => <div key={root.path}><p className="small muted">{root.status === 'present' ? 'Directory found' : root.status === 'missing' ? 'Directory not found' : 'Directory unavailable'}</p><code className="source-path">{root.path}</code></div>)}
         <p className="small muted">{sessions.length} recorded sessions · {sessions.length - ignoredCount} eligible · {sessions.filter(item => item.missing).length} unavailable at last scan</p>
-        {!sessions.length && <p className="small muted">No {agent.name} sessions recorded yet.{agent.enabled ? ' Scan enabled agents to discover them.' : ' Enable this source before scanning.'}</p>}
+        {!sessions.length && <p className="small muted">No {agent.name} sessions yet.{agent.enabled ? ' Scan to find them.' : ''}</p>}
         {ignoredCount > 0 && <p className="small muted">{ignoredCount} ignored {ignoredCount === 1 ? 'session' : 'sessions'}{showIgnored[agent.id] ? '' : ' hidden'}.</p>}
         <div id={`${agent.id}-sessions`} className="session-list" aria-label={`Discovered ${agent.name} sessions`}>{visible.map(item => <label className={`session-source${ignored(item) ? ' session-ignored' : ''}`} key={item.id}>
           <input type="checkbox" checked={Boolean(item.included)} disabled={disabled || !agent.enabled || Boolean(item.missing)} aria-label={`Include ${item.name || 'session'} (${item.id})`} onChange={event => {
@@ -80,7 +79,7 @@ export function AgentSources({ open }: { open: boolean }) {
         </button>}
       </section>;
     })}
-    {sources && <p className="small muted">{sources.history_initialized && sources.history_since ? `Existing history baseline: ${date(sources.history_since)}. It is preserved.` : 'The activity window determines which sessions are prepared.'} Source choices do not edit existing frozen syncs or mark evidence reviewed. Scanning does not generate summaries or start a call. Keep the original logs: evidence is verified from them, not copied into Draken.</p>}
+    {sources?.history_initialized && sources.history_since && <p className="small muted">History starts {date(sources.history_since)}. Keep the original session logs; Draken reads from them.</p>}
     {scan && <p className="small muted" role="status">Last requested scan: {scan.files} candidate log files checked · {scan.added} new records recorded.</p>}
     {scan && scan.warnings.length > 0 && <ul className="source-warnings small" aria-label="Scan warnings">{scan.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
     {(error || readError) && <p className="small" role="alert">{error || readError}</p>}

@@ -41,8 +41,6 @@ export interface HistoryUpdate {
   stage: 'scanning' | 'downloading' | 'loading' | 'indexing' | 'searching' | 'reading';
   completed: number;
   total: number;
-  reused: number;
-  parallelism?: { workers: number; threads: number };
   remaining_seconds: number | null;
   downloaded_bytes: number;
   download_total_bytes: number;
@@ -57,7 +55,7 @@ export interface HistoryProgress {
 }
 export type ReportHistory = (update: HistoryUpdate) => void;
 export const historyUpdate = (stage: HistoryUpdate['stage'], fields: Partial<Omit<HistoryUpdate, 'stage'>> = {}): HistoryUpdate => ({
-  stage, completed: 0, total: 0, reused: 0, remaining_seconds: null, downloaded_bytes: 0, download_total_bytes: 0, ...fields,
+  stage, completed: 0, total: 0, remaining_seconds: null, downloaded_bytes: 0, download_total_bytes: 0, ...fields,
 });
 export interface Embedder {
   readonly fingerprint: string;
@@ -65,5 +63,4 @@ export interface Embedder {
   setup(report?: ReportHistory, allowDownload?: boolean): Promise<void>;
   embed(text: string, query: boolean): Promise<Float32Array>;
   embedMany?(texts: string[], parallel?: boolean): Promise<Float32Array[]>;
-  readonly parallelism?: { workers: number; threads: number };
 }

@@ -42,7 +42,7 @@ test('automatic indexing saves only enabled, preserves the choice on reload and 
   await toggle.check(); await expect(toggle).toBeEnabled(); await expect(toggle).toBeChecked();
   expect(patches).toEqual([{ enabled: true, summaries: true }]);
   await page.reload(); dialog = await open(); toggle = dialog.getByRole('switch', { name: /Automatically prepare history/ });
-  await expect(toggle).toBeChecked(); await expect(dialog).toContainText('3 source changes waiting for local indexing');
+  await expect(toggle).toBeChecked(); await expect(dialog).toContainText('3 changes waiting to be indexed');
   await expect(dialog).not.toContainText('entries available for your next sync');
   fail = true; await toggle.click();
   await expect(dialog.getByRole('alert')).toHaveText('Synthetic indexing settings failure'); await expect(toggle).toBeChecked();
@@ -98,10 +98,7 @@ test('settings inventory shows recorded sources; scan, selection and missing-sou
     await expect(row).toHaveCount(0); expect(mutations).toEqual([]);
     await expect(dialog.getByRole('switch', { name: 'Enable Claude Code history' })).not.toBeChecked();
     await expect(dialog.getByRole('switch', { name: 'Enable Codex CLI history' })).not.toBeChecked();
-    await expect(dialog).toContainText('Directory presence is not an installation check');
-    await expect(dialog.locator('.source-settings')).toContainText('Automatic local indexing');
-    await expect(dialog.locator('.source-settings')).toContainText('does not create syncs or generate briefings');
-    await expect(dialog.getByRole('region', { name: 'Preparation usage', exact: true })).toContainText('Model usage for summaries, workflow preparation and briefings');
+    await expect(dialog.getByRole('region', { name: 'Preparation usage', exact: true })).toContainText('Estimated model cost of summaries, workflow preparation and briefings');
     await scan.click(); await expect(row).toBeVisible();
     await expect(row).toContainText('Inventory fixture'); await expect(row).toContainText(file);
     await expect(row).toContainText('/synthetic/settings-inventory/project-with-a-long-workspace-name');
@@ -143,7 +140,7 @@ test('source settings handle an empty inventory, failed changes and foreground w
   await page.route('**/api/sessions/settings-fixture', route => route.fulfill({ status: 503, json: { error: 'Synthetic selection failure' } }));
   await page.goto('/'); const dialog = await openSources(page), scan = dialog.getByRole('button', { name: 'Scan enabled agents' });
   const refresh = async () => { const previous = reads; await expect.poll(() => reads, { timeout: 6000 }).toBeGreaterThan(previous); };
-  await expect(dialog).toContainText('No pi sessions recorded yet.'); await expect(scan).toBeEnabled();
+  await expect(dialog).toContainText('No pi sessions yet.'); await expect(scan).toBeEnabled();
   await scan.click(); await expect(dialog.getByRole('alert')).toHaveText('Synthetic scan failure');
   await refresh(); await expect(dialog.getByRole('alert')).toHaveText('Synthetic scan failure');
   sessions = [{ id: 'settings-fixture', agent: 'pi', external_id: 'settings-fixture', name: 'Synthetic session', cwd: '/synthetic/work', path: '/synthetic/pi/sessions/fixture.jsonl', included: 1, missing: 0, pending: 2, modified_at: new Date().toISOString() }];

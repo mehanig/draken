@@ -36,7 +36,7 @@ function PersonaPreview() {
       <button className="btn btn-secondary" onClick={stop} disabled={mode !== 'speaking'}>Stop sample</button>
     </section>
     {error && <p role="alert">{error}</p>}
-    <p className="muted small">Standalone presentation module. No microphone, login, model request, or session data. The sample is generated speech. Mouth timing follows audio energy and approximate English text cues, not exact phoneme alignment.</p>
+    <p className="muted small">Standalone preview: no microphone, login or model requests. Mouth movement follows the audio, not exact phonemes.</p>
     <details className="dp-reference"><summary>Character reference</summary><img loading="lazy" src="/persona/reference.jpg" alt="The original illustrated mechanical Draken dragon with wooden jaw and wings, amber eyes, ivory horns, and mustard knitwear." /><p className="small muted">Based on the exact illustration from draken.mehanig.com. The beanie and seated workshop scene are a new 3D interpretation.</p></details>
   </main>;
 }

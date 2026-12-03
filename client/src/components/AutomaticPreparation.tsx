@@ -15,10 +15,10 @@ export function AutomaticProgress({ settings }: { settings: AutoIndexSettings })
   }[settings.phase];
   return <section className="history-progress" aria-label="Automatic preparation">
     <p role="status"><strong>{phase}</strong></p>
-    {settings.enabled && <p className="small muted">Local indexing: enabled (no model API). Model preparation: {!settings.summary_enabled ? 'off' : 'enabled'}.</p>}
+    {settings.enabled && <p className="small muted">Local indexing: on · Model preparation: {settings.summary_enabled ? 'on' : 'off'}</p>}
     {settings.enabled && <InfoDisclosure label="Preparation details">
-      <p className="small muted">{settings.pending_records.toLocaleString()} source changes waiting for local indexing. {settings.last_completed_at && `Last completed indexing batch: ${new Date(settings.last_completed_at).toLocaleString()}.`}</p>
-      {settings.summary?.last_completed_at && <p className="small muted">Last completed automatic preparation attempt: {settings.summary.prepared_entries.toLocaleString()} entries, {new Date(settings.summary.last_completed_at).toLocaleString()}. Later changes may still need preparation.</p>}
+      <p className="small muted">{settings.pending_records.toLocaleString()} changes waiting to be indexed.{settings.last_completed_at && ` Last indexed ${new Date(settings.last_completed_at).toLocaleString()}.`}</p>
+      {settings.summary?.last_completed_at && <p className="small muted">Last prepared {settings.summary.prepared_entries.toLocaleString()} entries, {new Date(settings.summary.last_completed_at).toLocaleString()}.</p>}
     </InfoDisclosure>}
     {!!settings.summary?.error_count && <p className="small muted">{settings.summary.error_count.toLocaleString()} preparation operation{settings.summary.error_count === 1 ? '' : 's'} failed.</p>}
     {settings.error && <p role="alert">{settings.error}</p>}

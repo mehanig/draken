@@ -19,15 +19,13 @@ test('first-run instructions explain private pi and separate voice login; readin
   await expect(panel.getByText('draken voice login', { exact: true })).toBeVisible();
   await expect(panel.getByText('Pi credential directory:', { exact: false })).not.toBeVisible();
   await panel.getByLabel('About setup', { exact: true }).click();
-  await expect(panel.getByText('Summaries, workflow preparation and text chat use pi.', { exact: false })).toBeVisible();
-  await expect(panel.getByText('Model-backed preparation is managed in Settings', { exact: false })).toBeVisible();
-  await expect(panel).toContainText('quota or API billing');
+  await expect(panel.getByText('Summaries, workflow preparation and chat use pi.', { exact: false })).toBeVisible();
   await expect(panel).toContainText('draken setup'); await expect(panel).toContainText('draken login'); await expect(panel).toContainText('/login');
-  await expect(panel).toContainText('draken voice setup'); await expect(panel).toContainText('draken voice login'); await expect(panel).toContainText('same environment');
+  await expect(panel).toContainText('draken voice setup'); await expect(panel).toContainText('draken voice login'); await expect(panel).toContainText('as the same user');
   state = 'needs_login'; await panel.getByRole('button', { name: 'Check setup again' }).click(); await expect(panel).toContainText('sign-in needed'); await expect(start).toBeDisabled();
   state = 'configured'; audio = true; await panel.getByRole('button', { name: 'Check setup again' }).click(); await expect(start).toBeEnabled();
   await expect(panel).toContainText('Draken-private pi 1.5.0'); expect(mutations).toEqual([]); expect(await page.evaluate(() => (window as any).__captures)).toBe(0);
-  fail = true; await panel.getByRole('button', { name: 'Check setup again' }).click(); await expect(panel.getByRole('alert')).toContainText('may be stale'); await expect(start).toBeDisabled();
+  fail = true; await panel.getByRole('button', { name: 'Check setup again' }).click(); await expect(panel.getByRole('alert')).toContainText('Could not reach Draken'); await expect(start).toBeDisabled();
   await page.setViewportSize({ width: 320, height: 700 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.test-artifacts/onboarding-mobile.png' });
   fail = false; await panel.getByRole('button', { name: 'Check setup again' }).click(); await expect(start).toBeEnabled();

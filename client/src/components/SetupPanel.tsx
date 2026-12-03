@@ -15,7 +15,7 @@ export function SetupPanel({ active = true, firstRun = false, always = false, on
         const [next, audio] = await Promise.all([setup(fresh), voiceRequest<VoiceStatus>('/status').catch(() => null)]);
         if (!alive) return;
         setValue(next); setVoice(audio); setError(audio ? '' : 'Voice status is unavailable. Configured text chat can still be used.'); onReady?.(next.pi.state === 'configured' && Boolean(audio?.installed)); onTextReady?.(next.pi.state === 'configured');
-      } catch { if (alive) { setError('Could not check setup or reach Draken. The last displayed state may be stale. Check the server terminal, then retry.'); onReady?.(false); onTextReady?.(false); } }
+      } catch { if (alive) { setError('Could not reach Draken to check setup. Check the server terminal, then retry.'); onReady?.(false); onTextReady?.(false); } }
       finally { if (alive) setChecking(false); }
     };
     void load(refresh > 0);
@@ -27,8 +27,7 @@ export function SetupPanel({ active = true, firstRun = false, always = false, on
   return <section className="setup-panel" aria-label="Draken setup">
     <h2>{firstRun ? 'First-time setup' : 'Runtime & sign-in'}</h2>
     <InfoDisclosure label="About setup">
-      <p>Summaries, workflow preparation and text chat use pi. Voice uses a separate ChatGPT sign-in. Setup and login run in the server terminal.</p>
-      <p>Model-backed preparation is managed in Settings and uses your configured provider’s quota or API billing. Local indexing uses no model API. Configured credentials do not guarantee model access or available quota.</p>
+      <p>Summaries, workflow preparation and chat use pi. Voice uses a separate ChatGPT sign-in.</p>
       {pi && <><ul>{pi.models.map(model => <li key={model.model}>{model.model} · {model.state.replace(/_/g, ' ')}</li>)}</ul><p className="source-path">Pi credential directory: {pi.agent_dir}</p></>}
       {value && <p className="source-path">Draken data: {value.data_dir}</p>}
     </InfoDisclosure>
@@ -43,9 +42,9 @@ export function SetupPanel({ active = true, firstRun = false, always = false, on
       </div>}
     </>}
     {voice && <p><strong>ChatGPT voice: {voice.installed ? 'helper and sign-in configured' : 'setup needed'}</strong></p>}
-    {voice && !voice.installed && <div className="setup-commands"><p><code>draken voice setup</code> — install the native helper.</p><p><code>draken voice login</code> — use its separate official ChatGPT sign-in. No pi tokens are copied.</p></div>}
+    {voice && !voice.installed && <div className="setup-commands"><p><code>draken voice setup</code> — install the native helper.</p><p><code>draken voice login</code> — sign in to ChatGPT.</p></div>}
     {(always || firstRun || pi?.state !== 'configured' || !voice?.installed) && <>
-      <p className="small muted">Run commands on the server as its user, with the same environment. After login, click Check setup again. Keep the server terminal open; Ctrl+C stops it. <code>draken status</code> checks connectivity.</p>
+      <p className="small muted">Run these on the server as the same user, then click Check setup again.</p>
       <p className="small muted">Choose sources in <strong>Settings → Agents & sessions</strong>, then start a chat or call.</p>
     </>}
     {error && <p className="small" role="alert">{error}</p>}

@@ -17,7 +17,7 @@ export function ActivityWindow({ active, disabled, onChanged }: { active: boolea
     setWorking(true); setError('');
     try {
       const days = value === 'all' ? null : Number(value), preview = await activityWindow(days);
-      if (preview.confirmation_required && !window.confirm(`Include ${preview.additional_sessions} additional discovered sessions? Older sessions found in later scans will also qualify. If automatic preparation is enabled, their summaries may use your provider's quota or API billing. Completed work is reused.`)) return;
+      if (preview.confirmation_required && !window.confirm(`Include ${preview.additional_sessions} more sessions? With automatic preparation on, summarizing them uses your provider's quota or API billing.`)) return;
       setSettings(await setActivityWindow(days, preview.confirmation_required ? preview.confirmation : undefined));
       await onChanged();
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not change the activity window'); }
@@ -28,7 +28,7 @@ export function ActivityWindow({ active, disabled, onChanged }: { active: boolea
     <label>Prepare sessions active in <select aria-label="Session activity window" value={settings ? settings.days ?? 'all' : 7} disabled={!settings || disabled || working || Boolean(readError)} onChange={event => void change(event.target.value)}>
       {options.map(days => <option key={days} value={days}>Last {days} {days === 1 ? 'day' : 'days'}</option>)}<option value="all">All history</option>
     </select></label>
-    <InfoDisclosure label="About the activity window"><p>Uses the last message, not the file’s modification date. A recent session includes its older messages too. Manual exclusions still apply. Ignored sessions keep their cached work and saved citations.</p></InfoDisclosure>
+    <InfoDisclosure label="About the activity window"><p>Based on each session’s last message; a recent session includes its older messages. Sessions outside the window keep their prepared work.</p></InfoDisclosure>
     {working && <p role="status">Updating session eligibility…</p>}
     {(error || readError) && <p role="alert">{error || readError}</p>}
   </section>;

@@ -114,7 +114,7 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
   });
   const sendChat = (text = question) => void run('Sending message…', async () => {
     consume();
-    if (dirty) throw new Error('Save your note edits, or undo them, before sending a message. Chat does not save decisions for you.');
+    if (dirty) throw new Error('Save or undo your note edits before sending a message.');
     const pending = chatRequest.current?.text === text ? chatRequest.current : { text, id: requestId() };
     chatRequest.current = pending;
     let value: SyncDetail;
@@ -141,17 +141,17 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
     {sync && <>
       <div className="page-heading"><div><span className="eyebrow">{conversationOpen ? 'LIVE CONVERSATION' : 'SAVED CONVERSATION'}</span><h1>Sync #{id}</h1><p className="muted">{new Date(sync.snapshot_at).toLocaleString()} · <span className={`status ${sync.status}`}>{sync.status === 'completed' ? 'reviewed' : conversationEnded && open ? 'session ended' : sync.status}</span></p><SyncCost cost={sync.aggregation_cost} /></div>
         {open && <button className="btn btn-secondary" disabled={disabled || Boolean(sync.tree.run && !sync.tree.complete)} onClick={() => {
-          if (!window.confirm(`Mark these ${sync.item_count} snapshot entries reviewed? Later activity is not affected. This does not mean every spoken suggestion was agreed.`)) return;
+          if (!window.confirm(`Mark these ${sync.item_count} entries reviewed?`)) return;
           void run('Marking snapshot reviewed…', async () => { show(await api.finish(id, decisions, carry)); });
         }}><Check size={16} />Mark reviewed</button>}
       </div>
       <InfoDisclosure label="About this sync">
-        <p>{sync.item_count.toLocaleString()} captured entries. Prepared updates are used between turns; the original briefing stays unchanged.</p>
+        <p>{sync.item_count.toLocaleString()} entries in this sync.</p>
         {typeof sync.previously_included_count === 'number' && sync.previously_included_count > 0 && <p aria-label="Snapshot carry-forward">{(sync.item_count - sync.previously_included_count).toLocaleString()} newly included · {sync.previously_included_count.toLocaleString()} carried forward, unreviewed.</p>}
-        {readiness?.before && <p>Latest ready history cutoff: {new Date(readiness.before).toLocaleString()}.</p>}
-        <p>Recaps are AI summaries, not saved decisions. Review is manual. Sessions end after 30 minutes without a user message; transcripts and notes are kept.</p>
+        {readiness?.before && <p>History prepared up to {new Date(readiness.before).toLocaleString()}.</p>}
+        <p>Sessions end after 30 minutes without a message.</p>
       </InfoDisclosure>
-      {conversationEnded && open && <div className="alert warning" role="status"><strong>Session ended</strong><p>There have been no user messages for 30 minutes. The transcript and notes are retained; nothing was marked reviewed automatically.</p><button className="btn btn-secondary" onClick={() => navigate('/')}>Start a new sync</button></div>}
+      {conversationEnded && open && <div className="alert warning" role="status"><strong>Session ended</strong><p>No messages for 30 minutes. The transcript and notes are kept.</p><button className="btn btn-secondary" onClick={() => navigate('/')}>Start a new sync</button></div>}
       {(work || sync.busy) && !(chat && replying) && <div className="working" role="status"><span className="spinner" />{work || (sync.recap_state === 'running' ? 'Making a short conversation recap…' : readiness?.preparing ? 'Preparing searchable history…' : sync.tree.run?.stage || 'Preparing your conversation…')}
         {sync.busy && <button className="btn btn-secondary" onClick={cancel}>Cancel preparation</button>}</div>}
       <HistoryProgress enabled={sync.busy && !replying} />

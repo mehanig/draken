@@ -19,11 +19,10 @@ test('Home shows accumulated local history without automatic sync links, summari
   await expect(progress).toBeVisible(); await expect(progress).toContainText('Indexing searchable history');
   await expect(progress.getByRole('progressbar', { name: 'History indexing' })).toHaveAttribute('value', '30');
   await expect(progress).toContainText('30 / 64 new or changed passages ready');
-  await expect(progress).toContainText('128 unchanged passages reused');
-  await expect(progress).toContainText('64 source changes waiting for local indexing');
-  await expect(progress.getByText('64 source changes waiting for local indexing.', { exact: false })).not.toBeVisible();
+  await expect(progress).toContainText('64 changes waiting to be indexed');
+  await expect(progress.getByText('64 changes waiting to be indexed', { exact: false })).not.toBeVisible();
   await progress.getByLabel('Preparation details', { exact: true }).click();
-  await expect(progress.getByText('64 source changes waiting for local indexing.', { exact: false })).toBeVisible();
+  await expect(progress.getByText('64 changes waiting to be indexed', { exact: false })).toBeVisible();
   await expect(page.getByLabel('New activity')).toContainText('64 new entries to prepare');
   await expect(page.getByLabel('Sync tracking')).not.toBeVisible();
   await page.getByLabel('About activity and preparation', { exact: true }).click();
@@ -32,7 +31,7 @@ test('Home shows accumulated local history without automatic sync links, summari
     state = { ...state, phase: 'waiting', pending_records: entries === 131 ? 3 : 0, pending_entries: entries, last_completed_at: new Date().toISOString() };
     await expect(page.getByLabel('New activity')).toContainText(`${entries} new entries to prepare`, { timeout: 8000 });
     await expect(progress).toContainText('Waiting for the next preparation batch', { timeout: 8000 });
-    await expect(progress).toContainText('Last completed indexing batch:');
+    await expect(progress).toContainText('Last indexed');
     await expect(page.getByLabel('Sync tracking')).toContainText(`${entries} available for a new sync`, { timeout: 8000 });
     await expect(progress.getByRole('link')).toHaveCount(0);
     await expect(progress.getByRole('progressbar')).toHaveCount(0);
@@ -40,7 +39,7 @@ test('Home shows accumulated local history without automatic sync links, summari
     await expect(history.getByRole('link')).toHaveCount(home.syncs.length);
     expect(await history.getByRole('link').evaluateAll(links => links.map(link => link.getAttribute('href')))).toEqual(home.syncs.map((sync: any) => `/syncs/${sync.id}`));
   }
-  await expect(progress).toContainText('3 source changes waiting for local indexing');
+  await expect(progress).toContainText('3 changes waiting to be indexed');
   await expect(page.getByRole('link', { name: /Open prepared briefing|Open preparation/ })).toHaveCount(0);
   state = { ...state, phase: 'paused' };
   await expect(progress).toContainText('Paused for your conversation or foreground work', { timeout: 8000 });
@@ -53,8 +52,8 @@ test('Home shows accumulated local history without automatic sync links, summari
   await expect(dialog.getByRole('button', { name: 'Retry failed operations' })).toBeVisible();
   await expect(dialog).toContainText('quota or API billing');
   await dialog.getByLabel('About automatic preparation', { exact: true }).click();
-  await expect(dialog.getByText('Local search uses CPU, memory and disk', { exact: false })).toBeVisible();
-  await expect(dialog.getByText('Preparation runs while Draken is idle.', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('downloads a model of about 136 MB', { exact: false })).toBeVisible();
+  await expect(dialog.getByText('Runs while Draken is idle.', { exact: false })).toBeVisible();
   await page.goBack();
   unavailable = true; await expect(page.getByRole('status').filter({ hasText: 'Automatic preparation status is temporarily unavailable' })).toBeVisible({ timeout: 8000 });
   expect(mutations).toBe(0); expect(await page.evaluate(() => (window as any).__captures)).toBe(0);

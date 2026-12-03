@@ -299,7 +299,7 @@ test('progress counts unique passages, reuses cached copies across scopes and re
       assert.equal(cache.prepare("SELECT COUNT(*) n FROM chunks c JOIN records r ON r.ref=c.ref WHERE r.session_id='session-a' AND c.embedded=0").get().n, 0);
     }
   });
-  assert.equal(model.calls, calls); assert.equal(later.at(-1).total, 0); assert.equal(later.at(-1).completed, 0); assert.equal(later.at(-1).reused, 1);
+  assert.equal(model.calls, calls); assert.equal(later.at(-1).total, 0); assert.equal(later.at(-1).completed, 0);
   assert.equal(cache.prepare('SELECT COUNT(*) n FROM embedding_cache').get().n, 1);
   assert.equal(protectedRows(), before); assert.equal(db.prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
 });
@@ -310,7 +310,7 @@ test('delta-only indexing does no unchanged writes or inference, resumes pending
   const changes=cache.prepare('SELECT total_changes() n').get().n;
   const warm=[];await index.prepare({},value=>warm.push(value));
   assert.equal(model.calls,calls);assert.equal(cache.prepare('SELECT total_changes() n').get().n,changes);
-  assert.equal(warm.at(-1).total,0);assert.equal(warm.at(-1).reused,70);
+  assert.equal(warm.at(-1).total,0);assert.equal(cache.prepare('SELECT COUNT(*) n FROM passages WHERE embedded=1').get().n,70);
   const coldModel={...model,setup:async()=>{throw Error('Unnecessary setup');}},cold=new HistoryIndex(cache,db,coldModel);await cold.prepare();
   for(let i=0;i<72;i++)entry(`New unique delta ${i}.`);
   let committed=0;model.embedMany=async bodies=>{if(committed)throw Error('Stop at a committed boundary');return Promise.all(bodies.map(text=>model.embed(text,false)));};
@@ -322,9 +322,9 @@ test('delta-only indexing does no unchanged writes or inference, resumes pending
     }
   }),/committed boundary/);
   assert.equal(updates.find(u=>u.stage==='indexing').completed,0);assert.equal(updates.at(-1).total,72);
-  assert.ok(committed>0&&committed<72);assert.equal(updates.at(-1).completed,committed);assert.equal(updates.at(-1).reused,70);
+  assert.ok(committed>0&&committed<72);assert.equal(updates.at(-1).completed,committed);
   delete model.embedMany;const resumed=[];await index.prepare({},u=>resumed.push(u));
-  assert.equal(resumed.at(-1).total,72-committed);assert.equal(resumed.at(-1).completed,72-committed);assert.equal(resumed.at(-1).reused,70+committed);
+  assert.equal(resumed.at(-1).total,72-committed);assert.equal(resumed.at(-1).completed,72-committed);assert.equal(cache.prepare('SELECT COUNT(*) n FROM passages WHERE embedded=1').get().n,142);
   for(const row of originals)assert.equal(cache.prepare('SELECT hex(embedding) bytes FROM embedding_cache WHERE hash=?').get(row.hash).bytes,row.bytes);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sync_coverage').get().n,0);
 });
@@ -379,9 +379,7 @@ test('worker progress is metadata-only, cannot settle a request, and stalls/tota
     const state = service.historyProgress(); assert.equal(state.active, true); assert.equal(state.work.completed, 4);
     assert.equal(JSON.stringify(state).includes('private_text'), false); assert.equal(state.elapsed_ms, 45 * 60000);
     worker.emit('message', { id: message.id, progress: { ...update(4), total: 8, reused: 15000, parallelism: { workers: 2, threads: 6, secret: 'not returned' } } });
-    assert.equal(service.historyProgress().work.reused,15000);assert.deepEqual(service.historyProgress().work.parallelism,{workers:2,threads:6});
-    worker.emit('message',{id:message.id,progress:{...update(5),parallelism:{workers:100,threads:100}}});
-    assert.equal(service.historyProgress().work.completed,4);
+    assert.equal(service.historyProgress().work.total,8);assert.equal(service.historyProgress().work.reused,undefined);assert.equal(service.historyProgress().work.parallelism,undefined);
     const bad = { ...update(9), completed: 101 }; worker.emit('message', { id: message.id, progress: bad });
     assert.equal(service.historyProgress().work.completed, 4);
     const failed = assert.rejects(search, /could not be prepared/); t.mock.timers.tick(10 * 60000); await failed; await Promise.resolve();
