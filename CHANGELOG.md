@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.12
+
+- Info ("i") icons sit at the end of the line they explain instead of taking their own line. Their text opens as a panel below that line and closes with Escape or a click elsewhere.
+- Buttons no longer flicker when the pointer rests on their right or bottom edge.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.11
 
 - Shorter UI text: info icons and help text keep costs, privacy facts, limits and setup steps, without repeated disclaimers. The chat info icon is removed.
