@@ -140,15 +140,14 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
     <section className="card voice-entry" aria-label="Voice calls">
       <div className="voice-entry-main">
         <div className="voice-entry-icon" aria-hidden="true"><Phone size={22} /></div>
-        <div><h2>Talk it through. Out loud.</h2><p className="muted small">Audio is sent to OpenAI.</p><ConversationInfo state={sync.conversation} unavailable={updatesUnavailable} /></div>
+        <div><h2>Talk it through. Out loud.</h2><div className="info-row"><p className="muted small">Audio is sent to OpenAI.</p><InfoDisclosure label="About voice calls">
+        <p>ChatGPT receives your audio and relevant history. Transcripts are saved here; audio is not recorded.</p>
+        <p>Voice replies can mishear you or be wrong.</p>
+      </InfoDisclosure></div><ConversationInfo state={sync.conversation} unavailable={updatesUnavailable} /></div>
         <div className="conversation-actions"><button className="btn btn-secondary" disabled={open || checking} onClick={onChat}><MessageSquare size={16} />Chat instead</button>
         {!secure && status?.httpsPort ? <a className="btn btn-primary" href={httpsUrl.href}>Open secure call page <ExternalLink size={15} /></a> :
           <button className="btn btn-primary" disabled={disabled || checking || !prepared || !status?.installed || Boolean(status?.activeCall) || !secure} onClick={() => void start()}><Phone size={16} />Call Draken</button>}</div>
       </div>
-      <InfoDisclosure label="About voice calls">
-        <p>ChatGPT receives your audio and relevant history. Transcripts are saved here; audio is not recorded.</p>
-        <p>Voice replies can mishear you or be wrong.</p>
-      </InfoDisclosure>
       {!secure && <p className="small muted">The microphone needs trusted HTTPS. {status?.httpsPort ? 'Install the local certificate on this device once, then open the secure page.' : 'Use localhost, or enable HTTPS on the server.'}</p>}
       {!secure && status?.certificateAvailable && <details className="voice-history"><summary>First-time browser setup</summary>
         <button className="btn btn-secondary" onClick={() => void downloadCertificate()}>Download local certificate</button>
