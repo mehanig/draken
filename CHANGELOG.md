@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.11
+
+- Shorter UI text: info icons and help text keep costs, privacy facts, limits and setup steps, without repeated disclaimers. The chat info icon is removed.
+- The sync page no longer shows the Preparation details (summary tree) block. Its debugging view and API route are removed; run accounting is still recorded.
+- The local history panel no longer appears above the chat while a reply is being written.
+- The tray helper gets 30 seconds to start instead of 10, for slow PowerShell start-up on Windows.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.10
 
 - Preparation status counts each failing operation once ("N preparation operations failed") instead of every error row ever recorded. Automatically retried operations count only if they failed in the last 24 hours. The full error history is kept.
