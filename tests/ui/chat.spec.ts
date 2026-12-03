@@ -67,10 +67,7 @@ test('chat works without voice setup or secure-context APIs, shows thinking and 
   page.on('request', request => { if (request.url().includes('/voice/live/')) nativeRequests.push(request.url()); });
   await page.route('**/api/voice/status', route => route.fulfill({ json: { installed: false, activeCall: null, httpsPort: 44433 } }));
   const id = await start(page), chat = page.getByRole('region', { name: 'Chat with Draken', exact: true });
-  const help = chat.getByText('Messages are saved here.', { exact: false });
-  await expect(help).not.toBeVisible();
-  await chat.getByLabel('About chat', { exact: true }).click(); await expect(help).toBeVisible();
-  await page.keyboard.press('Escape'); await expect(help).not.toBeVisible();
+  await expect(chat.getByLabel('About chat', { exact: true })).toHaveCount(0);
   await expect(chat.getByRole('textbox', { name: 'Message Draken' })).toBeEnabled();
   await expect(chat.locator('.chat-model')).toHaveCount(0);
   await expect(chat).not.toContainText('Text replies use');
@@ -125,7 +122,7 @@ test('failed replies are retryable and sending chat never implicitly saves note 
   await noAudio(page); const id = await start(page);
   await page.getByText('Decisions & carry-forward', { exact: true }).click(); await page.getByLabel('Decisions', { exact: true }).fill('Uncommitted note');
   await page.getByRole('textbox', { name: 'Message Draken' }).fill('What remains in Trailboard?'); await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Chat does not save decisions');
+  await expect(page.getByRole('alert')).toContainText('Save or undo your note edits');
   let stored = await (await page.request.get(`/api/syncs/${id}`)).json(); expect(stored.decisions).toBe(''); expect(stored.messages).toHaveLength(0);
   await expect(page.getByLabel('Decisions', { exact: true })).toHaveValue('Uncommitted note'); await page.getByLabel('Decisions', { exact: true }).fill('');
   fs.writeFileSync(control, JSON.stringify({ hugeOutput: true })); await page.getByRole('button', { name: 'Send message', exact: true }).click();

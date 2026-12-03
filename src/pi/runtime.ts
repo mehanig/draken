@@ -117,7 +117,7 @@ async function diagnose(): Promise<PiSetupStatus> {
       result.models.push({ model, state });
     }
     result.state = result.models.every(model => model.state === 'configured') ? 'configured' : result.models.some(model => model.state === 'unavailable') ? 'error' : 'needs_login';
-    result.message = result.state === 'configured' ? 'Pi credentials are configured. Model access and billing are not verified by this local check.'
+    result.message = result.state === 'configured' ? 'Credentials found. Model access is confirmed on first use.'
       : result.state === 'needs_login' ? 'Run draken login in a terminal on this server, then use /login in pi. Sign in to the provider used by the configured summary models.'
       : 'Pi could not resolve the configured models or credentials. Run draken doctor and check model configuration; no provider or model was substituted.';
   } catch (error) {

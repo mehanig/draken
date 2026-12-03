@@ -3,7 +3,6 @@ import { ArrowUp, Square } from 'lucide-react';
 import type { CallReadiness, SyncDetail } from '../types';
 import { CitedText } from './EvidenceList';
 import { ConversationInfo } from './ConversationInfo';
-import { InfoDisclosure } from './InfoDisclosure';
 
 export function TextChat({ sync, readiness, draft, setDraft, disabled, sending, onSend, onCancel, onPrepareHistory, onVoice, updatesUnavailable = false }: {
   sync: SyncDetail; readiness: CallReadiness | null; draft: string; setDraft: (text: string) => void;
@@ -25,10 +24,6 @@ export function TextChat({ sync, readiness, draft, setDraft, disabled, sending, 
       <div><h2>Chat with Draken</h2><ConversationInfo state={sync.conversation} unavailable={updatesUnavailable} /></div>
       <button type="button" className="btn btn-ghost" onClick={onVoice}>Voice &amp; call history</button>
     </header>
-    <InfoDisclosure label="About chat">
-      <p>Ask about your projects, decisions or next steps. Prepared updates are used on your next turn.</p>
-      <p>Messages are saved here. Chat does not use your microphone, save decisions or mark work reviewed.</p>
-    </InfoDisclosure>
     <div className="chat-thread" ref={thread} onScroll={() => { const element = thread.current; if (element) bottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80; }}>
       {!sync.messages.length && !question && <div className="chat-welcome"><h3>What would you like to pick up?</h3><p>Ask about your work or what to do next.</p></div>}
       {sync.messages.map(message => <article className={`chat-message ${message.role}`} key={message.id}>
@@ -37,7 +32,7 @@ export function TextChat({ sync, readiness, draft, setDraft, disabled, sending, 
       </article>)}
       {question && !(run?.request_id && (pending || (failed && !sending))) && <article className="chat-message user"><div className="chat-bubble"><strong>You</strong><p className="prose">{question}</p></div></article>}
       {thinking && <div className="chat-message assistant"><img className="chat-avatar" src="/persona/chat-avatar.webp" alt="" width="36" height="36" /><div className="chat-bubble chat-thinking" role="status" aria-label="Chat status" aria-live="polite"><span className="spinner" aria-hidden="true" />{stage}</div></div>}
-      {failed && <div className="alert warning" role="alert"><strong>{run?.status === 'failed' ? 'Reply failed.' : 'Reply stopped.'}</strong><p>{run?.error || 'The question is retained. Nothing was marked reviewed.'}</p><button className="btn btn-secondary" disabled={sendDisabled} onClick={() => onSend(run?.question || '')}>Retry chat reply</button></div>}
+      {failed && <div className="alert warning" role="alert"><strong>{run?.status === 'failed' ? 'Reply failed.' : 'Reply stopped.'}</strong><p>{run?.error || 'Your question is kept.'}</p><button className="btn btn-secondary" disabled={sendDisabled} onClick={() => onSend(run?.question || '')}>Retry chat reply</button></div>}
     </div>
     {open && <>
       {!thinking && !prepared && <p className="small muted" role="status">{sync.busy ? 'Preparing the briefing and history for chat…' : readiness?.briefingReady ? 'Prepare history before sending a message.' : 'Prepare the briefing and history first.'}</p>}
@@ -53,7 +48,7 @@ export function TextChat({ sync, readiness, draft, setDraft, disabled, sending, 
       </form>
       {readiness?.briefingReady && !readiness.preparing && !thinking && <button className="btn btn-secondary chat-refresh" disabled={disabled} onClick={onPrepareHistory}>{prepared ? 'Refresh history' : 'Prepare history'}</button>}
     </>}
-    {!open && <p className="small muted">{ended && sync.status === 'open' ? 'Session ended after 30 minutes without a user message. Your chat is preserved; start a new sync to continue. Nothing was marked reviewed.' : 'This sync is closed. Its chat is preserved; start a new sync to continue.'}</p>}
+    {!open && <p className="small muted">{ended && sync.status === 'open' ? 'Session ended after 30 minutes without a message. Start a new sync to continue.' : 'This sync is closed. Start a new sync to continue.'}</p>}
     {!open && draft.trim() && <div className="chat-compose"><label htmlFor="ended-chat-draft">Unsent message — copy it into a new sync</label><textarea id="ended-chat-draft" rows={3} readOnly value={draft} /></div>}
   </section>;
 }

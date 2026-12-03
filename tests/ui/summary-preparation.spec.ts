@@ -33,7 +33,7 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   await expect(dialog).toContainText('Model preparation: off');
   expect(mutations).toEqual([]);
   fail = true; await toggle.click();
-  await expect(dialog).toContainText('Last completed automatic preparation attempt: 64 entries');
+  await expect(dialog).toContainText('Last prepared 64 entries');
   await expect(dialog.getByRole('alert')).toHaveText('Synthetic consent write failure');
   await expect(toggle).not.toBeChecked();
   fail = false; await toggle.check(); await expect(toggle).toBeEnabled(); await expect(toggle).toBeChecked();
@@ -44,12 +44,12 @@ test('one preparation control preserves old opt-outs, exposes paid failures and 
   await expect(page.getByRole('region', { name: 'Automatic preparation', exact: true })).toContainText('2 preparation operations failed.');
   dialog = await open(); toggle = dialog.getByRole('switch', { name: /Automatically prepare history/ });
   await expect(toggle).toBeChecked();
-  await expect(dialog).toContainText('Local indexing: enabled (no model API). Model preparation: enabled.');
-  await expect(dialog).toContainText('Retrying can make model calls and incur costs. It does not execute saved workflows.');
+  await expect(dialog).toContainText('Local indexing: on · Model preparation: on');
+  await expect(dialog).toContainText('Retrying makes paid model calls.');
   indexingError = 'Local indexing did not finish. Completed indexing work is retained.';
   await page.reload();
   await expect(dialog.getByRole('alert')).toHaveText(indexingError);
-  await expect(dialog).toContainText('Local indexing: enabled');
+  await expect(dialog).toContainText('Local indexing: on');
   await dialog.getByRole('button', { name: 'Retry failed operations' }).click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);await expect(dialog).toContainText('2 preparation operations failed.');
   await expect(dialog.getByRole('button', { name: 'Retry failed operations' })).toHaveCount(0);

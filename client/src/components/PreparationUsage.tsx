@@ -51,7 +51,7 @@ export function PreparationUsageDashboard({ active }: { active: boolean }) {
   const unit = metric === 'cost' ? 'USD' : 'Briefings';
   return <section className="preparation-usage" aria-labelledby="preparation-usage-title">
     <h3 id="preparation-usage-title">Preparation usage</h3>
-    <p className="small muted">Model usage for summaries, workflow preparation and briefings, including failed attempts, retries and discarded briefings. Estimates use recorded API prices—not your bill, subscription charge or remaining quota.</p>
+    <p className="small muted">Estimated model cost of summaries, workflow preparation and briefings, including failed attempts. Excludes chat and voice. Based on API prices, not your bill.</p>
     <div className="usage-controls">
       <label>Look back<select value={range} onChange={event => setRange(event.target.value as UsageRange)}><option value="6h">6 hours</option><option value="1d">1 day</option><option value="7d">7 days</option><option value="14d">14 days</option></select></label>
       <label>Bucket size<select value={bucket} onChange={event => setBucket(event.target.value as UsageBucket)}><option value="1h">1 hour</option><option value="6h">6 hours</option><option value="24h">24 hours</option></select></label>
@@ -62,11 +62,11 @@ export function PreparationUsageDashboard({ active }: { active: boolean }) {
     {filtered && <p className="small muted">Filters apply to costs and requests. Clear both filters to chart briefings.</p>}
     {error ? <p role="alert">Usage unavailable: {error}</p> : !data ? <p role="status">Loading preparation usage…</p> : total && <>
       <div className="usage-totals">
-        <div><span className="small">{total.incomplete_pricing ? 'Known cost subtotal' : 'Est. preparation cost'}</span><strong>{money(total.cost.usd)}</strong><span className="small muted">{total.incomplete_pricing ? `${number(total.incomplete_pricing)} ${total.incomplete_pricing === 1 ? 'request has' : 'requests have'} incomplete pricing` : 'USD · recorded API-price estimate'}</span></div>
+        <div><span className="small">{total.incomplete_pricing ? 'Known cost subtotal' : 'Est. preparation cost'}</span><strong>{money(total.cost.usd)}</strong><span className="small muted">{total.incomplete_pricing ? `${number(total.incomplete_pricing)} ${total.incomplete_pricing === 1 ? 'request has' : 'requests have'} incomplete pricing` : 'USD estimate'}</span></div>
         <div><span className="small">Briefings prepared{filtered && ' (all preparation)'}</span><strong>{number(total.completed_batches)}</strong><span className="small muted">{number(total.entries)} entries across these briefings</span></div>
         <div><span className="small">{filtered ? 'Matching model requests' : 'Model requests'}</span><strong>{number(total.requests)}</strong><span className="small muted">{number(data.active_attempts)} preparation {data.active_attempts === 1 ? 'attempt' : 'attempts'} active now{filtered && ' (all preparation)'}</span></div>
       </div>
-      <p className="small muted">{date(data.from)} – {date(data.to)} UTC. Refreshes every 15 seconds while Settings is open.</p>
+      <p className="small muted">{date(data.from)} – {date(data.to)} UTC</p>
       {!total.requests && (filtered || (!total.completed_batches && !total.failed_attempts)) ? <p>{filtered ? 'No model requests match these filters in this period.' : 'No preparation recorded in this period.'}</p> : <>
         <div className="usage-chart-heading small"><strong>{metric === 'cost' ? 'Estimated cost' : 'Briefings prepared'} per {bucket}</strong><span>{metric === 'cost' ? `Peak known: ${money(total.cost.usd === null ? null : peak)}` : `Peak: ${number(peak)}`}</span></div>
         <div className="usage-chart-frame">
@@ -91,6 +91,5 @@ export function PreparationUsageDashboard({ active }: { active: boolean }) {
       </>}
       <p className="small muted">{filtered && 'Across all models and operations: '}{number(total.failed_attempts)} failed or stopped {total.failed_attempts === 1 ? 'attempt' : 'attempts'} in this period. {total.approximate_timing > 0 && <>{filtered && 'Among matching calls: '}{number(total.approximate_timing)} {total.approximate_timing === 1 ? 'request uses' : 'requests use'} approximate timing from the preparation run’s start.</>}</p>
     </>}
-    <p className="small muted">Each briefing is counted once, at its first successful preparation—not as reviewed work. Background summaries and workflow preparation add model usage, not briefings. Counts use completion time; costs use request start time. Chat, voice, post-conversation recaps and local CPU, storage and network costs are excluded. Local indexing uses no model API.</p>
   </section>;
 }

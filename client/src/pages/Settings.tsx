@@ -26,15 +26,15 @@ export function Settings() {
         setSettings(current => current ? { ...current, enabled, summary_enabled: enabled } : current);
         try { setSettings(await setAutoIndex(enabled)); } catch (error) { setSettings(previous); setError(error instanceof Error ? error.message : 'Could not save settings'); }
         finally { setSaving(false); }
-      }} /><span><strong>Automatically prepare history</strong><span className="small muted">Local indexing uses no model API. Summaries and workflow preparation use your configured models and their quota or API billing.</span></span></label>
+      }} /><span><strong>Automatically prepare history</strong><span className="small muted">Local indexing is free. Summaries and workflow preparation use your model provider's quota or API billing.</span></span></label>
     <InfoDisclosure label="About automatic preparation">
-      <p>Preparation runs while Draken is idle. Turning it off keeps completed work. Errors are recorded without pausing other work. Failed model operations are not automatically repeated. You can retry them explicitly; completed work is kept.</p>
-      <p>Local search uses CPU, memory and disk, and may download about 136 MB on first use. Starting a chat or call creates its briefing. Preparation never starts a call or marks work reviewed.</p>
+      <p>Runs while Draken is idle. Turning it off keeps completed work. Failed operations wait for you to retry them.</p>
+      <p>The first local search downloads a model of about 136 MB.</p>
     </InfoDisclosure>
     {saving && <p role="status">Saving…</p>}
     {(error || readError) && <p className="small" role="alert">{error || readError}</p>}
     {settings && <AutomaticProgress settings={settings} />}
-    {settings?.enabled && (Boolean(settings.summary?.failed_operations) || settings.phase === 'error') && <><p className="small muted">Retrying can make model calls and incur costs. It does not execute saved workflows.</p><button type="button" className="btn btn-secondary" disabled={saving} onClick={async () => {
+    {settings?.enabled && (Boolean(settings.summary?.failed_operations) || settings.phase === 'error') && <><p className="small muted">Retrying makes paid model calls.</p><button type="button" className="btn btn-secondary" disabled={saving} onClick={async () => {
       setSaving(true); setError(''); try { setSettings(await setAutoIndex(true)); } catch (error) { setError(error instanceof Error ? error.message : 'Could not retry preparation'); } finally { setSaving(false); }
     }}>Retry failed operations</button></>}
     <AgentSources open />

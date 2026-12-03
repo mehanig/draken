@@ -26,7 +26,7 @@ export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof u
     event.preventDefault(); setSaving(true); setError('');
     try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
   }}><label>Model call limit per run<input className="input" type="number" min={1} step={1} placeholder="No limit" value={limit} onChange={event => setLimit(event.target.value)} /></label><button type="submit" disabled={saving}>Save</button></form>
-    <p className="muted small">Applies to new runs, including publication or deployment steps in the selected workflow.</p>{error && <p role="alert">{error}</p>}
+    <p className="muted small">Applies to new runs. Leave empty for no limit.</p>{error && <p role="alert">{error}</p>}
   </details>;
 }
 export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs'] }) {

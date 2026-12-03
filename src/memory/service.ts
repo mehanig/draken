@@ -39,13 +39,10 @@ function watch(work: Work) {
 }
 function progressValue(value: any): HistoryUpdate | undefined {
   if (!value || !['scanning', 'downloading', 'loading', 'indexing', 'searching', 'reading'].includes(value.stage)) return;
-  for (const name of ['completed', 'total', 'reused', 'downloaded_bytes', 'download_total_bytes']) if (!Number.isSafeInteger(value[name]) || value[name] < 0) return;
-  if (value.completed > value.total || !Number.isSafeInteger(value.total + value.reused) || value.downloaded_bytes > value.download_total_bytes) return;
+  for (const name of ['completed', 'total', 'downloaded_bytes', 'download_total_bytes']) if (!Number.isSafeInteger(value[name]) || value[name] < 0) return;
+  if (value.completed > value.total || value.downloaded_bytes > value.download_total_bytes) return;
   if (value.remaining_seconds !== null && (!Number.isSafeInteger(value.remaining_seconds) || value.remaining_seconds < 0)) return;
-  const p = value.parallelism;
-  if (p !== undefined && (!p || !Number.isSafeInteger(p.workers) || p.workers < 1 || p.workers > 2 || !Number.isSafeInteger(p.threads) || p.threads < p.workers || p.threads > 6)) return;
-  return historyUpdate(value.stage, { completed: value.completed, total: value.total, reused: value.reused,
-    ...(p ? { parallelism: { workers: p.workers, threads: p.threads } } : {}),
+  return historyUpdate(value.stage, { completed: value.completed, total: value.total,
     remaining_seconds: value.remaining_seconds, downloaded_bytes: value.downloaded_bytes, download_total_bytes: value.download_total_bytes });
 }
 export function historyProgress(): HistoryProgress {

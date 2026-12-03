@@ -106,7 +106,7 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
     if (!autoStart || disabled || !prepared || !status) return;
     onAutoStartHandled?.();
     if (status.installed && !status.activeCall && secure && document.visibilityState === 'visible') void start();
-    else setSetupError('Your snapshot is ready. Start the call explicitly when audio is available and this page is visible.');
+    else setSetupError('Ready. Start the call when you can talk.');
   }, [autoStart, disabled, prepared, status]);
 
   const close = async () => {
@@ -146,17 +146,16 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
           <button className="btn btn-primary" disabled={disabled || checking || !prepared || !status?.installed || Boolean(status?.activeCall) || !secure} onClick={() => void start()}><Phone size={16} />Call Draken</button>}</div>
       </div>
       <InfoDisclosure label="About voice calls">
-        <p>ChatGPT receives your audio and relevant history. Transcripts are saved here; raw audio is not recorded.</p>
-        <p>AI can mishear or make mistakes. Sources show the context supplied, not proof of every claim. Calls do not save decisions or mark work reviewed.</p>
+        <p>ChatGPT receives your audio and relevant history. Transcripts are saved here; audio is not recorded.</p>
+        <p>Voice replies can mishear you or be wrong.</p>
       </InfoDisclosure>
-      {!secure && <p className="small muted">The microphone needs trusted HTTPS. {status?.httpsPort ? 'The secure page uses your existing dashboard login. Install the local certificate once on this device before opening it.' : 'Use localhost, or enable HTTPS on the server.'}</p>}
+      {!secure && <p className="small muted">The microphone needs trusted HTTPS. {status?.httpsPort ? 'Install the local certificate on this device once, then open the secure page.' : 'Use localhost, or enable HTTPS on the server.'}</p>}
       {!secure && status?.certificateAvailable && <details className="voice-history"><summary>First-time browser setup</summary>
-        <p className="small">Trust only your own Draken server’s certificate. This is a one-time device setup, not another account or voice subscription.</p>
         <button className="btn btn-secondary" onClick={() => void downloadCertificate()}>Download local certificate</button>
         <ul className="small"><li><strong>Windows:</strong> open the downloaded certificate → Install Certificate → Current User → place in Trusted Root Certification Authorities.</li>
           <li><strong>macOS:</strong> import into Keychain Access → login keychain. Open its Trust section and choose Always Trust.</li>
           <li><strong>Firefox/Linux:</strong> Settings → Privacy &amp; Security → Certificates → View Certificates → Authorities → Import. Trust it to identify websites.</li></ul>
-        <p className="small muted">Restart the browser if needed, open the secure page, sign in, and allow the microphone when you start a call. Keep the server’s private keys private. See <code>VOICE.md</code> for an SSH-tunnel alternative.</p>
+        <p className="small muted">Then restart the browser if needed, open the secure page and allow the microphone. <code>VOICE.md</code> describes an SSH-tunnel alternative.</p>
       </details>}
       {sync.status === 'open' && !conversationEnded && <p className="small muted" role="status">{prepared ? 'Ready to call.' : !readiness ? 'Checking call readiness…' : readiness.preparing ? 'Preparing history before calling. Your microphone is off.' : !readiness.briefingReady ? 'Prepare the briefing first.' : 'History needs preparation before you can call.'}</p>}
       {sync.status === 'open' && !conversationEnded && readiness?.briefingReady && !readiness.preparing && <button className="btn btn-secondary" disabled={disabled || checking} onClick={onPrepareHistory}>{prepared ? 'Refresh history' : 'Prepare history'}</button>}
@@ -174,7 +173,7 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
         {history?.length === 0 && <p className="muted small">No calls yet.</p>}
         {history?.map(item => <details key={item.id} className="voice-history-call"><summary>{new Date(item.started_at).toLocaleString()} · {item.turns.length} {item.mode === 'native' ? 'messages' : 'turns'} · {item.status}</summary>
           <p className="small muted">{item.end_reason || 'Call in progress'}</p>
-          {item.mode !== 'native' && <p className="small muted">Historical call from the retired local speech engine. These records are preserved; this engine cannot start new calls.</p>}
+          {item.mode !== 'native' && <p className="small muted">Call from the retired local speech engine.</p>}
           {item.turns.map(turn => <div className="voice-history-turn" key={turn.id}>
             {turn.question && <><strong className="message-author">You</strong><p className="prose">{turn.question}</p></>}
             {(turn.answer || !turn.question || item.mode !== 'native') && <><strong className="message-author">Draken · {turn.status}</strong>
@@ -228,12 +227,12 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
             {turn.answer && <><strong>Draken · generated reply</strong><p className={turn.id === call.turnId ? 'voice-answer' : undefined}>{turn.answer}</p></>}
           </div>)}</div>
           {!transcript.length && <p className="small muted">No transcript yet.</p>}
-          {call.evidence.length > 0 && <details className="voice-history"><summary>Sources supplied ({call.evidence.length})</summary><p className="small muted">Context available to the voice model, not verified citations for every spoken claim.</p><div className="voice-sources">{call.evidence.map(ref => <button className="citation" key={ref} onClick={event => { const list = event.currentTarget.closest('details'); if (list) list.open = false; setSource(source === ref ? '' : ref); }}>{ref.startsWith('H') ? `History ${ref.slice(-6)}` : `Source ${ref}`}</button>)}</div></details>}
+          {call.evidence.length > 0 && <details className="voice-history"><summary>Sources supplied ({call.evidence.length})</summary><div className="voice-sources">{call.evidence.map(ref => <button className="citation" key={ref} onClick={event => { const list = event.currentTarget.closest('details'); if (list) list.open = false; setSource(source === ref ? '' : ref); }}>{ref.startsWith('H') ? `History ${ref.slice(-6)}` : `Source ${ref}`}</button>)}</div></details>}
           {open && /^H[a-f0-9]{24}$/.test(source) && <section className="voice-source" ref={sourcePanel}><button className="btn btn-secondary" onClick={() => setSource('')}>Close historical source</button><HistorySource reference={source} /></section>}
           {open && /^[EC]\d+$/.test(source) && <section className="voice-source" ref={sourcePanel}><button className="icon-button" aria-label="Close source" onClick={() => setSource('')}><X size={16} /></button><SnapshotSource key={source} syncId={sync.id} reference={source} /></section>}
         </div>
       </details>
-      <div className="voice-footer"><AudioLines size={14} /><span>Experimental live audio to OpenAI · Generated, not verified · 30-minute limit</span></div>
+      <div className="voice-footer"><AudioLines size={14} /><span>Live audio to OpenAI · 30-minute limit</span></div>
     </dialog>
   </>;
 }

@@ -64,11 +64,10 @@ test('indexing shows download/count/ETA progress without setup controls and canc
     Object.assign(state, { elapsed_ms: 65000, updated_at: Date.now() });
     Object.assign(state.work, { stage: 'indexing', total: 100, completed: 55, reused: 15000, parallelism: { workers: 2, threads: 6 }, remaining_seconds: 90, downloaded_bytes: 0, download_total_bytes: 0 });
     await expect(panel).toContainText('55 / 100 new or changed passages ready · 55%');
-    await expect(panel).toContainText('15,000 unchanged passages reused'); await expect(panel).toContainText('About 2 min remaining (estimate)');
+    await expect(panel).toContainText('About 2 min remaining (estimate)');
     await expect(page.getByRole('progressbar', { name: 'History indexing' })).toHaveAttribute('value', '55');
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await expect(panel).toContainText('2 embedding workers, 6 CPU threads total');
     Object.assign(state.work,{completed:0,total:0,reused:15100});await expect(panel).toContainText('History is up to date');
     await expect(page.getByRole('progressbar',{name:'History indexing'})).toHaveCount(0);
     state.updated_at = Date.now() - 20000;

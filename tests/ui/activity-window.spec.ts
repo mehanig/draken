@@ -32,7 +32,7 @@ test('activity window shows ignored sessions, requires confirmation before widen
     await expect(row).toContainText('Outside activity window');
     await expect(row).toHaveClass(/session-ignored/); await expect(row).toContainText('First message:');
     await expect(row).toContainText('Last message:'); await expect(row).toContainText('Old window fixture');
-    page.once('dialog', async confirm => { expect(confirm.message()).toContain('additional discovered sessions'); await confirm.dismiss(); });
+    page.once('dialog', async confirm => { expect(confirm.message()).toContain('more sessions?'); await confirm.dismiss(); });
     await select.selectOption('30'); await expect(select).toBeEnabled(); await expect(select).toHaveValue('7');
     expect(writes).toBe(0); expect((await (await page.request.get('/api/settings/activity-window')).json()).days).toBe(7);
     page.once('dialog', confirm => confirm.accept()); await select.selectOption('30');

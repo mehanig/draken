@@ -80,7 +80,7 @@ export class HistoryIndex {
       WHERE p.embedded=1 ${filter.sql}`).get(...filter.args) as { n: number }).n;
     const total = groups.length;
     let completed = 0, computed = 0, meanMs = 0, measured = 0;
-    const notify = (stage: 'loading' | 'indexing') => report?.(historyUpdate(stage, { total, completed, reused, parallelism: this.model.parallelism,
+    const notify = (stage: 'loading' | 'indexing') => report?.(historyUpdate(stage, { total, completed,
       remaining_seconds: completed === total ? 0 : measured >= 8 ? Math.ceil((total - completed) * meanMs / 1000) : null }));
     if (!total) {
       if (reused && !this.model.ready()) { notify('loading'); await this.ensureModel(report); }

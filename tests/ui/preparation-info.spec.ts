@@ -11,16 +11,13 @@ test('Home keeps optional help closed; keyboard and touch disclosures never star
   await page.setViewportSize({ width: 320, height: 844 }); await page.goto('/');
   const summary = page.getByLabel('About activity and preparation', { exact: true });
   const details = summary.locator('..');
-  const explanation = details.getByText('New entries have not been included', { exact: false });
+  const explanation = details.getByText('only when you mark a sync reviewed', { exact: false });
   await expect(details).not.toHaveAttribute('open', '');
   await expect(explanation).not.toBeVisible();
   await expect(page.getByRole('button', { name: 'Chat instead', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sync with Draken', exact: true })).toBeVisible();
   await summary.focus(); await page.keyboard.press('Enter');
   await expect(explanation).toBeVisible();
-  await expect(details).toContainText('Review is manual');
-  await expect(details).toContainText('quota or API billing');
-  await expect(details).toContainText('estimates, not invoices or total chat and voice spending');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(details).not.toHaveAttribute('open', ''); await expect(summary).toBeFocused();
