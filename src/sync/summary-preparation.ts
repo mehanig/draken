@@ -13,7 +13,7 @@ import { prepareCachedProcesses } from '../factory/prepare';
 import { prepareEnrichment, prepareDiscoveredEnrichments, requireEnrichment } from '../factory/enrichment';
 import { modelCall } from './model-call';
 
-import { preparationOperation, preparationErrorCount, preparationRetryPending, retryPreparationErrors, isPreparationLimit, recordPreparationError, failedPreparationOperations, finishPreparationRetries } from './preparation-errors';
+import { preparationOperation, preparationErrorCount, preparationRetryPending, retryPreparationErrors, takeProcessRetry, failedProcessLeaves, isPreparationLimit, recordPreparationError, finishPreparationRetries } from './preparation-errors';
 const operations: Record<string, string> = {
   planning: 'History preparation', summarize: 'Summarization', group_topics: 'Summary grouping',
   select_workflow_candidates: 'Workflow selection', compare_workflow_identity: 'Workflow comparison',
@@ -72,7 +72,7 @@ export function summaryPreparationSettings(): SummaryPreparationSettings {
   const enabled = summaryPreparationEnabled();
   const last = getDb().prepare("SELECT total_entries,completed_at FROM background_runs WHERE status='completed' AND stage!='Completed with errors' AND input_key NOT LIKE 'workflow-enrichment:%' AND input_key NOT LIKE 'workflow-consolidation:%' ORDER BY id DESC LIMIT 1").get() as Pick<Receipt, 'total_entries' | 'completed_at'> | undefined;
   return { enabled, status: !enabled ? 'off' : !indexingEnabled() || !idle() || active?.controller.signal.aborted ? 'paused' : active?.working ? 'running' : 'waiting',
-    prepared_entries: last?.total_entries || 0, last_completed_at: last?.completed_at || null, error: '', error_count: preparationErrorCount(), failed_operations: failedPreparationOperations(), operation: active?.operation };
+    prepared_entries: last?.total_entries || 0, last_completed_at: last?.completed_at || null, error: '', error_count: preparationErrorCount(), retry_pending: preparationRetryPending(), operation: active?.operation };
 }
 
 /** Explicit preparation/retry of an older workflow. Shares the background owner, not its error/reset state. */
@@ -104,8 +104,7 @@ export async function prepareWorkflowEnrichment(id: string, body: unknown, signa
 /** Prepare reusable summaries and workflows. No sync identity, snapshot, briefing or verdict.
  * Failed operations are logged and skipped, not a global pause. Independent work
  * continues. Explicit retry can revisit failed operations; cancellation retains its allowance. */
-export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void, processLeaves?: readonly string[]): Promise<void> {
-  if (processLeaves && (!processLeaves.length || processLeaves.length > 6 || new Set(processLeaves).size !== processLeaves.length || processLeaves.some(key => !/^[a-f0-9]{64}$/.test(key)))) throw Error('Select one to six distinct saved summary keys');
+export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void): Promise<void> {
   if (signal.aborted || !summaryPreparationEnabled() || !indexingEnabled() || !idle()) return;
   if (active) return active.done;
   const controller = new AbortController();
@@ -129,12 +128,12 @@ export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void,
       if (orphan) return;
       if (setting('auto_summary_error')) save('auto_summary_error', '');
       step('sources');
-      const input = processLeaves ? { items: [], context: [], models: defaultModels() } : previewSummaryInput();
-      const key = summaryPreparationKey(input) + (processLeaves ? digest(JSON.stringify(processLeaves)) : input.items.length ? '' : digest(JSON.stringify(db.prepare("SELECT id FROM process_extractions WHERE kind='summary' AND status='completed' AND json_extract(source_dependencies_json,'$.format')='summary-workflows-v1' ORDER BY id").all())));
+      const input = previewSummaryInput();
+      const key = summaryPreparationKey(input) + (input.items.length ? '' : digest(JSON.stringify(db.prepare("SELECT id FROM process_extractions WHERE kind='summary' AND status='completed' AND json_extract(source_dependencies_json,'$.format')='summary-workflows-v1' ORDER BY id").all())));
       const receipt = matching(key);
       const summariesReady = !!receipt && receipt.stage !== 'Completed with errors' && cacheIntact(receipt.cache_receipt_json);
-      if ((summariesReady || receipt?.stage === 'Completed with errors' || (processLeaves && receipt)) && !pendingWorkflows() && !preparationRetryPending()) return;
-      if (!processLeaves && !input.items.length && !pendingWorkflows() && !preparationRetryPending()) return;
+      if ((summariesReady || receipt?.stage === 'Completed with errors') && !pendingWorkflows() && !preparationRetryPending()) return;
+      if (!input.items.length && !pendingWorkflows() && !preparationRetryPending()) return;
       check();
       run = db.prepare(`SELECT id,invocations,max_invocations,stage FROM background_runs WHERE input_key=?
         AND status IN ('cancelled','interrupted','completed','failed') ORDER BY id DESC LIMIT 1`).get(key) as Run | undefined;
@@ -163,7 +162,8 @@ export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void,
         assertEvidenceAvailable(input);
         if (input.items.length) await tree.build();
       });
-      if (processLeaves) await prepareCachedProcesses(processLeaves, run.id, input.models.summary, (payload, system) => tree.call(payload, system), controller.signal);
+      // Retry also re-extracts steps for saved chunks whose step extraction failed, once per Retry.
+      if (takeProcessRetry()) { const leaves = failedProcessLeaves(); if (leaves.length) { step('prepare_workflow_process'); await prepareCachedProcesses(leaves, run.id, input.models.summary, (payload, system) => tree.call(payload, system), controller.signal); } }
       check();
       step('select_workflow_candidates');
       await preparationOperation(run.id, 'workflow-learning-batch', key, controller.signal, () => learnSummaryWorkflows(run!.id, input.models.final, (payload, system) => {
