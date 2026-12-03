@@ -21,7 +21,7 @@ export function Settings() {
   return <main className="settings-page" aria-labelledby="settings-title">
     <h1 id="settings-title">Settings</h1>
     <PreparationUsageDashboard active />
-    <label className="index-toggle"><input type="checkbox" role="switch" checked={Boolean(settings?.enabled && settings.summary_enabled)} disabled={!settings || saving}
+    <div className="info-row"><label className="index-toggle"><input type="checkbox" role="switch" checked={Boolean(settings?.enabled && settings.summary_enabled)} disabled={!settings || saving}
       onChange={async event => { const enabled = event.target.checked, previous = settings; setSaving(true); setError('');
         setSettings(current => current ? { ...current, enabled, summary_enabled: enabled } : current);
         try { setSettings(await setAutoIndex(enabled)); } catch (error) { setSettings(previous); setError(error instanceof Error ? error.message : 'Could not save settings'); }
@@ -30,7 +30,7 @@ export function Settings() {
     <InfoDisclosure label="About automatic preparation">
       <p>Runs while Draken is idle. Turning it off keeps completed work. Failed operations wait for you to retry them.</p>
       <p>The first local search downloads a model of about 136 MB.</p>
-    </InfoDisclosure>
+    </InfoDisclosure></div>
     {saving && <p role="status">Saving…</p>}
     {(error || readError) && <p className="small" role="alert">{error || readError}</p>}
     {settings && <AutomaticProgress settings={settings} />}

@@ -25,10 +25,10 @@ export function ActivityWindow({ active, disabled, onChanged }: { active: boolea
   };
   const options = [...new Set([1, 7, 14, 30, 90, 365, ...(settings?.days ? [settings.days] : [])])].sort((a, b) => a - b);
   return <section aria-label="Session activity window">
-    <label>Prepare sessions active in <select aria-label="Session activity window" value={settings ? settings.days ?? 'all' : 7} disabled={!settings || disabled || working || Boolean(readError)} onChange={event => void change(event.target.value)}>
+    <div className="info-row"><label>Prepare sessions active in <select aria-label="Session activity window" value={settings ? settings.days ?? 'all' : 7} disabled={!settings || disabled || working || Boolean(readError)} onChange={event => void change(event.target.value)}>
       {options.map(days => <option key={days} value={days}>Last {days} {days === 1 ? 'day' : 'days'}</option>)}<option value="all">All history</option>
     </select></label>
-    <InfoDisclosure label="About the activity window"><p>Based on each session’s last message; a recent session includes its older messages. Sessions outside the window keep their prepared work.</p></InfoDisclosure>
+    <InfoDisclosure label="About the activity window"><p>Based on each session’s last message; a recent session includes its older messages. Sessions outside the window keep their prepared work.</p></InfoDisclosure></div>
     {working && <p role="status">Updating session eligibility…</p>}
     {(error || readError) && <p role="alert">{error || readError}</p>}
   </section>;

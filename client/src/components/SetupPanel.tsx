@@ -25,12 +25,11 @@ export function SetupPanel({ active = true, firstRun = false, always = false, on
   if (!active || (!always && !firstRun && !error && value?.pi.state === 'configured' && voice?.installed)) return null;
   const pi = value?.pi;
   return <section className="setup-panel" aria-label="Draken setup">
-    <h2>{firstRun ? 'First-time setup' : 'Runtime & sign-in'}</h2>
-    <InfoDisclosure label="About setup">
+    <div className="info-row"><h2>{firstRun ? 'First-time setup' : 'Runtime & sign-in'}</h2><InfoDisclosure label="About setup">
       <p>Summaries, workflow preparation and chat use pi. Voice uses a separate ChatGPT sign-in.</p>
       {pi && <><ul>{pi.models.map(model => <li key={model.model}>{model.model} · {model.state.replace(/_/g, ' ')}</li>)}</ul><p className="source-path">Pi credential directory: {pi.agent_dir}</p></>}
       {value && <p className="source-path">Draken data: {value.data_dir}</p>}
-    </InfoDisclosure>
+    </InfoDisclosure></div>
     {!value && !error && <p className="small" role="status">Checking setup…</p>}
     {pi && <>
       <p><strong>Models: {pi.state === 'configured' ? 'credentials configured' : pi.state === 'missing' ? 'pi not found' : pi.state === 'needs_login' ? 'sign-in needed' : pi.state === 'incompatible' ? 'unsupported pi version' : 'runtime check failed'}</strong><span className="small muted"> · {pi.source === 'managed' ? 'Draken-private pi' : 'Existing / external pi'}{pi.version && ` ${pi.version}`}</span></p>

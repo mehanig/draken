@@ -117,6 +117,10 @@ p { line-height: 1.7; }
 .btn-secondary { color: var(--ink); background: var(--panel); }
 .btn-ghost { color: var(--muted); background: transparent; border-color: transparent; }
 .btn-primary:hover:not(:disabled), .btn-secondary:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); }
+/* Hover lifts the button 2px. An invisible 2px margin keeps the pointer inside it, so a pointer on the
+   right/bottom edge cannot flicker between hovered and unhovered. */
+.btn-primary, .btn-secondary { position: relative; }
+.btn-primary::after, .btn-secondary::after { content: ''; position: absolute; inset: -4px; }
 .btn-secondary:hover:not(:disabled), .icon-button:hover:not(:disabled) { background: var(--yellow); }
 .btn-ghost:hover:not(:disabled) { color: var(--ink); border-color: var(--line); background: var(--danger-surface); }
 .icon-button { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; min-height: 36px; border: 2px solid var(--line); padding: 7px; background: var(--panel); color: var(--ink); }

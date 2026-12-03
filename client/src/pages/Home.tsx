@@ -50,11 +50,11 @@ export function Home({ navigate }: { navigate: Navigate }) {
       <div className="conversation-actions"><button className="btn btn-secondary" disabled={!home || !textReady || Boolean(work || home?.busy || home?.active_call)} onClick={() => void start('chat')}><MessageSquare size={17} />Chat instead</button>
       {secureUrl ? <a className="btn btn-primary" href={secureUrl}>Open secure Draken<ArrowRight size={17} /></a> : <button className="btn btn-primary" disabled={!home || disabled || !window.isSecureContext} onClick={() => void start()}><Phone size={17} />Sync with Draken</button>}</div></div>
     {!window.isSecureContext && <p className="small muted">Use trusted HTTPS or localhost for the combined sync and call.</p>}
-    <div className="home-counts" aria-label="New activity"><span><strong>{home?.new_entries ?? '—'}</strong> new entries to prepare</span></div>
+    <div className="home-counts info-row"><span aria-label="New activity"><strong>{home?.new_entries ?? '—'}</strong> new entries to prepare</span>
     <InfoDisclosure label="About activity and preparation">
       <div className="home-counts" aria-label="Sync tracking"><span><strong>{home?.new_entries === undefined ? '—' : home.available - home.new_entries}</strong> carried forward, unreviewed</span><span><strong>{home?.available ?? '—'}</strong> available for a new sync</span><span><strong>{home?.included_unreviewed ?? '—'}</strong> reserved, not reviewed</span><span><strong>{home?.covered ?? '—'}</strong> reviewed</span></div>
       <p>Entries count as reviewed only when you mark a sync reviewed.</p>
-    </InfoDisclosure>
+    </InfoDisclosure></div>
     <AutomaticPreparation />
     {work && <p role="status" className="working"><span className="spinner" />{work}</p>}
     {home?.busy && !work && <p className="small muted" role="status">Draken is updating a sync. Open its card to follow progress.</p>}
