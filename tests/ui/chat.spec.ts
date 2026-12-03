@@ -154,3 +154,16 @@ test('an idle chat shows a message saved later, such as a finished Factory run, 
   await expect(chat).toContainText('Factory run abc finished: blocked.', { timeout: 10000 });
   await expect(page.getByRole('textbox', { name: 'Message Draken' })).toHaveValue('Unsent draft');
 });
+
+test('while a reply is being written, only the chat shows its status, not the local history panel', async ({ page }) => {
+  await noAudio(page); await start(page); const chat = page.getByRole('region', { name: 'Chat with Draken', exact: true });
+  await page.route('**/api/memory/progress', route => route.fulfill({ json: { active: true, background: false, queued: 0, elapsed_ms: 2000, updated_at: Date.now(),
+    work: { stage: 'searching', completed: 0, total: 0, reused: 0, remaining_seconds: null, downloaded_bytes: 0, download_total_bytes: 0 } } }));
+  fs.writeFileSync(control, JSON.stringify({ delay: 2500 }));
+  await page.getByRole('textbox', { name: 'Message Draken' }).fill('What remains in Trailboard?');
+  await chat.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect(chat.getByRole('status', { name: 'Chat status' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Local history progress' })).toHaveCount(0);
+  await expect(page.getByText('Finding matching history…')).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Message Draken' })).toBeEnabled({ timeout: 20000 });
+});
