@@ -60,8 +60,11 @@ function discussionBefore(textId: number, voiceId: number): string {
 }
 /** Conversation is context for follow-ups, never source proof or action authority. */
 export function evidenceDiscussion(syncId: number, textId = -1, voiceId = -1): { role: string; text: string }[] {
-  return (getDb().prepare('SELECT role,content FROM sync_messages WHERE sync_id=? AND created_at<? ORDER BY id DESC LIMIT 12')
-    .all(syncId, discussionBefore(textId, voiceId)) as { role: string; content: string }[]).reverse()
+  // A text turn uses message order: a reply saved in the same millisecond as the next message is still earlier.
+  const rows = textId !== -1
+    ? getDb().prepare('SELECT role,content FROM sync_messages WHERE sync_id=? AND id<? ORDER BY id DESC LIMIT 12').all(syncId, textId)
+    : getDb().prepare('SELECT role,content FROM sync_messages WHERE sync_id=? AND created_at<? ORDER BY id DESC LIMIT 12').all(syncId, discussionBefore(textId, voiceId));
+  return (rows as { role: string; content: string }[]).reverse()
     .map(m => ({ role: m.role, text: cleanText(m.content, 1000) }));
 }
 /** Actual user turns only. Collapse mirrored voice text; interpretation belongs to the module. */
