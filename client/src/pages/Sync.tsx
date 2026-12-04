@@ -7,6 +7,7 @@ import { VoiceCall } from '../components/VoiceCall';
 import { TextChat } from '../components/TextChat';
 import { requestId } from '../request-id';
 import { InfoDisclosure } from '../components/InfoDisclosure';
+import { BriefingCoverage } from '../components/BriefingCoverage';
 import { HistoryProgress } from '../components/HistoryProgress';
 import { SyncCost } from '../components/SyncCost';
 import { linkClick, type Navigate } from '../navigation';
@@ -170,6 +171,7 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
       </section>
       {sync.memory.length > 0 && <details className="detail-section"><summary>Previous sync recaps</summary>{sync.memory.map(item => <article key={item.sync_id} className="memory-recap"><a href={`/syncs/${item.sync_id}`} onClick={event => linkClick(event, navigate, `/syncs/${item.sync_id}`)}>Sync #{item.sync_id}</a> <span className="small muted">{item.status === 'open' ? 'not marked reviewed' : item.status || 'historical'}</span><p className="prose">{item.recap || 'No automatic recap in this older snapshot.'}</p>{item.decisions && <p className="small prose">Saved decisions: {item.decisions}</p>}{item.carry_forward && <p className="small prose">Carried forward: {item.carry_forward}</p>}</article>)}</details>}
       <details className="detail-section" open={!sync.messages.length && Boolean(sync.briefing)}><summary>Full briefing</summary><section className="briefing-card">
+        {sync.briefing && <BriefingCoverage coverage={sync.briefing_coverage} />}
         {sync.briefing ? <CitedText text={sync.briefing} /> : <p>No briefing yet.</p>}
         {sync.snapshot_version < 2 && <div className="alert warning">This is a historical capped snapshot. Notes and discussion are preserved.
           {open && <button className="btn btn-secondary" disabled={disabled} onClick={() => { if (window.confirm('Expand this legacy snapshot to currently eligible history? Existing notes and citations are retained.')) void run('Expanding snapshot…', async () => show((await api.expand(id)).sync)); }}>Expand to full history</button>}</div>}
