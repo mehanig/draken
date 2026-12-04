@@ -234,3 +234,16 @@ test('public task contract rejects unknown members, duplicate members and bounda
   return JSON.stringify(decision(input));
  });
 });
+test('candidates carry two short excerpts; a member may cite its own step-data refs, a non-member may not',async()=>{
+ await fragment('first',{uncited:20});await fragment('second',{session:'other',uncited:20});
+ let seen;await reconstruct(async input=>{seen=structuredClone(input);return JSON.stringify(decision(input));});
+ assert.ok(seen&&seen.fragments.length>=2,'a candidate was offered');
+ assert.equal(seen.fragments[0].records.length,12,'the new fragment keeps its excerpts');
+ assert.ok(seen.fragments.slice(1).every(f=>f.records.length<=2&&f.records.every(r=>r.text.length<=430)),'candidates carry at most 2 short excerpts');
+ // Strip the candidate's excerpts so its step data is the only place the ref appears.
+ const stripped=structuredClone(seen.fragments);stripped[1].records=[];const memberRef=stripped[1].process.refs[0];
+ const joined={...decision(seen),coverage:{triggerRefs:[memberRef],outcomeRefs:[],gaps:['Partial task history']}};
+ assert.deepEqual(reconstructTask(JSON.stringify(joined),stripped).coverage.triggerRefs,[memberRef],'a member\'s step-data ref is accepted');
+ const alone={...decision(seen,f=>f.id==='F0'),coverage:{triggerRefs:[memberRef],outcomeRefs:[],gaps:['Partial task history']}};
+ assert.throws(()=>reconstructTask(JSON.stringify(alone),stripped),/cites another task/,'a non-member ref is still rejected');
+});
