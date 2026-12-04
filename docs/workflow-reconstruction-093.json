@@ -1,0 +1,156 @@
+{
+  "artifactVersion": 1,
+  "kind": "assistant-reconstructed-workflow-example",
+  "status": "candidate-for-user-review",
+  "executable": false,
+  "automaticallyReconstructed": false,
+  "title": "Make a change, inspect it on the existing instance, then release the accepted result",
+  "episode": {
+    "startRef": "R43651",
+    "endRef": "R43823",
+    "startAt": "2026-11-19T14:58:31.257Z",
+    "endAt": "2026-11-19T16:32:55.919Z",
+    "recordsInspected": 120,
+    "recordsInEpisode": 106,
+    "recordsOutsideEpisode": 14,
+    "packetClippedRecordsInEpisode": 6,
+    "upstreamTruncatedRecordsInEpisode": 5,
+    "truncationCountsMayOverlap": true,
+    "initialObjective": "Remove the Settings session list's inner scrollbar and hide ignored sessions behind a visibility toggle.",
+    "previewCommit": "7b65f4dc3e24f1f7e61b9f78a11c55789769f9da",
+    "finalPrCommit": "0234b901e08a99b50d7be66139175c05a2f89e5f",
+    "mergedCommit": "2bbf5b23b9ac5a0872c9d8795cdda76f2a120063",
+    "pullRequest": "https://github.com/mehanig/draken/pull/52",
+    "version": "0.9.3",
+    "releaseRun": "https://github.com/mehanig/draken/actions/runs/44565249101",
+    "siteRun": "https://github.com/mehanig/draken/actions/runs/44565234871",
+    "observedOutcome": "Accepted change merged; tagged release and website jobs succeeded; exact published package freshly installed and checked."
+  },
+  "applicability": {
+    "basis": "One historical episode; proposed generalization, not proven recurrence.",
+    "when": "A separately tested change is requested, the user subsequently wants a preview on an existing instance, and publication is explicitly authorized afterward.",
+    "previewRequirement": "The observed no-restart frontend replacement requires matching backend builds and the correct idle instance.",
+    "exclusions": [
+      "Do not infer release permission from the initial feature request.",
+      "Do not apply the frontend-only preview method to backend changes or migrations without separate compatibility work.",
+      "Do not treat historical IDs, paths, run state or versions as future defaults."
+    ],
+    "parameters": ["requestedBehavior", "acceptanceChecks", "candidateRevision", "pullRequest", "previewTarget", "releaseVersion", "releaseRun", "siteRun"]
+  },
+  "decisions": [
+    {"id": "initial-request", "actor": "user", "ref": "R43651", "permits": "Implement the requested behavior; does not authorize publication."},
+    {"id": "preview-request", "actor": "user", "ref": "R43693", "permits": "Run locally for inspection."},
+    {"id": "release-request", "actor": "user", "ref": "R43715", "permits": "Merge this change, update to 0.9.3, and publish to npm."}
+  ],
+  "stages": [
+    {
+      "id": "implement",
+      "name": "Implement and test the change in a separate worktree",
+      "permission": "initial-request",
+      "evidence": ["E1", "E2", "G4"],
+      "completion": "Requested behavior represented in component/styles and browser assertions; full UI suite reports 61 passed; implementation committed.",
+      "artifact": "Implementation commit and passing checks"
+    },
+    {
+      "id": "pr-ready",
+      "name": "Open the tested PR and report its current state",
+      "evidence": ["E3"],
+      "completion": "PR exists; explicitly reported as not merged or locally installed.",
+      "artifact": "Reviewable PR",
+      "validStoppingPoint": true
+    },
+    {
+      "id": "preview",
+      "name": "Install and verify a compatible, reversible local preview",
+      "permission": "preview-request",
+      "evidence": ["E4", "E5", "E6", "L1"],
+      "completion": "Backup and installed-file checks recorded; local browser result has no errors or mutation requests; user receives the existing-instance link.",
+      "artifact": "Local preview, backup and installation manifest",
+      "validStoppingPoint": true
+    },
+    {
+      "id": "release-preparation",
+      "name": "Prepare version metadata and qualify the final PR revision",
+      "permission": "release-request",
+      "evidence": ["E7", "E8", "E9", "E10"],
+      "completion": "Version/docs/site/assertions updated; local release checks and package smoke pass; final PR head has successful application and platform checks.",
+      "artifact": "Release-ready PR revision"
+    },
+    {
+      "id": "merge",
+      "name": "Merge the checked PR revision and update master",
+      "permission": "release-request",
+      "evidence": ["E11", "G1"],
+      "completion": "PR is merged into the identified commit and the local main checkout fast-forwards.",
+      "artifact": "Merged source revision"
+    },
+    {
+      "id": "publish",
+      "name": "Push the version tag and let the release workflow qualify and publish",
+      "permission": "release-request",
+      "evidence": ["E11", "G2", "G5"],
+      "completion": "Release run on the merged commit passes validation, application/platform qualification and publication.",
+      "artifact": "Published npm version and GitHub release"
+    },
+    {
+      "id": "site-delivery",
+      "name": "Wait for matching npm availability before deploying the website",
+      "evidence": ["G3", "G6"],
+      "completion": "Website job on the merged commit passes its version/registry gate and deployment steps.",
+      "artifact": "Successful website job",
+      "limitation": "This is not independent verification of the public site's served content."
+    },
+    {
+      "id": "package-verification",
+      "name": "Inspect the distributed package in a fresh installation",
+      "evidence": ["E12", "L2"],
+      "completion": "Registry version/latest, installed CLI version, expected files and relevant UI asset checked; retained production audit has zero vulnerabilities.",
+      "artifact": "Fresh-install check result and audit report"
+    },
+    {
+      "id": "close",
+      "name": "Report delivery and local-instance status",
+      "evidence": ["E13", "G2", "G3", "L1"],
+      "completion": "Final report distinguishes published release, website job outcome and the continuing local preview.",
+      "artifact": "Delivery handoff",
+      "validStoppingPoint": true
+    }
+  ],
+  "dependencies": [
+    {"from": "implement", "to": "pr-ready", "basis": "observed", "evidence": ["E2", "E3"]},
+    {"from": "pr-ready", "to": "preview", "basis": "observed-and-user-requested", "evidence": ["E3", "E4"]},
+    {"from": "preview", "to": "release-preparation", "basis": "observed-and-user-requested", "evidence": ["E6", "E7"]},
+    {"from": "release-preparation", "to": "merge", "basis": "observed-final-head-check", "evidence": ["E10", "E11"]},
+    {"from": "merge", "to": "publish", "basis": "observed-and-versioned-configuration", "evidence": ["E11", "G5"]},
+    {"from": "merge", "to": "site-delivery", "basis": "site-change-trigger-on-master", "evidence": ["G3", "G6"]},
+    {"from": "publish", "to": "site-delivery", "basis": "matching-npm-version-required-before-deploy", "evidence": ["G3", "G6"], "notRequired": "The site job need not wait to start until the release job completes."},
+    {"from": "publish", "to": "package-verification", "basis": "published-version-required-for-fresh-registry-install", "evidence": ["E12"]},
+    {"from": "site-delivery", "to": "close", "basis": "observed-completion-handoff", "evidence": ["E13", "G3"]},
+    {"from": "package-verification", "to": "close", "basis": "observed-completion-handoff", "evidence": ["E12", "E13"]}
+  ],
+  "exceptions": [
+    {"stage": "implement", "observed": true, "problem": "Two tests expected or interacted with rows that the new behavior hides/removes.", "response": "Adapt interactions and visibility expectations while retaining state assertions; rerun the full UI suite.", "evidence": ["E2", "G4"]},
+    {"stage": "release-preparation", "observed": true, "problem": "Package smoke failed on an npm dependency-download HTTP 404.", "response": "Inspect the log and retry the failed check after a delay; the retry chain reached commit/push.", "limitation": "Root cause was not established; this does not justify automatic retries for arbitrary failures.", "evidence": ["E9"]},
+    {"stage": "preview", "observed": false, "problem": "User rejects the preview.", "response": "Proposed: return to implementation and request inspection again.", "evidence": [], "limitation": "A future policy proposal, not observed practice in this episode."}
+  ],
+  "evidenceGroups": {
+    "E1": "R43651–R43659", "E2": "R43664–R43689", "E3": "R43690–R43692",
+    "E4": "R43693", "E5": "R43694–R43705", "E6": "R43706–R43714", "E7": "R43715",
+    "E8": "R43716–R43734", "E9": "R43735–R43743", "E10": "R43744 and R43805–R43807",
+    "E11": "R43808–R43816", "E12": "R43817–R43822", "E13": "R43823",
+    "G1": "Historical PR #52 metadata", "G2": "Historical release run 44565249101",
+    "G3": "Historical site run 44565234871", "G4": "Implementation commit 7b65f4d",
+    "G5": "Release configuration at merged commit 2bbf5b2", "G6": "Website workflow and registry gate at merged commit 2bbf5b2",
+    "L1": "Surviving local preview script and manifest; mutable local artifacts",
+    "L2": "Surviving published-package audit JSON; mutable local artifact"
+  },
+  "notEstablished": [
+    "Recurring use of the complete workflow across multiple episodes",
+    "Authorization to execute this workflow again",
+    "Historical browser verification of final public website content",
+    "Every byte omitted by source normalization or packet clipping",
+    "A general retry policy or a proven cause for the dependency HTTP 404",
+    "That dedicated extraction outperforms existing summaries",
+    "That the current automated fragment extractor can produce this reconstruction"
+  ]
+}

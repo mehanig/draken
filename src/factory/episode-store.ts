@@ -14,7 +14,10 @@ interface Group { episode?: string; parents: ProcessParent[] }
 interface Receipt { source_dependencies_json: string; output_json: string; assembly_index?: number | null }
 const FORMAT = 'task-reconstruction-v1';
 const key = (p: ProcessParent) => JSON.stringify([p.extraction, p.fragment]);
-const payload = (loaded: Loaded[], existingTasks: string[][] = []) => ({ task: 'reconstruct_task', stage: 'task_reconstruction', current: { fragment: 'F0', goal: loaded[0].fragment.goal, context: loaded[0].fragment.context }, existing_tasks: existingTasks, fragments: loaded.map((v, i): TaskFragment => ({ id: `F${i}`, process: v.fragment, ...reconstructionEvidence(v.fragment, v.records, 1000) })) });
+/** Candidates carry 2 short excerpts (the new fragment keeps 12) and the request stays under ~32k tokens.
+ * Replaying 20 past rebuilds this way gave the same decision in 19 at half the cost; full-size requests filled the 64k limit. */
+const RECONSTRUCTION_TOKENS = 32_000;
+const payload = (loaded: Loaded[], existingTasks: string[][] = []) => ({ task: 'reconstruct_task', stage: 'task_reconstruction', current: { fragment: 'F0', goal: loaded[0].fragment.goal, context: loaded[0].fragment.context }, existing_tasks: existingTasks, fragments: loaded.map((v, i): TaskFragment => ({ id: `F${i}`, process: v.fragment, ...(i === 0 ? reconstructionEvidence(v.fragment, v.records, 1000) : reconstructionEvidence(v.fragment, v.records, 400, 2)) })) });
 
 function currentRoots(parents: ProcessParent[]) {
   return [...new Set(parents.flatMap(parent => {
@@ -109,7 +112,7 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
     // Measure the exact request that will be sent, including existing_tasks.
     const fits = (values: Loaded[], gs = groups, ps = parents) => {
       const input = JSON.stringify(payload(values, existingTasks(gs, ps)));
-      return Buffer.byteLength(input) <= LUNA_BATCH.requestBytes && promptTokens(input, TASK_RECONSTRUCTION_PROMPT) <= (isBatchSummaryModel(model) ? LUNA_BATCH.plannedRequestTokens : LUNA_BATCH.finalTokens);
+      return Buffer.byteLength(input) <= LUNA_BATCH.requestBytes && promptTokens(input, TASK_RECONSTRUCTION_PROMPT) <= Math.min(RECONSTRUCTION_TOKENS, isBatchSummaryModel(model) ? LUNA_BATCH.plannedRequestTokens : LUNA_BATCH.finalTokens);
     };
     if (!fits(loaded)) throw Error('Task fragment exceeds the reconstruction input budget');
     const seen = new Set([key(current)]);
