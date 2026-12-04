@@ -1,20 +1,26 @@
 'use strict';
 
+// Past tasks behind the example workflow's steps, quoted as Draken saved them.
 const examples = {
-  E01: {
-    role: 'pi · assistant',
-    quote: 'I added retries for failed export uploads.',
-    qualification: 'This is what the agent said it changed. Draken hasn’t checked the code itself.',
+  T1: {
+    role: '0.15.4 release',
+    quote: 'Change the version and release copy in package metadata, documentation, site content, and a related test.',
+    qualification: 'Draken noted: real-model evaluation remained outstanding at the final report.',
   },
-  E02: {
-    role: 'pi · test output',
-    quote: 'Tests: 5 passed, 0 failed.',
-    qualification: 'These results came from the session log. Draken hasn’t run the tests or checked the live site.',
+  T2: {
+    role: '0.9.2 release',
+    quote: 'Merge the release change, update the local checkout, create a release tag, and push it.',
+    qualification: 'Draken noted: the records end while the release run is in progress and do not establish its final outcome.',
   },
-  E03: {
-    role: 'pi · assistant',
-    quote: 'I haven’t checked the live site yet. Try an export there before calling this done.',
-    qualification: 'The tests passed, but the agent still left something for you to check.',
+  T3: {
+    role: '0.9.3 release',
+    quote: 'Install a fresh production-only package and verify its version and selected contents.',
+    qualification: 'Draken noted: a workflow watch request is not evidence that the workflow finished.',
+  },
+  T4: {
+    role: '0.15.5 release',
+    quote: 'Complete the Draken v0.15.5 release, verify release CI and npm publication, then restart the local server.',
+    qualification: 'Draken noted: deployment output reports preserved data and a backup, but no independent backup-restore test is supplied.',
   },
 };
 

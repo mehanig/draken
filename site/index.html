@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#deddd7">
-  <title>Draken — Get caught up on your coding agents</title>
-  <meta name="description" content="Catch up on what your coding agents did. Read a summary, ask questions, and check the original conversations.">
+  <title>Draken — Learn your engineering workflows from agent history</title>
+  <meta name="description" content="Draken reads your coding-agent sessions, learns the workflows you repeat, and lets an agent run them again. The workflow-learning part of a software factory.">
   <link rel="icon" href="img/logo.png" type="image/png">
   <link rel="stylesheet" href="site.css">
   <script src="site.js" defer></script>
@@ -14,11 +14,11 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="wrap nav-row">
-      <a class="brand" href="#" aria-label="Draken home"><img src="img/logo.png" width="44" height="44" alt=""><span>DRAKEN<small>Engineering sync</small></span></a>
+      <a class="brand" href="#" aria-label="Draken home"><img src="img/logo.png" width="44" height="44" alt=""><span>DRAKEN<small>Workflow learning</small></span></a>
       <nav aria-label="Main navigation">
-        <a class="desktop-link" href="#how-it-works">How it works</a>
-        <a class="desktop-link" href="#preparation">Preparation &amp; costs</a>
-        <a class="desktop-link" href="#boundaries">Your data</a>
+        <a class="desktop-link" href="#factory">Software factory</a>
+        <a class="desktop-link" href="#how-it-learns">How it learns</a>
+        <a class="desktop-link" href="#status">Status</a>
         <a href="https://github.com/mehanig/draken">GitHub</a>
         <a class="nav-cta" href="#get-started">Get started</a>
       </nav>
@@ -28,93 +28,141 @@
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="square" aria-hidden="true"></span> Catch up with your coding agents</p>
-        <h1 id="hero-title">Your agents<br>worked.<br><span>Get caught up.</span></h1>
-        <p class="lede">Pick up where you left off without rereading every chat. Draken sums up what changed and helps you work out what to do next.</p>
-        <div class="actions"><a class="button primary" href="#preview">See how it works</a><a class="text-link" href="#get-started">How to get it</a></div>
-        <p class="hero-footnote">Reads your agent history. Doesn’t edit your code.</p>
+        <p class="eyebrow"><span class="square" aria-hidden="true"></span> Workflow learning for software factories</p>
+        <h1 id="hero-title">Your agents<br>already showed<br><span>how you ship.</span></h1>
+        <p class="lede">Draken reads your coding-agent sessions, rebuilds the tasks in them and saves the procedures you repeat as workflows. An agent can then pick up the next one and run it to its endpoint: a checked branch, a pull request or a release.</p>
+        <div class="actions"><a class="button primary" href="#preview">See a learned workflow</a><a class="text-link" href="#get-started">How to get it</a></div>
+        <p class="hero-footnote">Open source. Runs on your machine. Running workflows is in preview.</p>
       </div>
       <div class="hero-visual">
         <figure class="companion">
-          <div class="frame-heading"><span><span class="square" aria-hidden="true"></span> Meet Draken</span><span class="mono">01 / THE CATCH-UP</span></div>
+          <div class="frame-heading"><span><span class="square" aria-hidden="true"></span> Meet Draken</span><span class="mono">01 / THE HANDOFF</span></div>
           <img class="dragon" src="img/dragon.webp" width="1116" height="677" alt="Draken, a small mechanical dragon in a yellow sweater, sitting across the desk from you." fetchpriority="high">
-          <figcaption><span class="caption-label">Ask what happened. Talk about what’s next.</span><p>“The tests passed.<br>I’d check the live site next.”</p><span class="demo-label">Example conversation · Not a live call</span></figcaption>
+          <figcaption><span class="caption-label">Catch up. Then hand it off.</span><p>“Starting the release workflow for 0.15.15. I’ll post the result here.”</p><span class="demo-label">Example conversation · Not a live call</span></figcaption>
         </figure>
-        <div class="sticker" aria-hidden="true">WHAT CHANGED?<br>WHAT’S NEXT?</div>
+        <div class="sticker" aria-hidden="true">DONE IT BEFORE?<br>RUN IT AGAIN.</div>
       </div>
     </section>
 
     <div class="source-strip">
-      <div class="wrap source-row"><span class="strip-label">Reads your saved sessions</span><ul aria-label="Supported history sources"><li>pi</li><li>Codex CLI <small>opt-in</small></li><li>Claude Code <small>opt-in</small></li></ul><a href="https://github.com/mehanig/draken/blob/master/SOURCES.md">Supported formats</a></div>
+      <div class="wrap source-row"><span class="strip-label">Learns from</span><ul aria-label="History sources"><li>pi</li><li>Codex CLI <small>opt-in</small></li><li>Claude Code <small>opt-in</small></li><li class="planned">PRs, CI, issues <small>planned</small></li></ul><a href="https://github.com/mehanig/draken/blob/master/SOURCES.md">Supported formats</a></div>
     </div>
 
+    <section class="section wrap" id="factory" aria-labelledby="factory-title">
+      <div class="section-intro"><div><p class="eyebrow">01 / The software factory</p><h2 id="factory-title">Factories run work.<br>Someone has to<br>describe it first.</h2></div><p>A software factory turns engineering work into runs that an agent finishes on its own, checked by something other than the agent’s word.</p></div>
+      <div class="research-grid">
+        <article><p class="eyebrow">StrongDM</p><h3>Specs and scenarios.</h3><p>Specs and end-to-end scenarios drive agents that write code, run validation harnesses and loop until the scenarios pass. People don’t write or review the code.</p><a class="text-link" href="https://factory.strongdm.ai/">Software Factories and the Agentic Moment</a></article>
+        <article><p class="eyebrow">Stripe</p><h3>Blueprints.</h3><p>A request in Slack becomes a pull request that passes CI, with no interaction in between. Fixed steps such as lint and push sit between agent steps. Over 1,000 merged PRs a week, reviewed by people.</p><a class="text-link" href="https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents">Minions</a></article>
+        <article><p class="eyebrow">OpenAI</p><h3>Work, not agents.</h3><p>Symphony watches an issue board, gives each task its own workspace and agent, and returns proof of work: CI status, review feedback and walkthroughs.</p><a class="text-link" href="https://github.com/openai/symphony">Symphony</a></article>
+        <article><p class="eyebrow">Dan Shapiro</p><h3>Five levels.</h3><p>From AI as an intern for small tasks up to a “dark factory” that turns specs into software. Most teams stop at level 3, reviewing agent diffs all day.</p><a class="text-link" href="https://www.danshapiro.com/blog/2026/01/the-five-levels-from-spicy-autocomplete-to-the-software-factory/">The five levels</a></article>
+      </div>
+      <div class="callout"><p class="eyebrow">Where Draken fits</p><p>Every factory starts from a written description of the work: specs, scenarios, blueprints or workflow files. <strong>Draken learns that description from what you and your agents already did</strong>, and every step points back to the sessions it came from.</p></div>
+    </section>
+
     <section class="section wrap" id="preview" aria-labelledby="preview-title">
-      <div class="section-intro"><div><p class="eyebrow">01 / Here’s an example</p><h2 id="preview-title">See what changed.<br>Check the original chat.</h2></div><p>Draken reads the sessions you choose and sums up the work. You can follow each reference back to the original message.</p></div>
+      <div class="section-intro"><div><p class="eyebrow">02 / A learned workflow</p><h2 id="preview-title">Learned from<br>eight releases.</h2></div><p>Draken learned this workflow from its own repository. One workflow covers every delivery ending; each run chooses where to stop.</p></div>
       <div class="demo-grid">
         <article class="briefing" aria-labelledby="briefing-title">
-          <div class="panel-heading"><span class="eyebrow">Example summary</span><span class="badge">Not reviewed</span></div>
-          <h3 id="briefing-title">Export uploads</h3>
-          <p class="briefing-subtitle">Here’s where things stand.</p>
+          <div class="panel-heading"><span class="eyebrow">Saved workflow · draken</span><span class="badge">Learned from 8 tasks</span></div>
+          <h3 id="briefing-title">Release Draken</h3>
+          <p class="briefing-subtitle">Prepare and qualify a release, deliver what was requested, verify what was published.</p>
           <ol class="findings">
-            <li><span class="finding-number">01</span><div><span class="finding-label">What changed</span><p>Export uploads now retry when they fail. <button class="reference" data-source="E01" aria-pressed="false" aria-controls="source-detail" aria-label="Inspect source E01">E01</button></p></div></li>
-            <li><span class="finding-number">02</span><div><span class="finding-label">Tests</span><p>All five tests passed. <button class="reference" data-source="E02" aria-pressed="true" aria-controls="source-detail" aria-label="Inspect source E02">E02</button></p></div></li>
-            <li><span class="finding-number">03</span><div><span class="finding-label">Still to do</span><p>The live site still needs checking. <button class="reference" data-source="E03" aria-pressed="false" aria-controls="source-detail" aria-label="Inspect source E03">E03</button></p></div></li>
+            <li><span class="finding-number">01</span><div><span class="finding-label">Prepare and check</span><p>Update the version, release notes, docs and site copy. Run tests, site checks and package qualification. <button class="reference" data-source="T1" aria-pressed="false" aria-controls="source-detail" aria-label="Inspect source T1">T1</button></p></div></li>
+            <li><span class="finding-number">02</span><div><span class="finding-label">Deliver</span><p>Push the release and its tag. Watch release CI until it reports a result. <button class="reference" data-source="T2" aria-pressed="false" aria-controls="source-detail" aria-label="Inspect source T2">T2</button></p></div></li>
+            <li><span class="finding-number">03</span><div><span class="finding-label">Verify</span><p>Check the registry and a fresh production install. If the registry is slow, wait instead of publishing again. <button class="reference" data-source="T3" aria-pressed="true" aria-controls="source-detail" aria-label="Inspect source T3">T3</button></p></div></li>
+            <li><span class="finding-number">04</span><div><span class="finding-label">Only if asked</span><p>Back up data, restart the local server on the release and check that records survived. <button class="reference" data-source="T4" aria-pressed="false" aria-controls="source-detail" aria-label="Inspect source T4">T4</button></p></div></li>
           </ol>
-          <div class="briefing-footer"><span class="small-square" aria-hidden="true"></span> Reading this doesn’t mark the work reviewed. That’s up to you.</div>
+          <div class="briefing-footer"><span class="small-square" aria-hidden="true"></span> Inputs: release contents · version, branch and tag · acceptance criteria · delivery endpoint</div>
         </article>
         <aside class="evidence" aria-labelledby="evidence-title">
-          <div class="evidence-heading"><p class="eyebrow">Check the source</p></div>
-          <h3 id="evidence-title">Don’t take its<br>word for it.</h3>
-          <p class="evidence-intro">Click E01, E02 or E03 to read the message behind that part of the summary.</p>
+          <div class="evidence-heading"><p class="eyebrow">Where it came from</p></div>
+          <h3 id="evidence-title">Every step<br>has a source.</h3>
+          <p class="evidence-intro">Click T1 to T4 to see a past task behind that step, and what Draken noted as missing.</p>
           <div class="source-detail" id="source-detail" aria-live="polite" aria-atomic="true">
-            <div class="source-meta"><span id="source-id">E02</span><span id="source-role">pi · test output</span></div>
-            <blockquote id="source-quote">Tests: 5 passed, 0 failed.</blockquote>
-            <p id="source-qualification">These results came from the session log. Draken hasn’t run the tests or checked the live site.</p>
+            <div class="source-meta"><span id="source-id">T3</span><span id="source-role">0.9.3 release</span></div>
+            <blockquote id="source-quote">Install a fresh production-only package and verify its version and selected contents.</blockquote>
+            <p id="source-qualification">Draken noted: a workflow watch request is not evidence that the workflow finished.</p>
           </div>
-          <p class="demo-disclosure">This is a made-up example. It doesn’t use your files, accounts or microphone.</p>
-          <noscript><p>Turn on JavaScript to try the other references. The test result is shown above.</p></noscript>
+          <p class="demo-disclosure">Steps are shortened from the saved workflow. Task text and gaps are quoted as Draken saved them.</p>
+          <noscript><p>Turn on JavaScript to see the other tasks. T3 is shown above.</p></noscript>
         </aside>
       </div>
     </section>
 
-    <section class="workflow-band" id="how-it-works" aria-labelledby="workflow-title">
+    <section class="workflow-band" id="how-it-learns" aria-labelledby="workflow-title">
       <div class="wrap section">
-        <div class="section-intro"><div><p class="eyebrow">02 / Find your place again</p><h2 id="workflow-title">Read the summary.<br>Ask a few questions.</h2></div></div>
+        <div class="section-intro"><div><p class="eyebrow">03 / How it learns</p><h2 id="workflow-title">From sessions<br>to a run.</h2></div></div>
         <ol class="steps">
-          <li><span class="step-index">01</span><h3>Choose your sessions.</h3><p>Pick the sessions you want Draken to read. It won’t read Codex or Claude histories unless you turn those sources on.</p></li>
-          <li><span class="step-index">02</span><h3>Ask about the work.</h3><p>What changed? Why did the agent do that? What’s left? Ask in text, or talk to Draken with ChatGPT voice.</p></li>
-          <li><span class="step-index">03</span><h3>Decide what’s next.</h3><p>Save your decisions and what to do next. Mark the sync reviewed when you’re ready. Simply reading or listening won’t mark it done.</p></li>
+          <li><span class="step-index">01</span><h3>Read the sessions you allow.</h3><p>pi by default; Codex CLI and Claude Code when you turn them on. Draken saves pointers into the original files, not copies.</p></li>
+          <li><span class="step-index">02</span><h3>Pull out the steps.</h3><p>Each chunk of history becomes a summary and a list of steps. Each step cites the messages it came from.</p></li>
+          <li><span class="step-index">03</span><h3>Rebuild whole tasks.</h3><p>One task often spans several chunks and sessions. Draken joins those pieces first, so one long task isn’t mistaken for a habit.</p></li>
+          <li><span class="step-index">04</span><h3>Match tasks into workflows.</h3><p>Tasks that follow the same procedure become one workflow, even when they built different features or stopped at different points.</p></li>
+          <li><span class="step-index">05</span><h3>Prepare once, save.</h3><p>Inputs, steps, checks, review, repair and what counts as done are written once, then reused by every run.</p></li>
+          <li><span class="step-index">06</span><h3>Run to the endpoint.</h3><p>One agent session runs the whole workflow in a Docker workspace with ordinary tools such as git, gh and npm. It records evidence of the result, or the exact blocker.</p></li>
         </ol>
       </div>
     </section>
 
-    <section class="section wrap boundaries" id="preparation" aria-labelledby="preparation-title">
-      <div><p class="eyebrow">03 / Prepare ahead</p><h2 id="preparation-title">Less to reread.<br>Costs you can follow.</h2><p class="boundary-lede">Index and summarize ahead.<br>Your original logs stay intact.</p><a class="text-link" href="https://github.com/mehanig/draken/blob/master/README.md">Preparation and accounting details</a></div>
+    <section class="section wrap" aria-labelledby="numbers-title">
+      <div class="section-intro"><div><p class="eyebrow">One real install</p><h2 id="numbers-title">Two weeks of<br>one developer.</h2></div><p>The author’s machine, December 2026. Your numbers depend on how much history you prepare.</p></div>
+      <dl class="metrics">
+        <div><dt>Agent sessions</dt><dd>19</dd></div>
+        <div><dt>Messages and tool results</dt><dd>41,142</dd></div>
+        <div><dt>Task records</dt><dd>851</dd></div>
+        <div><dt>Saved workflows</dt><dd>11</dd></div>
+      </dl>
+      <p class="metrics-note">Learning cost about $350 in model calls. Rebuilding tasks was 78% of that; 0.15.14 halves the cost of each rebuild.</p>
+    </section>
+
+    <section class="section wrap boundaries" id="pick-up" aria-labelledby="pickup-title">
+      <div><p class="eyebrow">04 / Pick up the work</p><h2 id="pickup-title">Catch up.<br>Then hand it off.</h2><p class="boundary-lede">Talk to Draken about the work,<br>then let an agent do the next one.</p></div>
       <div class="boundary-list">
-        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Automatic local indexing.</h3><p>New installations accumulate searchable history while the server runs. Use Automatically prepare history in Settings to control indexing and paid summaries together. Idle minute checks index any positive source changes, including small tails, with or without an active conversation. Indexing makes no provider model calls and does not create syncs or briefings. It does not edit or delete original agent logs. Local embeddings use machine resources and may download pinned model files on first use.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Index and summarize ahead by default.</h3><p>Automatically prepare history defaults on for new installations. Explicit saved opt-outs and failure pauses are preserved; older indexing-only permission stays local-only until explicitly changed. Summaries use your configured model and invocation allowance, with provider quota or API billing and no provider/model fallback.</p><p>Idle minute checks prepare new or changed eligible activity, including small tails, independently of the embedding checkpoint. This warms reusable summaries and reconciliation, not snapshots, final briefings or recaps. Unchanged prepared input makes no further calls. Completed batches, including completed partial tails, are reused across appends and combined snapshots. Uncovered or changed input and reconciliation for a different combined input can still need work at Start chat. The final briefing is always explicit, so this is not an instant-chat promise.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Track preparation spending estimates.</h3><p>Settings’ Preparation usage dashboard shows estimated USD cost, completed batches and model requests. Choose a 6-hour, 1-day, 7-day or 14-day window and hourly, 6-hour or daily buckets. Labelled cost/batch axes and bucket details make values readable. Background summary spend, requests and failures, manual preparation, past automatic work and retries stay counted. Completed batches count only explicit snapshots’ first successful briefings, not warmed cache.</p><p>Missing prices stay unavailable or partial; older timing is approximate. These are not invoices, total spending or account quota. Chat, voice, standalone post-conversation recaps and local machine/network costs are excluded.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>You choose when to sync.</h3><p>Local indexing is on by default for new installations; existing saved indexing choices are preserved. Only an explicit Sync with Draken or Chat instead action creates a snapshot and generates its briefing. No automatic microphone, call, saved decision or review. Foreground work cancels and waits for owned background provider work to stop. Disabling automatic preparation stops paid background work and preserves valid cache. Paid failures pause until explicit retry; local indexing failures retain their five-minute retry delay. Opening the explanation or cost dashboard only reads metadata.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Get a briefing.</h3><p>A sync sums up recent work. Each claim links to the original message, and the briefing says which entries and dates its detail came from.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Ask in text or voice.</h3><p>Ask what changed, why, or what’s left. Answers search the original history, not just the summary. Voice uses ChatGPT.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Start a workflow from the conversation.</h3><p>“Run the release workflow for 0.15.15 and publish it.” Draken picks the saved workflow, asks for missing inputs and starts the run. The result comes back to the same conversation.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>Turn one task into a workflow.</h3><p>“Make a workflow from that parser fix, ending at a review-ready PR.” One past task is enough, and the workflow says so.</p></div></article>
+      </div>
+    </section>
+
+    <section class="section wrap" id="status" aria-labelledby="status-title">
+      <div class="section-intro"><div><p class="eyebrow">05 / Where it stands</p><h2 id="status-title">Built, preview,<br>next.</h2></div><p>Draken covers the learning side of a factory today. Running workflows works, but is still being proven.</p></div>
+      <div class="status-grid">
+        <article><p class="status-label done">Works today</p><ul>
+          <li>Reads pi, Codex CLI and Claude Code history</li>
+          <li>Briefings with linked sources and measured coverage</li>
+          <li>Text and voice questions over the full history</li>
+          <li>Learns workflows from tasks, with spending and failures shown</li>
+          <li>Starts saved workflows from Factory, chat or voice</li>
+        </ul></article>
+        <article><p class="status-label preview">Preview</p><ul>
+          <li>Runs a workflow in one agent session, with tools inside rootless Docker</li>
+          <li>Pushes, opens PRs and publishes inside a run, with credentials you configure</li>
+          <li>Tested with real Docker and a simulated agent. A full run with a real model to a real PR is not yet demonstrated.</li>
+        </ul></article>
+        <article><p class="status-label next">Next</p><ul>
+          <li><strong>More signals.</strong> Learn from pull requests, review comments, CI results and issues, not only agent sessions.</li>
+          <li><strong>Learn from runs.</strong> Keep what Factory runs actually achieved, separate from what the agent claimed.</li>
+          <li><strong>Pick up unfinished work.</strong> Draken already records tasks that stopped short and what was missing. Offer them as ready-to-run work.</li>
+        </ul></article>
       </div>
     </section>
 
     <section class="section wrap boundaries" id="boundaries" aria-labelledby="boundaries-title">
-      <div><p class="eyebrow">04 / What it does—and doesn’t</p><h2 id="boundaries-title">It reads your chats.<br>It doesn’t change<br>your code.</h2><p class="boundary-lede">You still choose what to do,<br>what to trust, and what to review.</p><a class="text-link" href="https://github.com/mehanig/draken/blob/master/ARCHITECTURE.md">How it’s built</a></div>
+      <div><p class="eyebrow">06 / Your data</p><h2 id="boundaries-title">What stays local.<br>What doesn’t.</h2><a class="text-link" href="https://github.com/mehanig/draken/blob/master/ARCHITECTURE.md">How it’s built</a></div>
       <div class="boundary-list">
-        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>It won’t change your projects.</h3><p>It doesn’t run project commands, edit your code, start coding agents or make Git changes.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Keep your original logs.</h3><p>Links in the summary lead back to your agent logs. If a file is missing or changed, Draken tells you. It doesn’t keep a hidden copy of the original text.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Some content leaves your computer.</h3><p>Reading and searching logs happen locally. For summaries and text replies, pi sends content to the model provider you use. If you use voice, your audio and some history go to OpenAI.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>Reading isn’t reviewing.</h3><p>Draken won’t treat an AI suggestion as your decision, or mark work reviewed for you.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Your logs stay where they are.</h3><p>Draken saves pointers and metadata, not copies of your sessions. If a file goes missing or changes, Draken tells you.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Excerpts go to your model provider.</h3><p>Search runs locally. Summaries, learning and answers send history excerpts through pi to the model you configure. Voice sends audio and some history to OpenAI.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Runs use a container, not your checkout.</h3><p>A run starts from a committed revision in rootless Docker. Host files, Git config and the Docker socket aren’t mounted. Networking is normal Docker networking, so a run can reach the network and push or publish with the credentials you give it.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>Nothing runs unless you ask.</h3><p>Learning prepares workflows in the background but never runs them. A run starts only from Run in Factory or your request in chat or voice. Preparation spends your model allowance; Settings shows the cost.</p></div></article>
       </div>
     </section>
 
     <section class="section wrap boundaries" id="release-notes" aria-labelledby="release-title">
-      <div><p class="eyebrow">Release notes</p><h2 id="release-title">What’s new<br>in 0.15.14.</h2><p class="boundary-lede">Ask to run it.<br>Follow the result.</p><p>Workflow learning costs about half as much, and each briefing shows which entries and dates it actually covers.</p><p>Start a saved workflow from text chat or native voice. Supply the branch and required inputs; Draken clarifies missing details and returns a Factory run link. Accepted runs continue when the conversation closes, and the final result appears in the same conversation.</p><p>Repository paths keep saved runs visible across filesystem metadata changes. Prepared workflows and old receipts are reused, not regenerated. Execution plumbing is tested with a deterministic SDK; real-model recognition and spoken-audio evaluation remain outstanding.</p><p>Session storage stays pointer-only. Saved workflows, failures and accounting remain intact. Enabled preparation keeps its existing allowance. Upgrading does not execute workflows or retry failed paid work.</p><a class="text-link" href="https://github.com/mehanig/draken/blob/master/CHANGELOG.md#01514">Full 0.15.14 notes</a></div>
+      <div><p class="eyebrow">Release notes</p><h2 id="release-title">What’s new<br>in 0.15.14.</h2><a class="text-link" href="https://github.com/mehanig/draken/blob/master/CHANGELOG.md#01514">Full 0.15.14 notes</a></div>
       <div class="boundary-list">
-        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Keep talking as new information arrives.</h3><p>Active text and voice conversations adopt newly prepared original history between user turns as dated H evidence. Each answer pins one history cutoff. Updates do not interrupt replies or disable already-prepared chat. The initial snapshot, E/C references, briefing, saved transcript and notes are not rewritten. Initial briefing and history preparation are still required once.</p><p>See Up to date, Preparing new info… or New info ready. Appends and background scans no longer invalidate already captured context. Damaged or missing originals still fail closed; unavailable extra archive context must be disclosed, not guessed or silently replaced.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Local updates, not per-minute paid calls.</h3><p>With Automatically prepare history enabled, active conversations check once a minute for any positive source changes. Small tails are also prepared without an active conversation. Connected idle voice allows local work between turns, never during a pending response or context delivery; a user turn preempts and waits for owned indexing to stop.</p><p>Automatic preparation defaults on for new installations, retains explicit opt-outs and includes small tails. Live H updates make no provider model calls. Neither background path creates syncs, final briefings, recaps, saved decisions or review. Settings and status reads only inspect metadata.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Session ended does not mean reviewed.</h3><p>After 30 minutes without a real user chat message or voice turn, the session ends; creation counts as initial intent and an ongoing reply finishes first. Background updates, polling, assistant responses and connection heartbeats do not extend it. Ending survives restart, and reopening or replay cannot revive it.</p><p>The transcript stays readable, and explicit notes or review remain available for the old snapshot. Return home and Start new sync to chat again. Idle ending releases unreviewed reservations for the next explicit sync without deleting history, changing notes or marking anything reviewed. Explicit review covers only the initial snapshot, not later H evidence. Voice retains its separate 30-minute connection limit, 60-turn cap and 90-second disconnect lease.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>Upgrade deliberately.</h3><p>Back up original logs and Draken data, finish active work, stop the server, upgrade and restart. Node.js 22.19+ remains required. No dependency-version changes in this release. Migration derives activity from stored real user turns; inactive older sessions may end and release unreviewed entries without deleting history. Saved preparation preferences and paid failure pauses are retained; upgrading does not grant new consent. Automated checks do not qualify real-provider answers or physical-device audio.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Learning costs about half as much.</h3><p>Rebuilding tasks, the largest learning cost, sends shorter excerpts of other tasks. Replaying 30 real cases gave the same decision in 29; the 30th was a rejected answer, now fixed.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Briefings show their real coverage.</h3><p>Each briefing says how many entries its detail came from and which dates and projects the sync covers.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Retry fixes what it counts.</h3><p>Retry re-runs failed step extractions, and the error count shows only failures Retry can re-run.</p></div></article>
       </div>
     </section>
 
@@ -122,18 +170,18 @@
       <div class="release-card">
         <div class="release-copy"><p class="eyebrow"><span class="square" aria-hidden="true"></span> Version 0.15.14 / Available on npm</p><h2 id="start-title">Want to try<br>Draken?</h2><p>Install Draken with npm, then start it from your terminal.</p><pre class="install-command"><code>npm install -g draken
 draken</code></pre><a class="button dark" href="https://github.com/mehanig/draken/blob/master/SETUP.md">Read the setup guide</a></div>
-        <div class="setup-card"><h3>Before you start</h3><dl><div><dt>You’ll need</dt><dd>Node.js 22.19+ and npm</dd></div><div><dt>Summaries &amp; chat</dt><dd>Set up pi and sign in</dd></div><div><dt>Voice (optional)</dt><dd>A separate ChatGPT sign-in</dd></div><div><dt>Tray icon (preview)</dt><dd>macOS and Windows</dd></div></dl><a class="text-link" href="https://github.com/mehanig/draken/blob/master/SETUP.md">Read setup instructions</a><p class="release-note"><strong>Upgrading from 0.1.6 or earlier?</strong> Back up your agent logs and Draken data first. This version replaces the old task dashboard. <a href="https://github.com/mehanig/draken/releases/tag/v0.2.0">Read what changed</a>.</p></div>
+        <div class="setup-card"><h3>Before you start</h3><dl><div><dt>You’ll need</dt><dd>Node.js 22.19+ and npm</dd></div><div><dt>Models</dt><dd>Set up pi and sign in</dd></div><div><dt>Running workflows</dt><dd>Rootless Docker and a committed <code>.draken/environment.json</code></dd></div><div><dt>Voice (optional)</dt><dd>A separate ChatGPT sign-in</dd></div></dl><a class="text-link" href="https://github.com/mehanig/draken/blob/master/docs/factory-enrichment.md">Factory setup</a></div>
       </div>
     </section>
 
     <section class="section wrap faq" aria-labelledby="faq-title"><div><p class="eyebrow">A few practical questions</p><h2 id="faq-title">Good to know.</h2></div><div class="faq-list">
-      <details><summary>Do I have to use voice?</summary><p>No. You can read summaries, ask questions, check the original messages and save notes without a microphone. Voice is optional and has its own setup.</p></details>
-      <details><summary>Will it remember everything?</summary><p>No. It can only use logs it supports and sessions you’ve included. Summaries leave details out, and search can miss things. If something matters, check the original message.</p></details>
-      <details><summary>Does opening the page start anything?</summary><p>This page is just a demo. In Draken, opening Settings or checking setup doesn’t read your chat logs, start a summary or turn on your microphone. Automatic local indexing is enabled by default for new installations and can be turned off in Settings. It can scan and index while the server runs, independently of whether a page is open, but makes no provider calls by itself. Prepare summaries ahead defaults on, preserves saved opt-outs and requires local indexing. It uses configured provider quota/API billing. If enabled, it can warm summary cache independently of browsing, never creating syncs, final briefings, recaps or review.</p></details>
-      <details><summary>What should I back up?</summary><p>Your original agent logs and Draken’s saved data. Old summaries still need the original logs when you open their sources. Back up both before an upgrade. Don’t try to undo a database change by running an older version of Draken.</p></details>
+      <details><summary>Is this a lights-out factory?</summary><p>No. You start runs and decide what to merge. Draken covers the learning side: finding your workflows and preparing them so an agent can run them without step-by-step instructions.</p></details>
+      <details><summary>Will it change my code?</summary><p>Briefings and chat only read history. A workflow run edits a copy of the repository inside a container. It pushes, opens PRs or publishes only when the workflow and your request include that step, using credentials you configured.</p></details>
+      <details><summary>What does learning cost?</summary><p>It uses your model provider. On the author’s machine, two weeks of heavy agent use cost about $350 to learn from, before 0.15.14 halved the largest part. Settings shows estimated spending, and you can turn automatic preparation off.</p></details>
+      <details><summary>Do I need voice or Docker?</summary><p>No. Voice is optional. Docker is needed only to run workflows.</p></details>
     </div></section>
   </main>
 
-  <footer class="footer"><div class="wrap footer-row"><a class="footer-brand" href="#">DRAKEN<span>A little less lost between sessions.</span></a><div><a href="#release-notes">Release notes</a><a href="https://github.com/mehanig">Built by @mehanig</a><span>Open source · MIT</span></div></div><div class="wrap footer-note">No analytics, remote fonts, autoplay audio or account access.</div></footer>
+  <footer class="footer"><div class="wrap footer-row"><a class="footer-brand" href="#">DRAKEN<span>Learns how you ship.</span></a><div><a href="#release-notes">Release notes</a><a href="https://github.com/mehanig">Built by @mehanig</a><span>Open source · MIT</span></div></div><div class="wrap footer-note">No analytics, remote fonts, autoplay audio or account access.</div></footer>
 </body>
 </html>
