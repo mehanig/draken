@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.14
+
+- Workflow learning's task rebuilds cost about half as much: other candidate fragments carry 2 short excerpts (the user's request and the fragment's own report) instead of 12, and each request stays under about 32,000 tokens. On 30 replayed real rebuilds the decisions were identical.
+- The full briefing shows its measured coverage: how many entries its detail came from, the dates and projects the sync covers, and a note when earlier work is only summarized.
+- Preparation Retry re-extracts failed step extractions, and the error count includes only failures Retry can re-run.
+- No data migration; a nullable column is added for briefing coverage. Older briefings show no coverage line. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.13
 
 - Workflow learning no longer creates a new workflow when a task follows the same procedure with a different delivery ending (validate only, PR, merge, publish, deploy locally). Delivery is chosen per run, and the saved workflow is reused.
