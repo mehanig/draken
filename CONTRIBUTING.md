@@ -96,7 +96,7 @@ The native smoke check opens a temporary icon, updates status and checks orderly
 
 ## Public website
 
-`site/` is plain HTML/CSS with a small, synthetic evidence-reference interaction. It has no account/API integration, remote fonts, analytics or microphone access. Keep demo content labelled and never use private project screenshots or histories.
+`site/` is plain HTML/CSS with a small source-reference interaction. It has no account/API integration, remote fonts, analytics or microphone access. Its example workflow quotes task text from Draken's own public release history; keep demo content labelled and never use other projects' screenshots or histories.
 
 Merging `site/**` changes into `master` triggers `.github/workflows/web-deploy.yml`, which deploys to the existing Cloudflare R2 site and purges its cache. A feature-branch push does not deploy it. npm publication and application deployment are separate operations. Keep version notices and installation commands accurate. Before announcing a release on the site, verify that the npm registry serves the expected version and test a fresh production-only installation. A successful publish command can precede registry availability while npm processes the package. Update the site and user documentation to match the confirmed release.
 
