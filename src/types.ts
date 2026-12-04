@@ -130,7 +130,13 @@ interface SyncMessage {
   created_at: string;
 }
 
+/** Measured when the briefing is written: what the snapshot holds vs. the original entries the final model received in detail. */
+export interface BriefingCoverage {
+  snapshot: { entries: number; from: string | null; to: string | null; projects: { path: string; entries: number }[] };
+  detail: { entries: number; from: string | null; to: string | null };
+}
 export interface SyncDetail extends SyncSummary {
+  briefing_coverage?: BriefingCoverage | null;
   /** Included in earlier snapshots, not a claim of completed preparation or review. */
   previously_included_count?: number;
   conversation: ConversationState;

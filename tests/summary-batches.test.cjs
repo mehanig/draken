@@ -116,6 +116,10 @@ test('oversized history selects recent project state with few citations while re
   const leaf = getDb().prepare("SELECT output_json FROM summary_cache WHERE kind='chunk'").get();
   assert.equal(JSON.parse(leaf.output_json).observations.length, 24, 'Historical observations remain cached for follow-up');
   assert.equal(latestRun(result.id).processed_entries, 151); unchanged(sync, 151);
+  const coverage = store.getSync(result.id).briefing_coverage;
+  assert.equal(coverage.snapshot.entries, 151); assert.equal(coverage.snapshot.projects.reduce((n, p) => n + p.entries, 0), 151);
+  assert.ok(coverage.detail.entries >= 1 && coverage.detail.entries < 151, 'detail rests on the few cited originals, measured not guessed');
+  assert.ok(coverage.detail.from >= coverage.snapshot.from && coverage.detail.to <= coverage.snapshot.to);
   const compactKey = getDb().prepare('SELECT key FROM summary_parent_inputs WHERE compact=1').get().key;
   store.discardSync(sync.id);
   fs.appendFileSync(data.file, JSON.stringify({ type: 'message', id: 'appended', parentId: data.rows.at(-1).id,
