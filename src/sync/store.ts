@@ -108,7 +108,7 @@ export function getSync(id: number, evidence: boolean | readonly string[] = true
   const db = getDb();
   const row = db.prepare(`${summaryQuery} WHERE s.id = ?`).get(id) as SyncSummary | undefined;
   if (!row) throw new HttpError(404, 'Sync not found');
-  const extra = db.prepare('SELECT context_json, memory_json, model_config_json FROM syncs WHERE id = ?').get(id) as any;
+  const extra = db.prepare('SELECT context_json, memory_json, model_config_json, briefing_coverage_json FROM syncs WHERE id = ?').get(id) as any;
   const reader = new EvidenceReader(db);
   try {
     const refs = typeof evidence === 'boolean' ? null : evidence;
@@ -121,6 +121,7 @@ export function getSync(id: number, evidence: boolean | readonly string[] = true
       messages: db.prepare('SELECT id, role, content, created_at FROM sync_messages WHERE sync_id = ? ORDER BY id').all(id) as SyncDetail['messages'],
       busy: activity.jobActive(id), history_since: historySince(),
       models: { ...defaultModels(), ...JSON.parse(extra.model_config_json) }, tree: getProgress(id),
+      briefing_coverage: extra.briefing_coverage_json ? JSON.parse(extra.briefing_coverage_json) : null,
     };
   } finally { reader.close(); }
 }

@@ -246,6 +246,7 @@ export function initSchema(database: Database.Database): void {
     conversation_last_user_at: 'TEXT',
     conversation_ended_at: 'TEXT',
     conversation_before: 'TEXT',
+    briefing_coverage_json: 'TEXT',
   })) {
     if (!columns.has(name)) database.exec(`ALTER TABLE syncs ADD COLUMN ${name} ${definition}`);
   }

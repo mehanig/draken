@@ -1,6 +1,6 @@
 import { getDb } from '../db/schema';
 import { assertRecentSessions } from '../sources/activity-window';
-import { Evidence, SyncDetail } from '../types';
+import { Evidence, SyncDetail, type BriefingCoverage } from '../types';
 import { cleanText, sourceKey, sourceRepresentatives } from './normalize';
 import { assertEvidenceAvailable, configureModels, getSync, requireOpen } from './store';
 import { activity } from './activity';
@@ -47,6 +47,20 @@ function excerpt(text: string, max: number): string {
   return `${text.slice(0, half)}\n[excerpt shortened]\n${text.slice(-half)}`;
 }
 
+function dateRange(times: (string | undefined)[]) {
+  const sorted = times.filter((t): t is string => Boolean(t)).sort();
+  return { from: sorted[0] ?? null, to: sorted[sorted.length - 1] ?? null };
+}
+/** Real counts and dates, not model text: the whole snapshot vs. the entries the briefing's detail came from. */
+function briefingCoverage(sync: SyncDetail, detail: { timestamp?: string; background: boolean }[]): BriefingCoverage {
+  const projects = new Map<string, number>();
+  for (const item of sync.items) projects.set(item.cwd || 'unknown', (projects.get(item.cwd || 'unknown') || 0) + 1);
+  const primary = detail.filter(item => !item.background);
+  return { snapshot: { entries: sync.items.length, ...dateRange(sync.items.map(item => item.timestamp)),
+      projects: [...projects].map(([path, entries]) => ({ path, entries })).sort((a, b) => b.entries - a.entries) },
+    detail: { entries: primary.length, ...dateRange(primary.map(item => item.timestamp)) } };
+}
+
 function finalInput(sync: SyncDetail, tree: SummaryTree, roots: SummaryNode[], question?: string) {
   const sources = sourceRepresentatives(sync.items, sync.context);
   const primary = new Set(sync.items.map(sourceKey));
@@ -66,6 +80,7 @@ function finalInput(sync: SyncDetail, tree: SummaryTree, roots: SummaryNode[], q
   const allowedRefs = new Set([...verification, ...retrieved].map(item => item.ref));
   return {
     allowedRefs,
+    coverage: question ? undefined : briefingCoverage(sync, verification),
     payload: {
       task: 'final_verdict',
       instruction: question ? 'Answer the user question briefly by default, expanding only when the user asks for detail. Reconcile supplied summaries, original evidence and later follow-ups before writing. Search supplies selected excerpts, not the entire archive.' : 'Give a concise CURRENT-STATE briefing grouped by project, not a historical timeline. Prioritize latest meaningful outcomes, current blockers and next actions. Omit superseded plans and resolved issues. Use one recent supporting citation per project/session where sufficient, adding only a few for distinct claims or unresolved contradictions. Preserve uncertainty; older unresolved constraints still matter. End with one useful question.',
@@ -185,7 +200,7 @@ export async function generateReply(id: number, question?: string, requestId?: s
     checkOpen();
     const scopeReply = archive && archive.kind !== 'ready' ? archive.message : undefined;
     if (requested.length && !scopeReply) readRequested();
-    let answer: string;
+    let answer: string, coverage: BriefingCoverage | undefined;
     if (question && archive?.kind === 'ready' && archive.workflowStart) {
       db.prepare('UPDATE sync_runs SET stage=? WHERE id=?').run('Selecting workflow to start', runId);
       const result = await startWorkflowFromChat({ syncId: id, turn: { kind: 'text', id: currentUserId }, runId,
@@ -200,6 +215,7 @@ export async function generateReply(id: number, question?: string, requestId?: s
     } else if (scopeReply) answer = scopeReply;
     else {
       const input = finalInput(sync, tree, roots, question);
+      coverage = input.coverage;
       for (const ref of archive?.refs || []) input.allowedRefs.add(ref);
       const calls = question ? db.prepare(`SELECT m.role,m.text,m.status,m.started_at FROM live_messages m JOIN live_calls c ON c.id=m.call_id
         WHERE c.sync_id=? AND m.text!='' ORDER BY m.id DESC LIMIT 12`).all(id).reverse().map((row: any) => ({ ...row, text: cleanText(row.text, 1500), qualification: 'Call transcript, not proof of hearing or agreement.' })) : undefined;
@@ -236,7 +252,7 @@ export async function generateReply(id: number, question?: string, requestId?: s
       if (question) {
         const insert = db.prepare('INSERT INTO sync_messages(sync_id, role, content, created_at) VALUES (?, ?, ?, ?)');
         insert.run(id, 'assistant', answer, new Date().toISOString());
-      } else db.prepare('UPDATE syncs SET briefing = ? WHERE id = ?').run(answer, id);
+      } else db.prepare('UPDATE syncs SET briefing = ?, briefing_coverage_json = ? WHERE id = ?').run(answer, coverage ? JSON.stringify(coverage) : null, id);
       db.prepare('UPDATE syncs SET compression_complete = 1 WHERE id = ?').run(id);
       db.prepare("UPDATE sync_runs SET status = 'completed', stage = 'Complete', completed_at = ? WHERE id = ?").run(new Date().toISOString(), runId);
     })();
