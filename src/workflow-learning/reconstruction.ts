@@ -16,11 +16,17 @@ export interface TaskFragment {
   records: { ref: string; sessionId: string; sequence: number; at: string; role: string; text: string; clipped?: boolean }[];
   omittedRecords?: number;
 }
+/** Refs a fragment's step data cites: its own original records (validated at extraction). */
+const processRefs = (p: ProcessFragment) => [...p.refs, ...p.coverage.triggerRefs, ...p.coverage.outcomeRefs, ...p.stages.flatMap(s => [...s.refs, ...s.claims.flatMap(c => c.refs)])];
 export function reconstructionEvidence(fragment: ProcessFragment, records: TaskFragment['records'], maxCharacters = 1000, maxRecords = 12): Pick<TaskFragment, 'records' | 'omittedRecords'> {
-  const preferred = [...fragment.coverage.triggerRefs, ...fragment.coverage.outcomeRefs,
-    ...records.filter(record => record.role === 'user').map(record => record.ref), ...fragment.refs,
-    ...records.map(record => record.ref)];
+  // Requests and reports before tool output: recorded start, user messages, recorded outcomes that are not tool output,
+  // the fragment's own last assistant report (not a tool request), remaining outcomes, then its other refs and the rest.
   const byRef = new Map(records.map(record => [record.ref, record]));
+  const own = new Set(processRefs(fragment)), isTool = (ref: string) => byRef.get(ref)?.role === 'toolResult';
+  const report = [...records].reverse().find(record => own.has(record.ref) && record.role === 'assistant' && !/^Tool requested:/.test(record.text.trim()));
+  const preferred = [...fragment.coverage.triggerRefs, ...records.filter(record => record.role === 'user').map(record => record.ref),
+    ...fragment.coverage.outcomeRefs.filter(ref => !isTool(ref)), ...(report ? [report.ref] : []), ...fragment.coverage.outcomeRefs,
+    ...fragment.refs, ...records.map(record => record.ref)];
   const selected = [...new Set(preferred)].filter(ref => byRef.has(ref)).slice(0, maxRecords).map(ref => byRef.get(ref)!);
   return { omittedRecords: byRef.size - selected.length, records: selected.map(record => record.text.length <= maxCharacters ? record :
     { ...record, text: record.text.slice(0, Math.floor(maxCharacters / 2)) + '\n[Middle omitted]\n' + record.text.slice(-Math.floor(maxCharacters / 2)), clipped: true }) };
@@ -45,7 +51,6 @@ export function reconstructTask(raw: string, fragments: readonly TaskFragment[])
   if (v.members.some(id => !fragments.some(f => f.id === id)) || (v.status === 'task' ? !v.members.includes('F0') : v.members.length !== 0)) throw Error('Invalid task membership');
   // A selected member's own originals: its excerpts, plus the refs in its step data (validated at extraction), since
   // candidates carry only a few excerpts. Refs belonging to fragments outside the task stay rejected.
-  const processRefs = (p: ProcessFragment) => [...p.refs, ...p.coverage.triggerRefs, ...p.coverage.outcomeRefs, ...p.stages.flatMap(s => [...s.refs, ...s.claims.flatMap(c => c.refs)])];
   const allowed = new Set(fragments.filter(f => (v.members as string[]).includes(f.id)).flatMap(f => [...f.records.map(r => r.ref), ...processRefs(f.process)]));
   if ([...v.coverage.triggerRefs, ...v.coverage.outcomeRefs].some(ref => !allowed.has(ref))) throw Error('Task boundary cites another task or unknown original');
   if (v.status === 'uncertain' && !v.coverage.gaps.length) throw Error('Uncertain reconstruction needs a gap');
