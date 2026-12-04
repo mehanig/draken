@@ -279,7 +279,10 @@ test('Stop cancels an active large-batch request, preserves earlier cache and re
   session(3, { workspace: '/synthetic/a' }); session(3, { workspace: '/synthetic/b' }); const sync = await start(); control({ delay: 250 });
   const pending = generateReply(sync.id); const failure = assert.rejects(pending, /cancelled/);
   for (let n = 0; n < 200 && latestRun(sync.id).processed_entries < 3; n++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(latestRun(sync.id).processed_entries, 3); cancelReply(sync.id); await failure;
+  assert.equal(latestRun(sync.id).processed_entries, 3);
+  // Stop while the next batch request is in flight; between requests there is nothing to cancel.
+  for (let n = 0; n < 200 && !latestRun(sync.id).metrics.some(call => call.status === 'running'); n++) await new Promise(resolve => setTimeout(resolve, 10));
+  cancelReply(sync.id); await failure;
   const stopped = latestRun(sync.id); assert.equal(stopped.status, 'cancelled'); assert.ok(stopped.metrics.some(call => call.status === 'cancelled'));
   assert.equal(calls().filter(call => call.model === ASTRA).length, 0); control({}); const result = await generateReply(sync.id); assert.ok(latestRun(result.id).cache_hits >= 1); unchanged(sync, 6);
 });
