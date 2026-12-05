@@ -154,6 +154,19 @@ export function initProcessSchema(db: Database.Database): void {
       BEGIN INSERT OR IGNORE INTO workflow_discoveries(id,origin,model,created_at) VALUES(NEW.id,'recurring',NEW.model,NEW.created_at); END;
   `);
   if (!(db.prepare('PRAGMA table_info(workflow_discoveries)').all() as { name: string }[]).some(c => c.name === 'display_json')) db.exec('ALTER TABLE workflow_discoveries ADD COLUMN display_json TEXT');
+  // Workflow block graphs: one row per learning attempt. The DOT file is the workflow; graph_json is what Factory shows.
+  db.exec(`CREATE TABLE IF NOT EXISTS workflow_graphs (
+    id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflow_discoveries(id),
+    kind TEXT NOT NULL CHECK(kind IN ('learn','rebuild','update','edit')),
+    recipe_version TEXT NOT NULL, model TEXT NOT NULL, run_id INTEGER NOT NULL,
+    run_table TEXT NOT NULL DEFAULT 'background_runs' CHECK(run_table IN ('background_runs','sync_runs')),
+    status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+    raw_outputs_json TEXT NOT NULL DEFAULT '[]', counts_json TEXT, graph_json TEXT, path TEXT, revision TEXT,
+    task_keys_json TEXT NOT NULL DEFAULT '[]', receipts_json TEXT NOT NULL DEFAULT '[]', reason TEXT,
+    error TEXT, created_at TEXT NOT NULL, completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS workflow_graphs_workflow ON workflow_graphs(workflow_id,id);
+  CREATE TABLE IF NOT EXISTS workflow_graph_requests (workflow_id TEXT PRIMARY KEY REFERENCES workflow_discoveries(id), requested_at TEXT NOT NULL);`);
   if ((db.prepare('PRAGMA foreign_key_list(workflow_enrichments)').all() as { table: string }[]).some(fk => fk.table === 'process_extractions')) db.transaction(() => {
     db.exec(`CREATE TABLE workflow_enrichments_next (
       id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflow_discoveries(id),

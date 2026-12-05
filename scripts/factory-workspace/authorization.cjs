@@ -5,6 +5,8 @@ const {sessionPlan}=require('../../dist/factory-enrichment');
 function loadBrief(file,repository,commit){
  const original=fs.readFileSync(file,'utf8'),request=JSON.parse(original),p=request.plan;
  if(!p||p.format!=='factory-agent-session-v2'||JSON.stringify(sessionPlan(p.workflow,p.task,p.policy.locationKey,p.enrichment,p.policy.maxCalls))!==JSON.stringify(p))throw Error('Invalid whole-workflow session plan');
+ // The host checked the graph and allowed actions when it wrote this brief.
+ const graph=request.graph,allow=request.allow;if(!graph||!Array.isArray(allow))throw Error('Workflow graph required');
  const location=workflowLocation(repository),source=request.authorization;
  if(location.kind!=='repository'||(source?.kind!=='discovery'&&location.key!==p.policy.locationKey))throw Error('Workflow belongs to a different repository');
  if(!source||!['operator','discovery'].includes(source.kind))throw Error('Explicit workflow authority required');
@@ -23,6 +25,6 @@ function loadBrief(file,repository,commit){
   }
   signal?.throwIfAborted();
  };
- return {sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,brief:{...p,repository,locationKey:location.key,commit},authorize};
+ return {sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,brief:{...p,graph,allow,repository,locationKey:location.key,commit},authorize};
 }
 module.exports={loadBrief};

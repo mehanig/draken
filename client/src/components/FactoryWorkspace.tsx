@@ -29,17 +29,17 @@ export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof u
     <p className="muted small">Applies to new runs. Leave empty for no limit.</p>{error && <p role="alert">{error}</p>}
   </details>;
 }
-export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs'] }) {
+export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs, outside = [] }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs']; outside?: { id: string; label: string }[] }) {
   const { data, refresh } = state;
   const [error, setError] = useState(''), [ref, setRef] = useState('HEAD'), [values, setValues] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
-  const [logs, setLogs] = useState<Record<string, string>>({});
+  const [logs, setLogs] = useState<Record<string, string>>({}), [allow, setAllow] = useState<string[]>([]);
   const pending = useRef<{ id: string; ref: string; inputs: string; maxCalls: number | null } | null>(null);
   useEffect(() => { if (!data) setLogs({}); }, [data]);
   async function start() {
     setBusy(true); setError('');
-    const encoded = JSON.stringify(values);
+    const encoded = JSON.stringify([values, allow]);
     if (!pending.current || pending.current.ref !== ref || pending.current.inputs !== encoded || pending.current.maxCalls !== data!.maxCalls) pending.current = { id: requestId(), ref, inputs: encoded, maxCalls: data!.maxCalls };
-    try { await runWorkspace(ref, pending.current.id, { workflowId, inputs: values }); pending.current = null; await refresh(); }
+    try { await runWorkspace(ref, pending.current.id, { workflowId, inputs: values, allow }); pending.current = null; await refresh(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not start workspace.'); } finally { setBusy(false); }
   }
   async function cancel(id: string) {
@@ -58,6 +58,8 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
     {data.agentAvailable && inputs && <form className="factory-run-form" onSubmit={event => { event.preventDefault(); void start(); }}>
       {inputs.map(input => <label key={input.name}>{input.label}<input className="input" value={values[input.name] || ''} onChange={event => setValues(previous => ({ ...previous, [input.name]: event.target.value }))} title={input.description} required={input.required} maxLength={2000} disabled={blocked} /></label>)}
       <label>Commit or branch<input className="input" value={ref} onChange={event => setRef(event.target.value)} required maxLength={200} disabled={blocked} /></label>
+      {!!outside.length && <fieldset className="factory-run-allow"><legend>Allow outside actions</legend>{outside.map(action => <label key={action.id}><input type="checkbox" checked={allow.includes(action.id)} disabled={blocked}
+        onChange={event => setAllow(previous => event.target.checked ? [...previous, action.id] : previous.filter(id => id !== action.id))} />{action.label}</label>)}</fieldset>}
       <button className="btn btn-primary" type="submit" disabled={blocked}>Run</button>
     </form>}
     {error && <p role="alert">{error}</p>}

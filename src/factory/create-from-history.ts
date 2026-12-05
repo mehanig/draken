@@ -7,6 +7,7 @@ import { assertConversationActive } from '../sync/conversation';
 import { TASK_WORKFLOW_PROMPT, taskWorkflow, CANDIDATE_PROMPT, candidateSelection, CONTRACT_MATCH_PROMPT, validateContractAssessment, decideContractMatch, type ContractMatchInput } from '../workflow-learning';
 import { discoveryFromProposal, readDiscovery, readProposal } from './discovery';
 import { prepareEnrichment, savedEnrichment } from './enrichment';
+import { prepareWorkflowGraph } from './graph-store';
 import { workflowLocation } from './location';
 import { taskDiscoveryId, readTaskProposal } from './task-store';
 import type { Discovery } from '../factory-enrichment';
@@ -126,6 +127,12 @@ export async function createWorkflowFromHistory(input: {
       check();
       await readDiscovery(savedId!, signal);
       return finish({ kind: 'saved', id: savedId, url, message: 'The workflow is saved in Factory, but enrichment did not complete. Use its preparation/retry button there; the discovery and attempt are retained.' });
+    }
+    try {
+      await prepareWorkflowGraph(savedId!, { table: 'sync_runs', id: runId }, input.model, (payload, prompt) => ask(payload as { task: string }, prompt), signal);
+    } catch {
+      check();
+      return finish({ kind: 'saved', id: savedId, url, message: 'The workflow is saved and its inputs and checks are prepared, but learning its blocks did not complete. Use Retry in preparation status; the attempt is retained.' });
     }
     await verify();
     const current = await readDiscovery(savedId!, signal);

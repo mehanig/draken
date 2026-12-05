@@ -30,13 +30,27 @@ Reconstruction uses the configured final model with the existing background owne
 
 Completed legacy fragments and existing proposals are not automatically reprocessed or consolidated by this change. Matching against existing workflow identities and cleaning up old duplicate proposals remain separate work. Opening Factory and running a workflow do not reconstruct tasks or start preparation.
 
+## Workflow graphs
+
+Rules: [Factory plan](factory-plan.md), section 4. Reasoning and trials: [proposal](proposals/workflow-graphs.md).
+
+**Learning.** Background preparation learns a graph for each workflow Factory shows that has none, after enrichment, from saved task records only and with the final model. One call groups the tasks' steps into blocks; it may make a block that calls another saved workflow of the same repository. Draken counts how tasks moved between blocks, and a second call draws the main and optional arrows with those counts. A workflow created from a conversation learns its blocks in the same turn. A graph that fails the checks is a recorded preparation failure; it waits for Retry and does not block other work.
+
+**Files.** Each workflow is a DOT file in `~/.draken/workflows/<repository>-<path hash>/<workflow>-<id>.dot`. Each attempt is a row in `workflow_graphs` (kind `learn`, `rebuild`, `update` or `edit`) with the model outputs, the evidence counts, the graph Factory shows, the file path, its SHA-256 and the reason for the change. Evidence counts stay in the database, so new evidence alone does not rewrite the file.
+
+**Keeping current.** When matching reuses a workflow's identity for a new task, the next preparation places that task's steps into the existing blocks (one call). If every move is already an arrow, nothing changes except the counts. Otherwise a second call adds the smallest change: new blocks and optional arrows only, with its reason, saved as a new revision of the same file. **Relearn blocks** in Factory queues a rebuild from all saved tasks at the next preparation.
+
+**Hand edits.** The file can be edited. When a run next starts, Draken reads it; a changed file is checked and saved as a new revision (`Edited by hand`), and a broken file stops the run before it starts with the reason. Factory itself never opens the files.
+
+**Running.** A run requires learned blocks, like it requires enrichment. It copies the workflow file (and any called workflows' files) into the run folder and resolves calls into one graph. The agent session gets the enrichment and inputs with the first block, then one block per prompt. Each block ends with its status, the chosen next block and, for an optional arrow, why. Draken accepts only the graph's arrows, stops at a block that answers outside them or not as JSON, and ends the run as blocked after the 4th visit to the same block. Outside-effect blocks are offered only if the run allows them: checkboxes in the Run form, or the actions the chat request authorizes. If the next main block is an action the run does not allow, the agent can stop at Done there. Each block appears as a run stage, and its answer is saved as `work/agent/block-<n>-<id>.json`.
+
 ## Execution
 
 The host creates a Docker workspace from the selected committed revision and its reachable Git history. Dirty/untracked host files, host Git configuration, hooks and credentials are not copied. Committed filenames are not filtered. Submodules and LFS declarations are not rejected: the workflow can initialize/fetch their content using ordinary Git tools, its configured remote and credentials.
 
 The committed `.draken/environment.json` chooses an approved pinned image, optional setup commands and optional suggested checks. Setup runs before the agent. **Checks, review, repair and delivery belong to the workflow**, not a fixed host-side baseline/patch-verification sequence. The agent receives the suggested checks and decides how they apply. Required checks must precede dependent delivery actions.
 
-One host-side Pi session executes the complete user-approved workflow. Its read/write/edit/bash tools run inside the container, with no host fallback. Any repository file may be edited, including tests, manifests, scripts and CI. Ordinary Git, HTTP, npm and other installed clients can push, create PRs, publish or deploy when those actions belong to the selected workflow. No action catalog or special PR/release executor exists.
+One host-side Pi session executes the complete user-approved workflow, one block at a time. Its read/write/edit/bash tools run inside the container, with no host fallback. Any repository file may be edited, including tests, manifests, scripts and CI. Ordinary Git, HTTP, npm and other installed clients can push, create PRs, publish or deploy when those actions belong to the selected workflow. No action catalog or special PR/release executor exists.
 
 The container uses normal Docker bridge networking, without application domain, destination or HTTP-method filters. Rootless Docker, non-root/read-only container roots, dropped capabilities and CPU/memory/PID limits remain. The repository volume and temporary directory are writable; host files and the Docker socket are not mounted. Containers share the host kernel and volumes have no disk quota. Network access can transmit repository data and reach services available through Docker.
 

@@ -52,11 +52,12 @@ test('existing text chat creates one cross-session task workflow, enriches once,
  assert.match(p.task.workflow.method.join(' '),/review-ready PR/);assert.match(result.messages.at(-1).content,new RegExp('/factory#workflow-'+p.id));
  assert.match(p.task.request,/parser bug/);assert.equal(db.prepare('SELECT COUNT(*) n FROM process_extractions').get().n,0,'no fake comparison or summary leaf');
  assert.equal(db.prepare('SELECT run_table FROM workflow_enrichments').get().run_table,'sync_runs');
- assert.deepEqual(calls().map(c=>c.task),['plan_evidence','select_evidence','create_workflow_from_history','enrich_workflow']);
- assert.deepEqual(calls().map(c=>c.model),['fixture/final','fixture/summary','fixture/final','fixture/final']);
- assert.equal(db.prepare('SELECT invocations FROM sync_runs').get().invocations,4);
+ assert.deepEqual(calls().map(c=>c.task),['plan_evidence','select_evidence','create_workflow_from_history','enrich_workflow','group_workflow_blocks','draw_workflow_graph']);
+ assert.deepEqual(calls().map(c=>c.model),['fixture/final','fixture/summary','fixture/final','fixture/final','fixture/final','fixture/final']);
+ assert.equal(p.graph.status,'ready');assert.equal(db.prepare('SELECT run_table FROM workflow_graphs').get().run_table,'sync_runs','blocks are learned in the same turn');
+ assert.equal(db.prepare('SELECT invocations FROM sync_runs').get().invocations,6);
  assert.ok(JSON.parse(db.prepare('SELECT metrics_json FROM sync_runs').get().metrics_json).every(m=>m.accounting?.complete&&m.accounting.cost_usd>0));
- await chat(request);assert.equal(calls().length,4);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,1);
+ await chat(request);assert.equal(calls().length,6);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,1);
  const seen=calls().length;await readFactory(undefined,signal());await readFactory(undefined,signal());assert.equal(calls().length,seen);unchanged();
 });
 test('another request reuses a suitable workflow without paying for enrichment again',async()=>{
@@ -138,7 +139,7 @@ async function launchFixture(){
  await chat();const proposal=(await readFactory(undefined,signal())).proposals[0],started=[];
  workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:started.map(x=>x.run)});
  workspace.startWorkspace=async(body,token,options)=>{options.signal.throwIfAborted();options.checkCurrent();assert.equal(token,'test-session-token');const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',inputs:body.inputs};started.push({body,run,options});return run;};
- control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'main',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'main',inputs:{},allow:[]};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  return {proposal,started};
 }
 function startChat(q=startQuestion,request=randomUUID(),extra={}){return generateReply(syncId,q,request,{token:'test-session-token',...extra});}
@@ -179,7 +180,7 @@ test('the reported PR request and correction reach selection in text and voice w
   let call;if(channel==='voice'){call=await live.createLiveCall(syncId,signal(),randomUUID(),'test-session-token');await live.connectLiveCall(call.id,'synthetic SDP',signal());}
   const send=q=>channel==='text'?startChat(q):live.sendLiveText(call.id,q,randomUUID());
   await send(original);await send('But you can run workflow for this task');assert.equal(started.length,initial);assert.equal(lastStart().result.kind,'clarify');
-  control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/exact-version',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+  control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/exact-version',inputs:{},allow:[]};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
   await send('Use feature/exact-version. Draft PR only; do not merge or publish.');assert.equal(started.length,initial+1);assert.equal(started.at(-1).body.ref,'feature/exact-version');
   const used=calls().slice(before);assert.deepEqual(used.map(c=>c.task),Array(3).fill(['plan_evidence','select_workflow_run']).flat());assert.ok(used.every(c=>c.model==='fixture/final'));
   if(call)await live.endLiveCall(call.id);
@@ -196,7 +197,7 @@ test('operation clarification and omitted decisions never fall through to answer
 test('missing inputs and ambiguous selection clarify without launching, then specific details can start',async()=>{
  const {started}=await launchFixture();control.workflowRunSelection={kind:'clarify',message:'Which branch should I use?'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  const first=await startChat('Run the parser workflow.');assert.match(first.messages.at(-1).content,/Which branch/);assert.equal(started.length,0);
- const id=db.prepare('SELECT id FROM workflow_discoveries').get().id;control.workflowRunSelection={kind:'start',workflowId:id,ref:'main',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ const id=db.prepare('SELECT id FROM workflow_discoveries').get().id;control.workflowRunSelection={kind:'start',workflowId:id,ref:'main',inputs:{},allow:[]};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  await startChat('Use main.');assert.equal(started.length,1);assert.ok(calls().at(-1).discussion.some(m=>m.text.includes('Which branch')));
 });
 test('declined execution never starts, even when initial action recognition was too broad',async()=>{
@@ -223,7 +224,7 @@ test('selection sees local branch names and its note is added to the launch repl
  const {proposal,started}=await launchFixture(),repo=path.join(root,'repo'),cp=require('node:child_process');
  const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});
  if(!fs.existsSync(path.join(repo,'.git')))git('init','-q','-b','master');git('-c','user.name=F','-c','user.email=f@localhost','commit','-q','--allow-empty','-m','fixture');git('branch','feature/x');
- control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/x',inputs:{},note:'Review for dead code was added to the change scope.'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'feature/x',inputs:{},allow:[],note:'Review for dead code was added to the change scope.'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  const result=await startChat();assert.equal(started.length,1);
  assert.ok(calls().at(-1).branches.includes('feature/x'));assert.match(result.messages.at(-1).content,/was accepted on feature\/x\. .*Review for dead code was added/);
 });
@@ -285,7 +286,7 @@ test('real Factory text and native voice launches complete disposable container 
  const locations=require('../dist/factory/location'),locate=locations.workflowLocation;locations.workflowLocation=workspace=>({...locate(workspace),key:'legacy-filesystem-identity'});
  try{await generateReply(syncId,'Save a workflow for the disposable marker test; no deployment or publication.',randomUUID());}finally{locations.workflowLocation=locate;}
  const proposal=(await readFactory(undefined,signal())).proposals[0],api=await launchApi();process.env.DRAKEN_PORT=String(server.address().port);
- control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'HEAD',inputs:{}};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+ control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'HEAD',inputs:{},allow:[]};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  try{
   for(const channel of ['text','voice']){
    const message='Run the saved disposable marker workflow on HEAD. Do not deploy or publish.';

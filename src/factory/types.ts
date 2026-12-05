@@ -1,5 +1,5 @@
 import type { Enrichment } from '../factory-enrichment';
-import type { ContractDecision, ContractMatchInput, TaskWorkflow } from '../workflow-learning';
+import type { ContractDecision, ContractMatchInput, TaskWorkflow, WorkflowGraph } from '../workflow-learning';
 
 export interface WorkflowLocation {
   kind: 'repository' | 'folder' | 'unavailable';
@@ -8,8 +8,13 @@ export interface WorkflowLocation {
   name: string;
 }
 export type SavedEnrichment = { status: 'pending' | 'running' | 'failed' | 'ready'; value?: Enrichment };
+/** A learned block graph as Factory shows it; the DOT file at path is the workflow. */
+export type SavedGraph = { status: 'running' | 'failed' } | { status: 'ready'; value: WorkflowGraph; path: string; revision: string;
+  /** Outside-effect blocks a run can allow, including those of called workflows. */
+  outside: { id: string; label: string }[]; calls: Record<string, string>; change: string; updating: boolean; problem?: string };
 interface FactoryProposal {
   enrichment?: SavedEnrichment;
+  graph?: SavedGraph;
   location: WorkflowLocation;
   id: string;
   model: string;
