@@ -152,3 +152,27 @@ test('refresh reports saved-data loading failures without leaving stale rows on 
   await expect(page.getByRole('alert')).toHaveText('Saved workflow data could not be loaded');
   await expect(page.getByText('Verify a database backup', { exact: true })).toHaveCount(0);
 });
+
+test('a learned block graph shows the main path in order, optional arrows with evidence, and blocks off the main path', async ({ page }) => {
+  const block = (id: string, label: string, external = false) => ({ id, label, instruction: `${label} <b>as text</b>.`, external });
+  const graph = { start: 'restore', tasks: 3, mainPath: ['restore', 'compare'],
+    blocks: [block('restore', 'Restore backup'), block('compare', 'Compare rows'), block('notify', 'Notify owners', true)],
+    edges: [{ from: 'restore', to: 'compare', kind: 'main', when: '', support: 3 }, { from: 'compare', to: 'done', kind: 'main', when: '', support: 2 },
+      { from: 'compare', to: 'restore', kind: 'optional', when: 'Rows differ', support: 1 }, { from: 'compare', to: 'notify', kind: 'optional', when: 'Owners asked to be told', support: 0 },
+      { from: 'notify', to: 'done', kind: 'main', when: '', support: 0 }] };
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot' } }] } }));
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 }); await page.goto('/factory');
+    await page.locator('.factory-workflow-summary').click();
+    const blocks = page.getByRole('region', { name: 'Workflow blocks' });
+    await expect(blocks.locator(':scope > ol > li > strong')).toHaveText(['Restore backup', 'Compare rows']);
+    await expect(blocks.getByText('Or Restore backup: Rows differ · seen in 1 of 3 tasks')).toBeVisible();
+    await expect(blocks.getByText('Or Notify owners: Owners asked to be told · not seen in past tasks')).toBeVisible();
+    await expect(blocks.getByText('Reached only through optional arrows:')).toBeVisible();
+    await expect(blocks.getByText('Notify owners · outside effect')).toBeVisible();
+    await expect(blocks.getByText('Then Done · not seen in past tasks')).toBeVisible();
+    await expect(blocks.getByText('Restore backup <b>as text</b>.')).toBeVisible();
+    await expect(blocks.getByText('verify-a-database-backup.dot')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+});

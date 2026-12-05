@@ -30,6 +30,12 @@ Reconstruction uses the configured final model with the existing background owne
 
 Completed legacy fragments and existing proposals are not automatically reprocessed or consolidated by this change. Matching against existing workflow identities and cleaning up old duplicate proposals remain separate work. Opening Factory and running a workflow do not reconstruct tasks or start preparation.
 
+## Workflow graphs
+
+Background preparation learns a block graph for each workflow Factory shows that has none, after enrichment (rules: [Factory plan](factory-plan.md), section 4). It uses saved task records only and the final model: one call groups the tasks' steps into blocks, Draken counts how tasks moved between blocks, and a second call draws the main and optional arrows with those counts. A graph that fails the checks is a recorded preparation failure; it waits for Retry and does not block other work.
+
+The result is a DOT file in `~/.draken/workflows/<repository>-<path hash>/<workflow>-<id>.dot`. Each attempt is a row in `workflow_graphs` with both model outputs, the counts, the graph Factory shows, the file path and its SHA-256. Factory shows the blocks in main-path order, with optional arrows and how many past tasks took each one; it reads the database only. Runs do not use the graph yet; they still receive the saved enrichment in one prompt. On the author's 13 workflows, learning took 26 calls ($0.97), and the Factory read stayed at 35 ms.
+
 ## Execution
 
 The host creates a Docker workspace from the selected committed revision and its reachable Git history. Dirty/untracked host files, host Git configuration, hooks and credentials are not copied. Committed filenames are not filtered. Submodules and LFS declarations are not rejected: the workflow can initialize/fetch their content using ordinary Git tools, its configured remote and credentials.

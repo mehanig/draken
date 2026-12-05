@@ -75,7 +75,7 @@ test('a legacy reconstruction pause resumes independent work in the same remaini
  const tree=SummaryTree.forBackground(input,run,controller.signal);await tree.build();const source=db.prepare('SELECT extraction_id,fragment_key FROM episode_extractions ORDER BY rowid LIMIT 1').get();
  const id='e'.repeat(64);db.prepare("INSERT INTO episode_reconstructions(id,input_key,recipe_version,model,current_extraction,current_fragment,run_id,status,source_dependencies_json,raw_output,error,created_at,completed_at) VALUES (?,?,?,?,?,?,?,'failed',?,?,?,?,?)").run(id,'d'.repeat(64),'c'.repeat(64),input.models.final,source.extraction_id,source.fragment_key,run,'{}','retained invalid reconstruction','Task boundary cites another task or unknown original',new Date().toISOString(),new Date().toISOString());
  const failed=db.prepare('SELECT * FROM episode_reconstructions WHERE id=?').get(id),before=db.prepare('SELECT * FROM background_runs WHERE id=?').get(run);db.prepare("UPDATE background_runs SET status='failed',stage='Task reconstruction',error='Legacy reconstruction failure' WHERE id=?").run(run);db.prepare("INSERT OR REPLACE INTO sync_settings VALUES('auto_summary_error','Legacy reconstruction failure')").run();
- await warm();const after=db.prepare('SELECT * FROM background_runs WHERE id=?').get(run);assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,1);assert.equal(after.max_invocations,before.max_invocations);assert.equal(after.invocations,before.invocations+5);assert.equal(after.status,'completed');assert.equal(after.error,'Legacy reconstruction failure');assert.equal(calls().filter(c=>c.task==='reconstruct_task').length,2);assert.equal((await factory()).proposals[0].enrichment.status,'ready');assert.deepEqual(db.prepare('SELECT * FROM episode_reconstructions WHERE id=?').get(id),failed);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='auto_summary_error'").get().value,'');
+ await warm();const after=db.prepare('SELECT * FROM background_runs WHERE id=?').get(run);assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,1);assert.equal(after.max_invocations,before.max_invocations);assert.equal(after.invocations,before.invocations+5+2,'plus two workflow-graph calls');assert.equal(after.status,'completed');assert.equal(after.error,'Legacy reconstruction failure');assert.equal(calls().filter(c=>c.task==='reconstruct_task').length,2);assert.equal((await factory()).proposals[0].enrichment.status,'ready');assert.deepEqual(db.prepare('SELECT * FROM episode_reconstructions WHERE id=?').get(id),failed);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='auto_summary_error'").get().value,'');
 });
 test('selection and matching do not reload their just-read inputs before inference',async t=>{
  history();await scanSessions();const db=getDb(),episodes=require('../dist/factory/episode-store'),read=episodes.readLearningParents,checks=[];
@@ -94,7 +94,7 @@ test('normal background tick saves process records with summaries and detects a 
  const worker=createAutoIndexer({enabled:()=>true,idle:()=>true,now:Date.now,scan:scanSessions,stamp:()=>new Map(),baseline:()=>new Map(),prepare:async()=>assert.fail('No new indexing is needed'),completed:()=>{},prepareSummaries:warmSummaryCache});
  await worker.tick();await worker.stop();
  const db=getDb(),run=db.prepare('SELECT * FROM background_runs ORDER BY id DESC LIMIT 1').get();assert.equal(run.status,'completed');
- assert.equal(run.invocations,calls().length);assert.ok(calls().every(c=>c.model===(['enrich_workflow','reconstruct_task','select_workflow_candidates','compare_workflow_identity'].includes(c.task)?'openai/gpt-6-astra':'openai/gpt-6-luna')));assert.equal(calls().filter(c=>c.task==='enrich_workflow').length,1);
+ assert.equal(run.invocations,calls().length);assert.ok(calls().every(c=>c.model===(['enrich_workflow','reconstruct_task','select_workflow_candidates','compare_workflow_identity','group_workflow_blocks','draw_workflow_graph'].includes(c.task)?'openai/gpt-6-astra':'openai/gpt-6-luna')));assert.equal(calls().filter(c=>c.task==='enrich_workflow').length,1);
  const chunks=calls().filter(c=>c.task==='summarize'&&c.stage==='chunk');assert.equal(chunks.length,2);
  assert.ok(chunks.every(c=>c.system.includes('process property alongside observations')));
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE kind='summary' AND status='completed'").get().n,2);
@@ -197,7 +197,7 @@ test('cancelling reconstruction retains the owner and remaining allowance on res
 test('cancelled background enrichment resumes with its remaining allowance and retains the cancelled attempt',async()=>{
  history();await scanSessions();controls({taskDelays:{enrich_workflow:1000}});const done=warm();await waitFor(()=>calls().some(c=>c.task==='enrich_workflow'));controller.abort();await done;
  const db=getDb(),before=db.prepare('SELECT * FROM background_runs').get(),cancelled=db.prepare("SELECT * FROM workflow_enrichments WHERE status='cancelled'").get();assert.ok(cancelled);assert.equal((await factory()).proposals[0].enrichment.status,'pending');
- controller=new AbortController();controls({});await warm();const after=db.prepare('SELECT * FROM background_runs').get();assert.equal(after.id,before.id);assert.equal(after.max_invocations,before.max_invocations);assert.equal(after.invocations,before.invocations+1);assert.equal((await factory()).proposals[0].enrichment.status,'ready');assert.equal((await factory()).preparationErrors,0);assert.deepEqual(db.prepare('SELECT * FROM workflow_enrichments WHERE id=?').get(cancelled.id),cancelled);
+ controller=new AbortController();controls({});await warm();const after=db.prepare('SELECT * FROM background_runs').get();assert.equal(after.id,before.id);assert.equal(after.max_invocations,before.max_invocations);assert.equal(after.invocations,before.invocations+1+2,'plus two workflow-graph calls');assert.equal((await factory()).proposals[0].enrichment.status,'ready');assert.equal((await factory()).preparationErrors,0);assert.deepEqual(db.prepare('SELECT * FROM workflow_enrichments WHERE id=?').get(cancelled.id),cancelled);
 });
 test('enrichment uses the remaining shared preparation allowance, not a new budget',async()=>{
  history();await scanSessions();process.env.DRAKEN_PI_MAX_INVOCATIONS='6';await warm();const db=getDb(),run=db.prepare('SELECT * FROM background_runs').get();assert.equal(run.invocations,6);assert.equal(calls().filter(c=>c.task==='enrich_workflow').length,0);assert.equal((await factory()).proposals[0].enrichment.status,'pending');assert.equal(run.status,'interrupted');
@@ -411,7 +411,7 @@ test('cancelled matching retains accounting and resumes with cached summaries an
  const db=getDb(),before=db.prepare('SELECT * FROM background_runs').get();assert.equal(before.status,'cancelled');assert.equal((await factory()).proposals.length,0);
  const summaries=calls().filter(c=>c.task==='summarize').length,selections=calls().filter(c=>c.task==='select_workflow_candidates').length;
  controller=new AbortController();controls({});await warm();
- assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,1);assert.equal(db.prepare('SELECT invocations FROM background_runs').get().invocations,before.invocations+2);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,1);assert.equal(db.prepare('SELECT invocations FROM background_runs').get().invocations,before.invocations+2+2,'plus two workflow-graph calls');
  assert.equal(calls().filter(c=>c.task==='summarize').length,summaries);assert.equal(calls().filter(c=>c.task==='select_workflow_candidates').length,selections);assert.equal((await factory()).proposals.length,1);
 });
 test('foreground summarization feeds background learning even when the open conversation holds all pending history',async()=>{
@@ -445,4 +445,24 @@ test('failed matching is not automatically retried; explicit preparation retry r
  controls({});setAutoSummary(true);await warm();assert.equal((await factory()).proposals.length,1);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='failed'").get().n,1);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,1,'retry retains the existing allowance');
+});
+test('background preparation learns each shown workflow\'s block graph once, saves a DOT file, and Factory shows it without opening the file',async()=>{
+ history();await scanSessions();await warm();
+ const db=getDb(),row=db.prepare('SELECT * FROM workflow_graphs').get();assert.equal(row.status,'completed');
+ assert.deepEqual(calls().filter(c=>['group_workflow_blocks','draw_workflow_graph'].includes(c.task)).map(c=>[c.task,c.model]),[['group_workflow_blocks','openai/gpt-6-astra'],['draw_workflow_graph','openai/gpt-6-astra']]);
+ assert.ok(row.path.startsWith(path.join(root,'state','workflows')+path.sep)&&row.path.endsWith('.dot'));
+ const location=(await factory()).proposals[0].location;assert.equal(path.basename(path.dirname(row.path)),`${location.name}-${require('node:crypto').createHash('sha256').update(location.path).digest('hex').slice(0,8)}`,'one folder per repository path');
+ const dot=fs.readFileSync(row.path,'utf8');assert.match(dot,/^digraph workflow \{/);assert.equal(row.revision,require('node:crypto').createHash('sha256').update(dot).digest('hex'));
+ assert.equal(JSON.parse(row.raw_outputs_json).length,2);assert.ok(JSON.parse(row.counts_json).tasks>=1);
+ fs.rmSync(row.path);const count=calls().length,page=await factory(),graph=page.proposals[0].graph;
+ assert.equal(graph.status,'ready');assert.deepEqual(graph.value.mainPath,['work']);assert.equal(graph.path,row.path);assert.equal(calls().length,count,'reading Factory makes no model calls');
+ controller=new AbortController();await warm();assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_graphs').get().n,1,'a learned graph is not learned again');
+});
+test('an invalid graph is a recorded preparation failure that waits for Retry',async()=>{
+ history();await scanSessions();controls({graphDraw:{start:'work',edges:[{from:'work',to:'work',kind:'main',when:''}]}});await warm();
+ const db=getDb();assert.equal(db.prepare('SELECT status FROM workflow_graphs').get().status,'failed');assert.match(db.prepare('SELECT error FROM workflow_graphs').get().error,/main path repeats work|cannot reach done/);
+ let page=await factory();assert.equal(page.proposals[0].graph.status,'failed');assert.equal(page.proposals[0].enrichment.status,'ready','independent work continues');assert.equal(page.preparationErrors,1);
+ const count=calls().length;controller=new AbortController();controls({});await warm();assert.equal(calls().length,count,'no automatic paid retry');
+ controller=new AbortController();await retryWarm();page=await factory();assert.equal(page.proposals[0].graph.status,'ready');
+ assert.equal(db.prepare("SELECT retry_state FROM preparation_errors WHERE scope='workflow-graph'").get().retry_state,2);assert.deepEqual(db.prepare('SELECT status FROM workflow_graphs ORDER BY id').all().map(r=>r.status),['failed','completed'],'the failed attempt is kept');
 });

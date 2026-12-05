@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { factory, prepareFactoryWorkflow } from '../api';
 import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
+import { WorkflowGraph } from '../components/WorkflowGraph';
 import type { FactoryPage } from '../../../src/factory/types';
 import '../styles/factory.css';
 
@@ -94,6 +95,8 @@ export function Factory() {
           </summary>
           {opened.current.has(proposal.id) && <div className="factory-workflow-body"><p className="muted">{workflow.appliesWhen}</p>
           <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>
+          {proposal.graph?.status === 'ready' ? <WorkflowGraph graph={proposal.graph.value} path={proposal.graph.path} />
+            : proposal.graph && <p className="muted small" role="status">{proposal.graph.status === 'running' ? 'Learning blocks…' : 'Block graph could not be learned. Retry from preparation status.'}</p>}
           {proposal.task && <p className="muted small">{proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
           {!!limitations.length && <><h3>Limitations</h3><ul>{limitations.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
           {proposal.enrichment?.status === 'ready' && proposal.enrichment.value ? <>
