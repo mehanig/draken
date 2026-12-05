@@ -36,8 +36,19 @@ What this shows:
 
 - **With the counts in front of it, the learner no longer misses what most tasks did.** In both final graphs, every transition seen in 3 or more tasks is drawn.
 - **Release's main path now matches the real sequence.**
-- **Implement's main path is still a "complete run" in the textbook sense.** Many real tasks went straight from inspect to implement and skipped planning and test writing. Those moves are present, but optional. Open question 1.
-- **Grouping is not stable between calls.** The three Implement runs produced different block sets (for example "commit local changes" appeared only once). Re-learning a workflow will change its graph, so each learned graph is saved as a new revision and runs keep the one they used.
+- **Implement's main path is the complete run** (inspect, plan, implement, write tests, validate, report), while many real tasks went straight from inspect to implement. That is the right default: when a factory picks work up from a signal, nobody is there to fill gaps, so the default is the complete run. The real shortcuts stay as optional arrows with their "when", and the agent takes one when the signal supports it, such as an issue that already states the exact change.
+- **Grouping from scratch is not stable.** The three Implement runs produced different block sets (for example "commit local changes" appeared only once). So a workflow is learned from scratch only once; after that it is updated as described in "Keeping a workflow stable".
+
+## Keeping a workflow stable
+
+Once a workflow exists, Draken and the agent reuse it and change it only when evidence calls for it.
+
+1. **Running never changes the graph.** A run uses the saved revision as is. It adapts to the job inside blocks, whose instructions are general, and through the arrows the agent picks.
+2. **New tasks are placed into the existing blocks.** When new past tasks match the workflow, one model call assigns their steps to the existing blocks only. It may not rename, merge or regroup them. Draken then counts.
+3. **No new evidence, no change.** If every move in the new tasks is already an arrow and every step fits a block, the graph stays as it is: no second call and no new revision. Only the evidence counts are updated.
+4. **Otherwise, the smallest change.** If new tasks show a move the graph doesn't have, or steps that fit no block, the learner gets the current graph and exactly that evidence, and returns the smallest change: a new arrow, or a new block for the steps that didn't fit. Draken checks it like any graph and saves a new revision with what changed and why.
+
+Learning from scratch (both calls) happens only for a new workflow, or when you explicitly ask to rebuild one.
 
 ## File format
 
@@ -81,7 +92,7 @@ digraph release {
 - For the current block, Draken sends its `prompt`, the run inputs, the main next block and the optional ones with their "when".
 - The agent works the block (as many tool calls as it needs) and ends with `{"status":"success"|"fail","next":"<block>","why":"…"}`. `why` is required when `next` is optional. This uses Attractor's `preferred_label` edge choice.
 - Draken saves `nodes/<block>/status.json` and moves on. A `next` that isn't one of the block's arrows, or an answer that isn't valid JSON, stops the run as failed at that block. No paid re-ask.
-- Returning to the same block more than 3 times ends the run as blocked there (open question 2).
+- Returning to the same block more than 3 times ends the run as blocked there (open question 1).
 - Optional arrows into blocks with outside effects (`draken_external=true`: publish, deploy) are offered only when the run's inputs ask for that delivery.
 - Statuses and choices are the agent's report, recorded per block: the path a run took becomes visible and resumable, but this is not independent verification.
 
@@ -91,10 +102,10 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Storage
 
-- Files: `~/.draken/workflows/<repo-name>-<key8>/<slug>.dot` (open question 3). New content means a new revision (SHA-256).
+- Files: `~/.draken/workflows/<repo-name>-<key8>/<slug>.dot` (open question 2). New content means a new revision (SHA-256).
 - Database: pointer, revision, label, goal and Run-form inputs only. Factory reads this table and never the files, so it stays under 100 ms.
 - Each run keeps its own copy (`work/workflow.dot`); run history never depends on the current file.
-- Hand edits (open question 4) are checked at run start, which reads the file anyway, and saved as a new revision.
+- Hand edits (open question 3) are checked at run start, which reads the file anyway, and saved as a new revision.
 
 ## Plan changes this needs
 
@@ -108,7 +119,8 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Migration and cost
 
-- Two final-model calls per workflow ($0.13–0.17 per workflow in the trials; 11 workflows here). Counting and checks are free.
+- Learning a new workflow: two final-model calls ($0.13–0.17 per workflow in the trials; 11 workflows here). Counting and checks are free.
+- Keeping it current: one call to place new tasks' steps into the existing blocks, and a second only when they show something new.
 - Remove after migration: the v4 guidance format and its run prompt, per-workflow `requirements`, and the free-text delivery input.
 
 ## Phases
@@ -119,8 +131,7 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Open questions
 
-1. **What should Implement's main path be?** The learner picks "inspect, plan, implement, write tests, validate, report" as the complete run, while most real tasks went inspect, implement, validate. Either is runnable: the other path is available as optional arrows. Options: accept the learner's choice; or tell it the main path should follow the most common real order when one exists.
-2. **Loop limit.** Proposed: 3 returns to the same block.
-3. **Where files live.** Recommended: Draken's data folder. Committing them as `.draken/workflows/` makes them shareable but means Draken would need a PR to save what it learns.
-4. **Hand edits.** Recommended: allowed, checked at run start.
-5. **Parser.** Recommended: a small parser for Attractor's strict subset rather than a DOT package.
+1. **Loop limit.** Proposed: 3 returns to the same block.
+2. **Where files live.** Recommended: Draken's data folder. Committing them as `.draken/workflows/` makes them shareable but means Draken would need a PR to save what it learns.
+3. **Hand edits.** Recommended: allowed, checked at run start.
+4. **Parser.** Recommended: a small parser for Attractor's strict subset rather than a DOT package.
