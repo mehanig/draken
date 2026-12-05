@@ -65,7 +65,7 @@ test('prepare once, then reuse defined inputs for multiple runs without enrichme
   });
   await page.goto('/factory'); await page.locator('.factory-workflow-summary').click(); await expect(page.getByText('Awaiting enrichment — not ready to run.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Refresh', exact: true }).click(); expect(preparations).toBe(0);
-  await page.getByRole('button', { name: 'Enrich workflow', exact: true }).click(); await expect(page.getByText('Review release checks')).toBeVisible();
+  await page.getByRole('button', { name: 'Enrich workflow', exact: true }).click(); await page.getByText('Steps and guidance', { exact: true }).click(); await expect(page.getByText('Review release checks')).toBeVisible();
   for (const version of ['0.10.1', '0.10.2']) {
     await page.reload(); await page.locator('.factory-workflow-summary').click(); await page.getByLabel('Release version', { exact: true }).fill(version); await page.getByRole('button', { name: 'Run', exact: true }).click(); await expect(page.getByText(`Release version: ${version}`, { exact: true })).toBeVisible();
   }

@@ -1,12 +1,10 @@
-import { useState } from 'react';
-import { rebuildWorkflowGraph } from '../api';
 import type { SavedGraph } from '../../../src/factory/types';
 
 const seen = (count: number, tasks: number) => count ? `seen in ${count} of ${tasks} ${tasks === 1 ? 'task' : 'tasks'}` : 'not seen in past tasks';
 
-/** Learned blocks in main-path order; optional arrows under the block they leave. */
-export function WorkflowGraph({ id, saved }: { id: string; saved: Extract<SavedGraph, { status: 'ready' }> }) {
-  const graph = saved.value, [requested, setRequested] = useState(false), [error, setError] = useState('');
+/** The graph as text: blocks in main-path order with their instructions; optional arrows under the block they leave. */
+export function WorkflowGraph({ saved }: { saved: Extract<SavedGraph, { status: 'ready' }> }) {
+  const graph = saved.value;
   const label = (block: string) => block === 'done' ? 'Done' : graph.blocks.find(b => b.id === block)?.label || block;
   const others = graph.blocks.filter(block => !graph.mainPath.includes(block.id)).map(block => block.id);
   const item = (blockId: string) => {
@@ -23,12 +21,5 @@ export function WorkflowGraph({ id, saved }: { id: string; saved: Extract<SavedG
     <h3>Blocks</h3>
     <ol>{graph.mainPath.map(item)}</ol>
     {!!others.length && <><p className="muted small">Reached only through optional arrows:</p><ul>{others.map(item)}</ul></>}
-    {saved.problem && <p className="small" role="alert">Last update failed: {saved.problem}</p>}
-    <p className="muted small factory-location-path">{saved.change ? `${saved.change} · ` : ''}{saved.path}</p>
-    {saved.updating || requested ? <p className="muted small" role="status">Relearning at the next preparation.</p>
-      : <button className="btn btn-secondary" type="button" onClick={async () => {
-        try { await rebuildWorkflowGraph(id); setRequested(true); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not request relearning.'); }
-      }}>Relearn blocks</button>}
-    {error && <p role="alert">{error}</p>}
   </section>;
 }

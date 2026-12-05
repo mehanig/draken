@@ -167,20 +167,27 @@ test('a learned block graph shows the main path in order, optional arrows with e
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 }); await page.goto('/factory');
     await page.locator('.factory-workflow-summary').click();
+    // The drawing is the main view: Graphviz draws every block, the evidence on arrows, and the instruction as a tooltip.
+    const drawing = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
+    await expect(drawing).toBeVisible();
+    for (const text of ['Start', 'Restore backup', 'Compare rows', 'Notify owners', 'Done', '3/3', '1/3', 'not seen']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Restore backup <b>as text</b>.');
+    expect(await drawing.locator('b').count()).toBe(0);
+    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Runs “Compare a restore with its manifest”. Compare rows <b>as text</b>.');
+    await expect(page.getByText('Learned from saved tasks · /home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot')).toBeVisible();
+    // Text is folded away until asked for.
     const blocks = page.getByRole('region', { name: 'Workflow blocks' });
+    await expect(blocks).toBeHidden(); await page.getByText('Steps and guidance', { exact: true }).click();
     await expect(blocks.locator(':scope > ol > li > strong')).toHaveText(['Restore backup', 'Compare rows']);
     await expect(blocks.getByText('Or Restore backup: Rows differ · seen in 1 of 3 tasks')).toBeVisible();
     await expect(blocks.getByText('Or Notify owners: Owners asked to be told · not seen in past tasks')).toBeVisible();
     await expect(blocks.getByText('Reached only through optional arrows:')).toBeVisible();
     await expect(blocks.getByText('Notify owners · outside effect')).toBeVisible();
     await expect(blocks.getByText('Then Done · not seen in past tasks')).toBeVisible();
-    await expect(blocks.getByText('Restore backup <b>as text</b>.')).toBeVisible();
-    await expect(blocks.getByText('Learned from saved tasks · /home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot')).toBeVisible();
     await expect(blocks.getByText('Runs the saved workflow “Compare a restore with its manifest”.', { exact: false })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
   expect(rebuilds).toBe(0);
-  const blocks = page.getByRole('region', { name: 'Workflow blocks' });
-  await blocks.getByRole('button', { name: 'Relearn blocks' }).click();
-  await expect(blocks.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
+  await page.getByRole('button', { name: 'Relearn blocks' }).click();
+  await expect(page.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
 });
