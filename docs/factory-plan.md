@@ -111,7 +111,7 @@ These responsibilities are general execution support. They are not grounds to in
 
 The generic-workflow cleanup removes the publication prohibition, protected-file classifier, snapshot filename/submodule/LFS bans, checks-only execution mode and mandatory baseline/fresh-verification sequence. It preserves reachable Git history, accepts an explicitly configured remote and Docker environment file, records blocked outcomes, and includes the execution scripts in the package file list. These changes were merged in PR #55 for 0.12.0; they are not present in 0.11.0.
 
-Workflow graphs (section 4) are being built in phases: learn and show; keep current with new tasks; run by graph; workflows calling workflows. Until running by graph lands, runs still receive the saved enrichment in one prompt.
+Workflow graphs (section 4) are implemented: learning, keeping current with new tasks, hand edits, running by graph and calls between workflows. Fixture tests cover the mechanics; a real-model run through a learned graph to a delivery endpoint still has to be demonstrated separately.
 
 Ordinary Docker networking and preparation-time saved enrichment remain. SDK selection is still separately qualified and automatic restart reconciliation is unfinished. Workflow tools and credentials must actually be configured, and real endpoint proof must be reported separately from fixture tests. No implementation or test can establish that every possible workflow will succeed; the design must not impose action-specific prohibitions or require new code for ordinary workflow steps.
 

@@ -95,7 +95,7 @@ export function Factory() {
           </summary>
           {opened.current.has(proposal.id) && <div className="factory-workflow-body"><p className="muted">{workflow.appliesWhen}</p>
           <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>
-          {proposal.graph?.status === 'ready' ? <WorkflowGraph graph={proposal.graph.value} path={proposal.graph.path} />
+          {proposal.graph?.status === 'ready' ? <WorkflowGraph id={proposal.id} saved={proposal.graph} />
             : proposal.graph && <p className="muted small" role="status">{proposal.graph.status === 'running' ? 'Learning blocks…' : 'Block graph could not be learned. Retry from preparation status.'}</p>}
           {proposal.task && <p className="muted small">{proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
           {!!limitations.length && <><h3>Limitations</h3><ul>{limitations.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
@@ -110,7 +110,8 @@ export function Factory() {
             <button type="button" disabled={!!preparing || proposal.enrichment?.status === 'running'} onClick={() => void prepare(proposal.id, proposal.enrichment?.status === 'failed')}>{proposal.enrichment?.status === 'failed' ? 'Retry enrichment' : 'Enrich workflow'}</button>
             <p className="muted small">One preparation call. Saved guidance is reused across tasks.</p>
           </section>}
-          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path} inputs={proposal.enrichment?.value?.guidance.inputs} />
+          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path}
+            inputs={proposal.graph?.status === 'ready' ? proposal.enrichment?.value?.guidance.inputs : undefined} outside={proposal.graph?.status === 'ready' ? proposal.graph.outside : []} />
           <details><summary>Evidence</summary>
             <p>{proposal.task?.reason || proposal.decision?.assessment.reason}</p>
             {proposal.task && <p>Requested scope: {proposal.task.request}</p>}

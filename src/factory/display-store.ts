@@ -12,28 +12,39 @@ export function saveWorkflowDisplay(proposal: Proposal): void {
   getDb().prepare('UPDATE workflow_discoveries SET display_json=? WHERE id=?').run(JSON.stringify(saved), proposal.id);
 }
 
+function savedProcess(extraction: string, fragment: string) {
+  const row = getDb().prepare('SELECT output_json FROM process_extractions WHERE id=?').get(extraction) as { output_json: string };
+  const value: ProcessExtraction = JSON.parse(row.output_json);
+  return { fragment: value.fragments.find(f => f.key === fragment)!, limitations: value.limitations };
+}
+/** A task as Factory shows it, from saved preparation results only. */
+export function savedTaskInput(parent: LearningParent): ContractMatchInput {
+  if ('extraction' in parent) {
+    const saved = savedProcess(parent.extraction, parent.fragment);
+    return { ...contractMatchInput(saved.fragment), limitations: saved.limitations };
+  }
+  const row = getDb().prepare(`SELECT r.output_json,json_extract(r.source_dependencies_json,'$.parents') parents,v.assembly_index
+    FROM episode_revisions v JOIN episode_reconstructions r ON r.id=v.reconstruction_id WHERE v.episode_id=? AND v.revision=?`).get(parent.episode, parent.revision) as { output_json: string; parents: string; assembly_index: number | null };
+  const output = JSON.parse(row.output_json), task = row.assembly_index === null ? output : output.tasks[row.assembly_index];
+  const sources = JSON.parse(row.parents);
+  return assembledTaskInput(task, task.members.map((id: string) => { const p = sources[Number(id.slice(1))]; return savedProcess(p.extraction, p.fragment); }));
+}
+/** Identity of each task a workflow was saved from, in the order of its displayed evidence. */
+export function workflowTaskKeys(id: string): string[] {
+  const db = getDb(), consolidated = db.prepare('SELECT task_parents_json FROM workflow_consolidations WHERE workflow_id=?').get(id) as { task_parents_json: string } | undefined;
+  if (consolidated) return (JSON.parse(consolidated.task_parents_json) as EpisodeParent[]).map(parent => JSON.stringify(parent));
+  const saved = db.prepare("SELECT json_extract(source_dependencies_json,'$.parents') parents,json_extract(source_dependencies_json,'$.pair') pair FROM process_extractions WHERE id=?").get(id) as { parents: string; pair: string } | undefined;
+  if (!saved?.pair) return [`requested:${id}`];
+  const parents = JSON.parse(saved.parents);
+  return (JSON.parse(saved.pair) as number[]).map(i => JSON.stringify(parents[i]));
+}
+
 /** Preparation/migration only. Reconstruct presentation from already stored results, never original files. */
 export function saveMissingWorkflowDisplays(ids?: readonly string[]): void {
   const db = getDb(), proposals = new Map<string, Proposal>(), parents = new Map<string, ContractMatchInput>();
-  const process = (extraction: string, fragment: string) => {
-    const row = db.prepare('SELECT output_json FROM process_extractions WHERE id=?').get(extraction) as { output_json: string };
-    const value: ProcessExtraction = JSON.parse(row.output_json);
-    return { fragment: value.fragments.find(f => f.key === fragment)!, limitations: value.limitations };
-  };
   function input(parent: LearningParent): ContractMatchInput {
     const key = JSON.stringify(parent);
-    if (!parents.has(key)) {
-      if ('extraction' in parent) {
-        const saved = process(parent.extraction, parent.fragment);
-        parents.set(key, { ...contractMatchInput(saved.fragment), limitations: saved.limitations });
-      } else {
-        const row = db.prepare(`SELECT r.output_json,json_extract(r.source_dependencies_json,'$.parents') parents,v.assembly_index
-          FROM episode_revisions v JOIN episode_reconstructions r ON r.id=v.reconstruction_id WHERE v.episode_id=? AND v.revision=?`).get(parent.episode, parent.revision) as { output_json: string; parents: string; assembly_index: number | null };
-        const output = JSON.parse(row.output_json), task = row.assembly_index === null ? output : output.tasks[row.assembly_index];
-        const sources = JSON.parse(row.parents);
-        parents.set(key, assembledTaskInput(task, task.members.map((id: string) => { const p = sources[Number(id.slice(1))]; return process(p.extraction, p.fragment); })));
-      }
-    }
+    if (!parents.has(key)) parents.set(key, savedTaskInput(parent));
     return parents.get(key)!;
   }
   function proposal(id: string): Proposal {

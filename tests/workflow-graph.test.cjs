@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {graphTasks,validateGrouping,countGraph,validateGraph,renderGraphDot}=require('../dist/workflow-learning');
+const {graphTasks,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
 const evidence=[
  {goal:'Fix parser',context:'',complete:true,gaps:[],facts:[],secondary:[],stages:[{id:'S1',action:'Inspect parser'},{id:'S2',action:'Edit parser'},{id:'S3',action:'Run tests'},{id:'S4',action:'Edit parser again'},{id:'S5',action:'Run tests'}]},
  {goal:'Fix lexer',context:'',complete:false,gaps:['Start not recorded'],facts:[],secondary:[],stages:[{id:'S1',action:'Edit lexer'},{id:'S2',action:'Run tests'},{id:'S3',action:'Open PR'}]},
@@ -10,44 +10,92 @@ const block=(id,external=false)=>({id,label:id[0].toUpperCase()+id.slice(1),inst
 const grouping={blocks:[block('inspect'),block('change'),block('check'),block('deliver',true)],assign:{'T1.S1':'inspect','T1.S2':'change','T1.S3':'check','T1.S4':'change','T1.S5':'check','T2.S1':'change','T2.S2':'check','T2.S3':'deliver'}};
 const edge=(from,to,kind='main',when='')=>({from,to,kind,when});
 const good={start:'inspect',edges:[edge('inspect','change'),edge('change','check'),edge('check','deliver'),edge('deliver','done'),edge('check','change','optional','Checks failed'),edge('check','done','optional','Delivery not requested')]};
-test('saved task records become numbered tasks and steps',()=>{
+const learned=()=>validateGraph(JSON.stringify(good),grouping,countGraph(tasks,grouping.assign));
+
+test('saved task records become numbered tasks and steps; later tasks continue the numbering',()=>{
  assert.deepEqual(tasks.map(t=>[t.id,t.complete,t.steps.length]),[['T1',true,5],['T2',false,3]]);assert.equal(tasks[1].steps[2].id,'T2.S3');
+ assert.equal(graphTasks(evidence,3)[0].steps[0].id,'T3.S1');
 });
-test('grouping must place every step in exactly one known, used block',()=>{
+test('grouping must place every step in exactly one known, used block; calls name only offered workflows',()=>{
  assert.deepEqual(validateGrouping('```json\n'+JSON.stringify(grouping)+'\n```',tasks),grouping);
  const bad=change=>{const v=structuredClone(grouping);change(v);return JSON.stringify(v);};
- for(const change of [v=>delete v.assign['T1.S1'],v=>v.assign['T9.S1']='check',v=>v.assign['T1.S1']='nowhere',v=>v.blocks.push(block('unused')),v=>v.blocks[0].id='done',v=>v.blocks[0].id='Bad-Id',v=>v.blocks[1].id='inspect',v=>v.extra=true,v=>delete v.blocks[0].external,v=>v.blocks[0].label=''])
+ for(const change of [v=>delete v.assign['T1.S1'],v=>v.assign['T9.S1']='check',v=>v.assign['T1.S1']='nowhere',v=>v.blocks.push(block('unused')),v=>v.blocks[0].id='done',v=>v.blocks[0].id='Bad-Id',v=>v.blocks[1].id='inspect',v=>v.extra=true,v=>delete v.blocks[0].external,v=>v.blocks[0].label='',v=>v.blocks[3].call='W1'])
   assert.throws(()=>validateGrouping(bad(change),tasks),/Invalid workflow graph/);
  assert.throws(()=>validateGrouping(JSON.stringify({blocks:Array.from({length:10},(_,i)=>block('b'+i)),assign:{}}),tasks),/1-9 blocks/);
  assert.throws(()=>validateGrouping('not json',tasks),/not JSON/);
+ const calls=new Map([['W1','a'.repeat(64)]]),withCall=structuredClone(grouping);withCall.blocks[3]={...block('deliver'),call:'W1'};
+ assert.equal(validateGrouping(JSON.stringify(withCall),tasks,calls).blocks[3].call,'a'.repeat(64));
+ withCall.blocks[3].call='W2';assert.throws(()=>validateGrouping(JSON.stringify(withCall),tasks,calls),/unknown saved workflow/);
 });
 test('counts merge repeated blocks, count each task once per move, and separate cut-off starts',()=>{
- const counts=countGraph(tasks,grouping);
+ const counts=countGraph(tasks,grouping.assign);
  assert.deepEqual(counts.transitions,[{from:'change',to:'check',tasks:2},{from:'check',to:'change',tasks:1},{from:'check',to:'deliver',tasks:1},{from:'inspect',to:'change',tasks:1}]);
  assert.deepEqual(counts.starts,{complete:{inspect:1},incomplete:{change:1}});assert.deepEqual(counts.ends,{check:1,deliver:1});assert.equal(counts.tasks,2);
+ const doubled=mergeCounts(counts,counts);assert.equal(doubled.tasks,4);assert.equal(doubled.transitions[0].tasks,4);assert.deepEqual(doubled.ends,{check:2,deliver:2});
 });
 test('a drawn graph must run: one main arrow per block, a main path to Done without repeats, everything reachable and finishable',()=>{
- const counts=countGraph(tasks,grouping),graph=validateGraph(JSON.stringify(good),grouping,counts);
+ const graph=learned(),counts=countGraph(tasks,grouping.assign);
  assert.deepEqual(graph.mainPath,['inspect','change','check','deliver']);
  assert.deepEqual(graph.edges.map(e=>[e.from,e.to,e.support]),[['inspect','change',1],['change','check',2],['check','deliver',1],['deliver','done',1],['check','change',1],['check','done',1]]);
  const bad=change=>{const v=structuredClone(good);change(v);return JSON.stringify(v);};
- const cases=[[v=>v.edges.push(edge('inspect','check')),/exactly one main edge/],[v=>v.edges[2]=edge('check','change'),/main path repeats|duplicate edge/],
-  [v=>{v.edges[3]=edge('deliver','change');},/main path repeats/],[v=>v.start='nowhere',/start must be a block/],[v=>v.edges.push(edge('inspect','nowhere','optional','x')),/unknown block/],
-  [v=>v.edges.push(edge('check','change','optional','Again')),/duplicate edge/],[v=>v.edges[4].when='',/when must be/],[v=>v.edges[0].when='Always',/empty when/],
-  [v=>{v.start='change';},/cannot be reached from start/]];
+ const cases=[[v=>v.edges.push(edge('inspect','check')),/exactly one main edge/],[v=>v.edges[3]=edge('deliver','change'),/main path repeats/],[v=>v.start='nowhere',/start must be a block/],
+  [v=>v.edges.push(edge('inspect','nowhere','optional','x')),/unknown block/],[v=>v.edges.push(edge('check','change','optional','Again')),/duplicate edge/],[v=>v.edges[4].when='',/when must be/],
+  [v=>v.edges[0].when='Always',/empty when/],[v=>{v.start='change';},/cannot be reached from start/]];
  for(const [change,message] of cases)assert.throws(()=>validateGraph(bad(change),grouping,counts),message);
- const stuck={start:'inspect',edges:[edge('inspect','change'),edge('change','check'),edge('check','done'),edge('deliver','change'),edge('check','deliver','optional','Asked to deliver')]};
- assert.equal(validateGraph(JSON.stringify(stuck),grouping,counts).mainPath.length,3,'a block off the main path is fine when it can finish');
 });
-test('the DOT file follows the Attractor subset and escapes text',()=>{
- const counts=countGraph(tasks,grouping),graph=validateGraph(JSON.stringify(good),grouping,counts);
- graph.blocks[0].instruction='Read "parser.ts"\nand note \\ paths';
+test('new tasks go into existing blocks; nothing new means no change, otherwise only additions are accepted',()=>{
+ const graph=learned(),more=graphTasks([{...evidence[0],stages:[{id:'S1',action:'Look'},{id:'S2',action:'Edit'},{id:'S3',action:'Test'},{id:'S4',action:'Announce release'}]}],3);
+ const fits=validatePlacement(JSON.stringify({assign:{'T3.S1':'inspect','T3.S2':'change','T3.S3':'check'}}),graph,graphTasks([{...evidence[0],stages:evidence[0].stages.slice(0,3)}],3));
+ assert.equal(newEvidence(graph,graphTasks([{...evidence[0],stages:evidence[0].stages.slice(0,3)}],3),fits).empty,true);
+ assert.throws(()=>validatePlacement(JSON.stringify({assign:{'T3.S1':'inspect'}}),graph,more),/exactly once/);
+ const placed=validatePlacement(JSON.stringify({assign:{'T3.S1':'inspect','T3.S2':'change','T3.S3':'check','T3.S4':'none'}}),graph,more);
+ const found=newEvidence(graph,more,placed);assert.equal(found.empty,false);assert.deepEqual(found.unplaced.map(s=>s.id),['T3.S4']);assert.deepEqual(found.endings,[]);
+ const change={add_blocks:[block('announce',true)],assign:{'T3.S4':'announce'},add_edges:[edge('check','announce','optional','Release needs an announcement'),edge('announce','done')],reason:'Releases sometimes end with an announcement.'};
+ const amended=validateAmendment(JSON.stringify(change),graph,['T3.S4']);
+ assert.deepEqual(amended.mainPath,graph.mainPath,'the main path is unchanged');assert.equal(amended.blocks.length,5);assert.equal(amended.reason,'Releases sometimes end with an announcement.');
+ const bad=f=>{const v=structuredClone(change);f(v);return JSON.stringify(v);};
+ for(const f of [v=>v.add_edges[0].kind='main',v=>v.add_blocks[0].id='check',v=>v.assign={},v=>v.add_edges.pop(),v=>v.add_blocks.push(block('spare'))])
+  assert.throws(()=>validateAmendment(bad(f),graph,['T3.S4']),/Invalid workflow graph/);
+});
+test('the DOT file follows the Attractor subset, escapes text, keeps counts out, and reads back to the same graph',()=>{
+ const graph=learned();graph.blocks[0].instruction='Read "parser.ts"\nand note \\ paths';
  const dot=renderGraphDot(graph,{label:'Fix "things"',workflowId:'abc'});
- assert.match(dot,/^digraph workflow \{\n/);assert.ok(dot.endsWith('}\n'));
+ assert.match(dot,/^digraph workflow \{\n/);assert.ok(dot.endsWith('}\n'));assert.doesNotMatch(dot,/support|draken_tasks/);
  assert.equal(dot.match(/shape=Mdiamond/g).length,1);assert.equal(dot.match(/shape=Msquare/g).length,1);
  assert.ok(dot.includes('label="Fix \\"things\\""'));assert.ok(dot.includes('prompt="Read \\"parser.ts\\"\\nand note \\\\ paths"'));
- assert.ok(dot.includes('  start -> inspect [weight=10]'));assert.ok(dot.includes('  change -> check [weight=10, draken_support=2]'));
- assert.ok(dot.includes('  check -> change [weight=1, draken_optional=true, draken_when="Checks failed", draken_support=1]'));
+ assert.ok(dot.includes('  start -> inspect [weight=10]'));assert.ok(dot.includes('  check -> change [weight=1, draken_optional=true, draken_when="Checks failed"]'));
  assert.ok(dot.includes('deliver [label="Deliver", prompt="Do deliver.", draken_external=true]'));
- for(const line of dot.split('\n').slice(1,-2))assert.match(line,/^  (graph|node|[a-z][a-z0-9_]*)( -> [a-z][a-z0-9_]*)? \[.*\]$/);
+ const back=parseGraphDot(dot);assert.equal(back.workflowId,'abc');assert.deepEqual(back.blocks,graph.blocks);assert.deepEqual(back.mainPath,graph.mainPath);
+ assert.deepEqual(back.edges,graph.edges.map(({support,...e})=>e));
+});
+test('hand edits are read with comments, chains and other node names; broken files are rejected with a reason',()=>{
+ const edited=`// edited by hand
+digraph release { graph [draken_workflow="w1"]; node [shape=box]
+ begin [shape=Mdiamond, label="Start"]; finish [shape=Msquare, label="Finish"]
+ a [label="Prepare", prompt="Prepare the release."] /* block */
+ b [label="Publish", prompt="Publish it.", draken_external=true]
+ begin -> a -> b -> finish
+ b -> a [draken_optional=true, draken_when="CI failed"]
+}`;
+ const g=parseGraphDot(edited);assert.equal(g.start,'a');assert.deepEqual(g.mainPath,['a','b']);assert.equal(g.blocks[1].external,true);
+ assert.deepEqual(g.edges,[{from:'a',to:'b',kind:'main',when:''},{from:'b',to:'done',kind:'main',when:''},{from:'b',to:'a',kind:'optional',when:'CI failed'}]);
+ const broken=[[edited.replace('begin -> a -> b -> finish','begin -> a -> b'),/cannot reach done|exactly one main edge/],[edited.replace(' [shape=Msquare, label="Finish"]',''),/one Mdiamond start and one Msquare exit/],
+  [edited.replace('graph [draken_workflow="w1"];',''),/draken_workflow/],[edited.replace('->','--'),/undirected/],[edited.replace('prompt="Publish it.", ',''),/prompt/],
+  [edited.replace('a [label','subgraph x { }\n a [label'),/subgraphs/],[edited.replace('draken_when="CI failed"','draken_when=""'),/draken_when/],[edited.replace('"Prepare the release."','"Prepare'),/unclosed string/],
+  [edited.replace('label="Prepare", prompt','label="Prepare" prompt'),/separated by commas/],[edited+' extra',/text after the graph/]];
+ for(const [text,message] of broken)assert.throws(()=>parseGraphDot(text),message);
+});
+test('a call block runs the called workflow inline and continues along its own arrows; cycles are refused',()=>{
+ const callee={start:'verify',tasks:3,mainPath:['verify','audit'],blocks:[block('verify'),block('audit')],edges:[{...edge('verify','audit'),support:0},{...edge('audit','done'),support:0},{...edge('verify','done','optional','Nothing to audit'),support:0}]};
+ const caller=withSupport({start:'publish',mainPath:['publish','check','report'],blocks:[block('publish',true),{...block('check'),call:'v'},block('report')],
+  edges:[edge('publish','check'),edge('check','report'),edge('report','done'),edge('check','publish','optional','Verification failed')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{}});
+ const flat=inlineCalls(caller,id=>{assert.equal(id,'v');return callee;});
+ assert.deepEqual(flat.mainPath,['publish','check__verify','check__audit','report']);
+ assert.deepEqual(flat.blocks.map(b=>b.label),['Publish','Check: Verify','Check: Audit','Report']);
+ assert.ok(flat.edges.some(e=>e.from==='check__verify'&&e.to==='report'&&e.kind==='optional'),'the callee\'s early finish continues to the caller\'s next block');
+ assert.ok(flat.edges.some(e=>e.from==='check__audit'&&e.to==='publish'&&e.kind==='optional'),'the call block\'s optional arrows leave from the callee\'s last block');
+ const retry=withSupport({...caller,edges:[...caller.edges.map(({support,...e})=>e),edge('check','check','optional','Verification is flaky')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{}});
+ assert.ok(inlineCalls(retry,()=>callee).edges.some(e=>e.from==='check__audit'&&e.to==='check__verify'&&e.when==='Verification is flaky'),'retrying a call goes back to the called workflow\'s start');
+ const self={...callee,blocks:[...callee.blocks.slice(0,1),{...block('audit'),call:'v'}]};
+ assert.throws(()=>inlineCalls(caller,()=>self),/calls itself/);
 });

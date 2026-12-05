@@ -156,11 +156,14 @@ test('refresh reports saved-data loading failures without leaving stale rows on 
 test('a learned block graph shows the main path in order, optional arrows with evidence, and blocks off the main path', async ({ page }) => {
   const block = (id: string, label: string, external = false) => ({ id, label, instruction: `${label} <b>as text</b>.`, external });
   const graph = { start: 'restore', tasks: 3, mainPath: ['restore', 'compare'],
-    blocks: [block('restore', 'Restore backup'), block('compare', 'Compare rows'), block('notify', 'Notify owners', true)],
+    blocks: [block('restore', 'Restore backup'), { ...block('compare', 'Compare rows'), call: 'c'.repeat(64) }, block('notify', 'Notify owners', true)],
     edges: [{ from: 'restore', to: 'compare', kind: 'main', when: '', support: 3 }, { from: 'compare', to: 'done', kind: 'main', when: '', support: 2 },
       { from: 'compare', to: 'restore', kind: 'optional', when: 'Rows differ', support: 1 }, { from: 'compare', to: 'notify', kind: 'optional', when: 'Owners asked to be told', support: 0 },
       { from: 'notify', to: 'done', kind: 'main', when: '', support: 0 }] };
-  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot' } }] } }));
+  let rebuilds = 0;
+  await page.route(`**/api/factory/${proposal.id}/graph/rebuild`, route => { rebuilds++; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot',
+    revision: 'r1', outside: [{ id: 'notify', label: 'Notify owners' }], calls: { ['c'.repeat(64)]: 'Compare a restore with its manifest' }, change: 'Learned from saved tasks', updating: false } }] } }));
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 }); await page.goto('/factory');
     await page.locator('.factory-workflow-summary').click();
@@ -172,7 +175,12 @@ test('a learned block graph shows the main path in order, optional arrows with e
     await expect(blocks.getByText('Notify owners · outside effect')).toBeVisible();
     await expect(blocks.getByText('Then Done · not seen in past tasks')).toBeVisible();
     await expect(blocks.getByText('Restore backup <b>as text</b>.')).toBeVisible();
-    await expect(blocks.getByText('verify-a-database-backup.dot')).toBeVisible();
+    await expect(blocks.getByText('Learned from saved tasks · /home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot')).toBeVisible();
+    await expect(blocks.getByText('Runs the saved workflow “Compare a restore with its manifest”.', { exact: false })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
+  expect(rebuilds).toBe(0);
+  const blocks = page.getByRole('region', { name: 'Workflow blocks' });
+  await blocks.getByRole('button', { name: 'Relearn blocks' }).click();
+  await expect(blocks.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
 });

@@ -28,7 +28,8 @@ export const prepareFactoryWorkflow = (id: string, requestId: string, retry: boo
 export const factoryWorkspaces = (signal?: AbortSignal) => request<WorkspacePage>('/factory/workspaces', 'GET', undefined, signal);
 export const workspaceLog = (id: string) => request<{ text: string }>(`/factory/workspaces/${encodeURIComponent(id)}/log`);
 export const saveFactoryExecutionSettings = (maxCalls: number | null) => request<void>('/factory/workspaces/settings', 'POST', { maxCalls });
-export const runWorkspace = (ref: string, requestId: string, workflow: { workflowId: string; inputs: Record<string, string> }) => request<WorkspaceRun>('/factory/workspaces', 'POST', { ref, requestId, ...workflow });
+export const runWorkspace = (ref: string, requestId: string, workflow: { workflowId: string; inputs: Record<string, string>; allow: string[] }) => request<WorkspaceRun>('/factory/workspaces', 'POST', { ref, requestId, ...workflow });
+export const rebuildWorkflowGraph = (id: string) => request<void>(`/factory/${id}/graph/rebuild`, 'POST');
 export const cancelWorkspace = (id: string) => request<void>(`/factory/workspaces/${encodeURIComponent(id)}/cancel`, 'POST');
 export const setup = (refresh = false) => request<{ pi: PiSetupStatus; data_dir: string }>(`/setup${refresh ? '?refresh=1' : ''}`);
 export const preparationUsage = (range: UsageRange, bucket: UsageBucket, model: string, operation: string, signal?: AbortSignal) => {

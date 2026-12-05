@@ -466,3 +466,51 @@ test('an invalid graph is a recorded preparation failure that waits for Retry',a
  controller=new AbortController();await retryWarm();page=await factory();assert.equal(page.proposals[0].graph.status,'ready');
  assert.equal(db.prepare("SELECT retry_state FROM preparation_errors WHERE scope='workflow-graph'").get().retry_state,2);assert.deepEqual(db.prepare('SELECT status FROM workflow_graphs ORDER BY id').all().map(r=>r.status),['failed','completed'],'the failed attempt is kept');
 });
+// A matched task for an established workflow is a comparison receipt that reuses its identity.
+function matchNewTask(proposalId){
+ const db=getDb(),{workflowTaskKeys}=require('../dist/factory/display-store'),known=new Set(workflowTaskKeys(proposalId));
+ const episode=db.prepare("SELECT id episode,revision FROM work_episodes WHERE assembly='reconciled' AND superseded_by IS NULL ORDER BY rowid").all().find(e=>!known.has(JSON.stringify(e)));
+ assert.ok(episode,'history has a task outside the workflow');
+ db.prepare("INSERT INTO process_extractions(id,kind,input_key,recipe_version,model,status,source_dependencies_json,output_json,created_at) VALUES (?,'comparison','k','r','m','completed',?,?,?)")
+  .run('receipt-'+episode.episode.slice(0,8),JSON.stringify({parents:[episode],pair:[0,0]}),JSON.stringify({sameWorkflow:true,assessment:{reuse:proposalId}}),new Date().toISOString());
+ return episode;
+}
+test('a newly matched task that fits the existing blocks keeps the file and revision; only the evidence counts grow',async()=>{
+ history(3);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],before=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
+ const text=fs.readFileSync(before.path,'utf8');matchNewTask(proposal.id);controller=new AbortController();await warm();
+ const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
+ assert.equal(after.kind,'update');assert.equal(after.revision,before.revision);assert.equal(fs.readFileSync(after.path,'utf8'),text,'the workflow file is unchanged');
+ assert.equal(JSON.parse(after.counts_json).tasks,JSON.parse(before.counts_json).tasks+1);assert.match(after.reason,/No change/);
+ assert.deepEqual(calls().filter(c=>c.task==='place_workflow_tasks').length,1);assert.equal(calls().filter(c=>c.task==='amend_workflow_graph').length,0);
+ const count=calls().length;controller=new AbortController();await warm();assert.equal(calls().length,count,'a placed task is not placed again');
+});
+test('a newly matched task with a step no block covers gets the smallest change as a new revision with its reason',async()=>{
+ history(3);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],before=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
+ matchNewTask(proposal.id);
+ // The fake leaves every new step unplaced, then assigns them to one added block reached by an optional arrow.
+ controls({graphPlaceNone:true,graphAmendBlock:{id:'announce',label:'Announce',instruction:'Tell the team.',external:true,from:'work',when:'The team asked to be told',reason:'One new task ended with an announcement.'}});
+ controller=new AbortController();await warm();
+ const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
+ assert.equal(after.kind,'update');assert.notEqual(after.revision,before.revision);assert.equal(after.path,before.path,'same file, new content');assert.equal(after.reason,'One new task ended with an announcement.');
+ const dot=fs.readFileSync(after.path,'utf8');assert.match(dot,/announce \[label="Announce", prompt="Tell the team.", draken_external=true\]/);assert.match(dot,/work -> announce \[weight=1, draken_optional=true/);
+ const page=(await factory()).proposals.find(p=>p.id===proposal.id);assert.deepEqual(page.graph.value.mainPath,['work']);assert.deepEqual(page.graph.outside,[{id:'announce',label:'Announce'}]);assert.equal(page.graph.change,'One new task ended with an announcement.');
+});
+test('a hand edit becomes a new revision when a run next loads the file; a broken edit stops the run start with its reason',async()=>{
+ history();await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],row=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed'").get();
+ const {loadRunGraph}=require('../dist/factory/graph-store');
+ const edited=fs.readFileSync(row.path,'utf8').replace('label="Do the work"','label="Do the work carefully"');fs.writeFileSync(row.path,edited);
+ const loaded=loadRunGraph(proposal.id);assert.equal(loaded.graph.blocks[0].label,'Do the work carefully');assert.equal(loaded.files[0].text,edited);
+ const edit=db.prepare("SELECT * FROM workflow_graphs ORDER BY id DESC").get();assert.equal(edit.kind,'edit');assert.equal(edit.reason,'Edited by hand');assert.equal(edit.revision,loaded.revision);
+ assert.equal((await factory()).proposals[0].graph.value.blocks[0].label,'Do the work carefully');
+ fs.writeFileSync(row.path,edited.replace('start -> work [weight=10]',''));assert.throws(()=>loadRunGraph(proposal.id),/cannot be used: .*start needs exactly one edge/);
+ fs.rmSync(row.path);assert.throws(()=>loadRunGraph(proposal.id),/Workflow file is missing/);
+});
+test('Relearn blocks queues a rebuild that relearns from saved tasks into the same file at the next preparation',async()=>{
+ history();await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],before=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
+ const {requestGraphRebuild}=require('../dist/factory/graph-store');assert.throws(()=>requestGraphRebuild('f'.repeat(64)),/not found/);
+ requestGraphRebuild(proposal.id);assert.equal((await factory()).proposals[0].graph.updating,true);assert.equal(calls().filter(c=>c.task==='group_workflow_blocks').length,1,'requesting starts no work');
+ controller=new AbortController();await warm();
+ const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
+ assert.equal(after.kind,'rebuild');assert.equal(after.path,before.path);assert.equal(calls().filter(c=>c.task==='group_workflow_blocks').length,2);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_graph_requests').get().n,0);assert.equal((await factory()).proposals[0].graph.updating,false);
+});

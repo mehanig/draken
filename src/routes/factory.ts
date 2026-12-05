@@ -3,10 +3,12 @@ import { route, connected } from './http';
 import { readFactory } from '../factory/service';
 import { readWorkspaces, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog } from '../factory/workspace';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
+import { requestGraphRebuild } from '../factory/graph-store';
 const router = Router();
 router.post('/:id/enrichment', route((req, res) => connected(res, async signal => {
   res.json(await prepareWorkflowEnrichment(String(req.params.id), req.body, signal));
 })));
+router.post('/:id/graph/rebuild', route((req, res) => { requestGraphRebuild(String(req.params.id)); res.status(204).end(); }));
 router.post('/workspaces/settings', route((req, res) => { saveExecutionSettings(req.body); res.status(204).end(); }));
 router.get('/workspaces', route(async (_req, res) => { res.json(await readWorkspaces()); }));
 router.get('/workspaces/:id/log', route(async (req, res) => { res.json(await workspaceLog(String(req.params.id))); }));

@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
-const {sessionPlan}=require('../dist/factory-enrichment'),fixtureEnrichment=require('./fixtures/workflow-enrichment.cjs');
+const {sessionPlan}=require('../dist/factory-enrichment'),fixtureEnrichment=require('./fixtures/workflow-enrichment.cjs'),graphs=require('./fixtures/workflow-graph.cjs');
 const {createTools,runAgent}=require('../scripts/factory-workspace/agent.cjs');
 const {target}=require('../scripts/factory-workspace/tool.cjs');
 const workflow={id:'workflow',revision:'1',locationKey:'repo',purpose:'Fix a bug',appliesWhen:'Reproducible bug',method:['Reproduce','Edit','Test and repair'],limitations:[]};
@@ -28,24 +28,45 @@ async function sdkFixture(fn){
 }
 test('provider requests are durably reserved before dispatch and stop at the invocation allowance',async()=>sdkFixture(async dir=>{
  const output=path.join(dir,'run'),controller=new AbortController();
- await assert.rejects(runAgent({directory:output,brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),1),repository:dir,locationKey:'repo',commit:'base'},invoke:async()=>{throw Error('Unexpected tool');},authorize:async()=>{},signal:controller.signal,record:()=>{},maxCalls:1}),/allowance/);
+ await assert.rejects(runAgent({directory:output,brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),1),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{throw Error('Unexpected tool');},authorize:async()=>{},signal:controller.signal,record:()=>{},maxCalls:1}),/allowance/);
  assert.equal(fs.readFileSync(path.join(output,'fixture-provider-calls'),'utf8'),'call\n');const entries=fs.readFileSync(path.join(output,'accounting.jsonl'),'utf8').trim().split('\n').map(JSON.parse);assert.deepEqual(entries.map(e=>e.type),['request','response']);assert.equal(entries[0].call,1);assert.equal(JSON.parse(fs.readFileSync(path.join(output,'result.json'))).modelCalls,1);
 }));
 test('one session accounts for all requests and source failure prevents subsequent provider work',async()=>sdkFixture(async dir=>{
- const common={brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base'},invoke:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2};
+ const common={brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2};
  const result=await runAgent({...common,directory:path.join(dir,'success'),authorize:async()=>{}});assert.equal(result.modelCalls,2);assert.equal(result.completedCalls,2);assert.equal(result.accountingComplete,true);assert.equal(result.sessionId,'fixture-session');const enriched=JSON.parse(fs.readFileSync(path.join(dir,'success/enrichment.json')));assert.deepEqual(enriched,common.brief.enrichment);assert.equal(enriched.guidance.steps.length,3);assert.ok(enriched.requirements.some(s=>s.includes('repair and retest')));
  const failed=path.join(dir,'revoked');await assert.rejects(runAgent({...common,directory:failed,authorize:async()=>{if(fs.existsSync(path.join(failed,'fixture-provider-calls')))throw Error('Source revoked');}}),/revoked/);assert.equal(fs.readFileSync(path.join(failed,'fixture-provider-calls'),'utf8'),'call\n');
 }));
 test('a run with no call limit completes normally',async()=>sdkFixture(async dir=>{
- const brief={...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base'};assert.equal(brief.policy.maxCalls,null);
+ const brief={...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]};assert.equal(brief.policy.maxCalls,null);
  const result=await runAgent({directory:path.join(dir,'unlimited'),brief,invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:null});
  assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
 }));
 test('blocked endpoint remains blocked with confirmed usage',async()=>sdkFixture(async dir=>{
- const result=await runAgent({directory:path.join(dir,'blocked'),brief:{...sessionPlan(workflow,'fixture-blocked','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base'},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
+ const result=await runAgent({directory:path.join(dir,'blocked'),brief:{...sessionPlan(workflow,'fixture-blocked','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
 }));
 test('execution ownership is shared between profiles and interrupted workspace resources block starts',()=>{
  const {claimFactoryExecution}=require('../dist/factory/execution-owner'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'factory-owner-')),prior=process.env.DRAKEN_DATA_DIR;process.env.DRAKEN_DATA_DIR=dir;
  try{const release=claimFactoryExecution('one');assert.throws(()=>claimFactoryExecution('two'),/active/);release();const next=claimFactoryExecution('two');next();for(const folder of ['factory-workspaces','factory-runs']){const run=path.join(dir,folder,'12345678-1234-4234-8234-123456789abc');fs.mkdirSync(path.join(run,'work'),{recursive:true});for(const file of ['request.json','exit.json','work/resources.json'])fs.writeFileSync(path.join(run,file),'{}');assert.throws(()=>claimFactoryExecution('three'),/inspection/);fs.writeFileSync(path.join(run,'work/cleanup.json'),'{"completed":true}');const release=claimFactoryExecution('cleaned');release();fs.writeFileSync(path.join(run,'work/result.json'),'{"status":"blocked"}');const afterBlocked=claimFactoryExecution('after-blocked');afterBlocked();}}
  finally{if(prior===undefined)delete process.env.DRAKEN_DATA_DIR;else process.env.DRAKEN_DATA_DIR=prior;fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+const walk=(dir,name,graph,allow,answers)=>{if(answers)process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify(answers);else delete process.env.FIXTURE_BLOCK_ANSWERS;const events=[];
+ return runAgent({directory:path.join(dir,name),brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph,allow},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:e=>events.push(e),maxCalls:null})
+  .then(result=>({result,events,blocks:fs.readdirSync(path.join(dir,name)).filter(f=>f.startsWith('block-')).sort()}),error=>({error,events}));};
+test('the host walks the graph one block per prompt in one session and offers outside actions only when allowed',async()=>sdkFixture(async dir=>{
+ const held=await walk(dir,'held',graphs.withDelivery(),[]);
+ assert.equal(held.result.status,'completed');assert.deepEqual(held.result.path.map(s=>s.block),['change']);assert.match(held.result.summary,/Path: Change and check > Done/);
+ assert.deepEqual(held.events.filter(e=>e.phase==='block').map(e=>[e.type,e.name]),[['stage-started','Change and check'],['stage-result','Change and check']]);
+ const allowed=await walk(dir,'allowed',graphs.withDelivery(),['publish']);
+ assert.deepEqual(allowed.result.path.map(s=>s.block),['change','publish']);assert.equal(allowed.result.sessionId,'fixture-session');assert.deepEqual(allowed.blocks,['block-1-change.json','block-2-publish.json']);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'allowed','block-1-change.json'),'utf8')).next,'publish');
+}));
+test('a block answer outside the graph, an optional arrow without a reason, or a fourth return stops the run',async()=>sdkFixture(async dir=>{
+ const outside=await walk(dir,'outside',graphs.withDelivery(),[],[{status:'success',next:'publish',summary:'Published anyway'}]);
+ assert.match(outside.error.message,/did not end with a valid status/);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'outside','result.json'),'utf8')).status,'failed');
+ const reasonless=await walk(dir,'reasonless',graphs.withDelivery(),[],[{status:'fail',next:'change',summary:'Tests failed'}]);assert.match(reasonless.error.message,/valid status/);
+ const loop=await walk(dir,'loop',graphs.withDelivery(),[],Array.from({length:4},()=>({status:'fail',next:'change',why:'Tests still fail',summary:'Retrying'})));
+ assert.equal(loop.result.status,'blocked');assert.match(loop.result.summary,/more than 3 times/);assert.equal(loop.result.path.length,4);
+ const notJson=await walk(dir,'text',graphs.single(),[],['Done, all good.']);assert.match(notJson.error.message,/valid status/);
+ delete process.env.FIXTURE_BLOCK_ANSWERS;
+}));

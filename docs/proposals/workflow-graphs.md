@@ -121,11 +121,8 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 - Learning a new workflow: two final-model calls ($0.13–0.17 per workflow in the trials; 11 workflows here). Counting and checks are free.
 - Keeping it current: one call to place new tasks' steps into the existing blocks, and a second only when they show something new.
-- Remove after migration: the v4 guidance format and its run prompt, per-workflow `requirements`, and the free-text delivery input.
+- Enrichment stays: its inputs, review, completion and risks go with the first block as guidance for the whole run. The old whole-workflow run prompt is removed. Outside actions are allowed per run; an enrichment's free-text delivery input, where it has one, is still passed as an ordinary input.
 
 ## Phases
 
-1. **Learn and show.** Learn graphs for saved workflows that have none, save them as DOT files with evidence counts, and show them in Factory. Runs stay as today. **Check:** graphs pass the checks; Factory still opens in under 100 ms and starts no work.
-2. **Keep current.** Place new tasks into existing blocks; change the graph only when they show something new.
-3. **Run by graph.** Parser, one block at a time, main and optional arrows, loop limit, per-block records. **Check:** a validate-only Implement run on a test repository follows the graph's arrows and leaves a record per block.
-4. **Calls between workflows.** Inline shared workflows instead of repeating them. **Check:** Release calls Verify, and they no longer share tasks.
+All four phases are implemented in one change: learn and show; keep current; run by graph; calls between workflows. The trials above are the evidence for the learning prompts. A real-model run through a learned graph to a delivery endpoint has not been demonstrated yet.
