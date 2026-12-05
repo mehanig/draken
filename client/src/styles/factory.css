@@ -27,6 +27,9 @@
 .factory-run-form { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin: 16px 0; }
 .factory-run-form label { display: flex; flex-direction: column; gap: 6px; }
 .factory-run-form input { width: 160px; max-width: 100%; }
+.factory-run-allow { display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--rule, #b5b2a9); padding: 8px 12px; margin: 0; }
+.factory-run-form .factory-run-allow label { flex-direction: row; align-items: center; gap: 8px; }
+.factory-run-form .factory-run-allow input { width: auto; }
 .factory-run { border-top: 1px solid var(--rule); margin-top: 18px; padding-top: 12px; }
 .factory-run .factory-line { flex-wrap: wrap; }
 .factory-run-status { font-size: .85rem; text-transform: capitalize; }
