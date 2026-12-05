@@ -1,6 +1,6 @@
 # Proposal: workflows as learned graphs (Graphviz DOT)
 
-Status: **proposal, not approved.** It changes rules in [the Factory plan](../factory-plan.md); see "Plan changes". Nothing here is implemented except one-off trials on saved data.
+Status: **approved.** The rules are now in [the Factory plan](../factory-plan.md), section 4. This document keeps the reasoning and trial results. Decisions: two learner calls; loop limit 3; files in Draken's data folder; hand edits allowed and checked at run start; a small parser for Attractor's subset.
 
 ## Summary
 
@@ -125,13 +125,7 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Phases
 
-1. **Learn and show.** Learn graphs for saved workflows and show them in Factory with their evidence counts. Runs stay as today. **Check:** graphs pass the step-2 checks; Factory still opens in under 100 ms.
-2. **Run by graph.** One block at a time, main and optional arrows, loop limit, per-block records. **Check:** a validate-only Implement run on a test repository follows the graph's arrows and leaves a record per block.
-3. **Calls between workflows.** Inline shared workflows instead of repeating them. **Check:** Release calls Verify, and they no longer share tasks.
-
-## Open questions
-
-1. **Loop limit.** Proposed: 3 returns to the same block.
-2. **Where files live.** Recommended: Draken's data folder. Committing them as `.draken/workflows/` makes them shareable but means Draken would need a PR to save what it learns.
-3. **Hand edits.** Recommended: allowed, checked at run start.
-4. **Parser.** Recommended: a small parser for Attractor's strict subset rather than a DOT package.
+1. **Learn and show.** Learn graphs for saved workflows that have none, save them as DOT files with evidence counts, and show them in Factory. Runs stay as today. **Check:** graphs pass the checks; Factory still opens in under 100 ms and starts no work.
+2. **Keep current.** Place new tasks into existing blocks; change the graph only when they show something new.
+3. **Run by graph.** Parser, one block at a time, main and optional arrows, loop limit, per-block records. **Check:** a validate-only Implement run on a test repository follows the graph's arrows and leaves a record per block.
+4. **Calls between workflows.** Inline shared workflows instead of repeating them. **Check:** Release calls Verify, and they no longer share tasks.
