@@ -92,7 +92,7 @@ digraph release {
 - For the current block, Draken sends its `prompt`, the run inputs, the main next block and the optional ones with their "when".
 - The agent works the block (as many tool calls as it needs) and ends with `{"status":"success"|"fail","next":"<block>","why":"…"}`. `why` is required when `next` is optional. This uses Attractor's `preferred_label` edge choice.
 - Draken saves `nodes/<block>/status.json` and moves on. A `next` that isn't one of the block's arrows, or an answer that isn't valid JSON, stops the run as failed at that block. No paid re-ask.
-- Returning to the same block more than 3 times ends the run as blocked there (open question 1).
+- Returning to the same block more than 3 times ends the run as blocked there.
 - Optional arrows into blocks with outside effects (`draken_external=true`: publish, deploy) are offered only when the run's inputs ask for that delivery.
 - Statuses and choices are the agent's report, recorded per block: the path a run took becomes visible and resumable, but this is not independent verification.
 
@@ -102,10 +102,10 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Storage
 
-- Files: `~/.draken/workflows/<repo-name>-<key8>/<slug>.dot` (open question 2). New content means a new revision (SHA-256).
+- Files: `~/.draken/workflows/<repo-name>-<key8>/<slug>.dot`. New content means a new revision (SHA-256).
 - Database: pointer, revision, label, goal and Run-form inputs only. Factory reads this table and never the files, so it stays under 100 ms.
 - Each run keeps its own copy (`work/workflow.dot`); run history never depends on the current file.
-- Hand edits (open question 3) are checked at run start, which reads the file anyway, and saved as a new revision.
+- Hand edits are checked at run start, which reads the file anyway, and saved as a new revision.
 
 ## Plan changes this needs
 
