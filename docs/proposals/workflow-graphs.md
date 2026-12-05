@@ -14,32 +14,36 @@ Today a workflow is `factory-workflow-enrichment-v4` JSON. The whole thing goes 
 
 ## How the graph is learned
 
-1. **The learner (one final-model call per workflow)** reads the workflow's purpose and every past task's steps in order. It returns the blocks with instructions, which block each step belongs to, the start block, and the arrows: exactly one main arrow per block and any optional arrows, each with a short "when".
-2. **Draken checks that it can run** (no model): every step assigned, one main arrow per block, every block reachable from start, every block able to reach Done. A graph that fails is rejected like any other invalid output.
-3. **Draken records evidence** (no model): for each arrow, how many past tasks went that way. Counts are saved on the arrow (`draken_support`); they don't remove anything. Transitions that tasks show but the graph doesn't draw are recorded too.
+Decided: **two learner calls, with the evidence in between** (option B).
 
-## Trial on saved data
+1. **Group (model call 1).** The final model reads the workflow's purpose and every past task's steps in order. It returns the blocks with instructions, which block each step belongs to, and which blocks have outside effects. It does not order anything.
+2. **Count (Draken, no model).** For each task, Draken writes its steps as blocks and counts how many tasks went directly from block A to block B, where tasks with a recorded beginning started, and where tasks ended.
+3. **Draw (model call 2).** The model gets the blocks and the counts and returns the start block and the arrows: one **main arrow** per block, and **optional arrows** with a short "when". The main path, followed from start, is one normal complete run: it reaches Done without repeating a block. Going back, retrying and skipping ahead are optional arrows. The learner decides; it may add arrows no task shows when the procedure needs them.
+4. **Check (Draken, no model).** Every step placed in a block, one main arrow per block, the main path reaches Done without repeating a block, every block reachable from start and able to reach Done. A graph that fails is rejected like any other invalid output.
+5. **Evidence (Draken, no model).** Each arrow keeps how many past tasks took it (`draken_support`). Nothing is removed because of a count.
 
-One final-model call per workflow, against the author's database. Script outside the repository; nothing saved.
+## Trials on saved data
 
-| Workflow | Tasks | Steps | Blocks | Arrows (main + optional) | Arrows no task shows | Cost |
-|---|---|---|---|---|---|---|
-| Implement and validate | 14 | 131 | 9 | 27 (9 + 18) | 7 | $0.19 |
-| Release Draken | 8 | 50 | 9 | 25 (9 + 16) | 14 | $0.13 |
+Final-model calls against the author's database; scripts outside the repository; nothing saved. Total spent on all trials: $1.08.
 
-Both graphs passed the checks in step 2. What the evidence counts showed:
+| | Implement (14 tasks, 131 steps) | Release (8 tasks, 50 steps) |
+|---|---|---|
+| **One call** (learner without counts), $0.32 for both | Main path: inspect, define scope, implement, prepare tests, validate, report. Missed the two most common real moves: inspect then implement (9 tasks) and implement then deliver (7). 7 arrows no task took | Main path matched history. 14 arrows no task took |
+| **Two calls, main arrow by frequency**, $0.30 | Nothing seen in 3+ tasks missed; 3 arrows no task took. But the main arrows looped (validate back to implement, 5 tasks) and never reached Done | Main path skipped updating materials and validation (seen in 1 task) |
+| **Two calls, main path must be a complete run** (current), $0.27 | Main path: inspect, plan, implement, write tests, validate, report. All real moves drawn; the most common ones (inspect then implement, implement then validate, 9 tasks each) are optional. 3 arrows no task took | Main path: confirm scope, update materials, validate, deliver, monitor, verify, report. Middle arrows seen in 2–6 tasks. 11 arrows no task took |
 
-- **Release mostly matches history.** Main path: prepare, validate, deliver, track CI, verify package, report (4–5 of 8 tasks for the middle arrows). Website and local deployment are optional arrows, each seen in real tasks.
-- **Implement's main path is a textbook order, not the observed one.** The learner chose inspect, define scope, implement, prepare tests, validate, report. The most common real transitions are inspect then implement (9 of 14 tasks) and implement then repository delivery (7); the learner drew neither. Implement then validate (9) became optional.
-- **The learner adds plausible arrows nobody took**: 7 in Implement and 14 in Release, such as "CI failed, go back to validate" (sensible) and a "Resolve access requirements" block no task used.
+What this shows:
 
-So the learner produces runnable graphs, but without the evidence in front of it, it partly describes how the work *should* go rather than how it *did* go. Open question 1 covers what to do about that.
+- **With the counts in front of it, the learner no longer misses what most tasks did.** In both final graphs, every transition seen in 3 or more tasks is drawn.
+- **Release's main path now matches the real sequence.**
+- **Implement's main path is still a "complete run" in the textbook sense.** Many real tasks went straight from inspect to implement and skipped planning and test writing. Those moves are present, but optional. Open question 1.
+- **Grouping is not stable between calls.** The three Implement runs produced different block sets (for example "commit local changes" appeared only once). Re-learning a workflow will change its graph, so each learned graph is saved as a new revision and runs keep the one they used.
 
 ## File format
 
 One file per workflow. Attractor rules: one `digraph`, bare node IDs, `Mdiamond` start, `Msquare` end, `->` edges, quoted strings. The main arrow has a higher `weight` (Attractor's preference among eligible edges). Draken attributes start with `draken_`.
 
-Part of the Release file from the trial, instructions shortened:
+Part of the Release file from the final trial, instructions shortened:
 
 ```dot
 digraph release {
@@ -47,25 +51,27 @@ digraph release {
   node [shape=box, thread_id="run"]
   start [shape=Mdiamond, label="Start"]
   done [shape=Msquare, label="Done"]
-  prepare_release [label="Confirm scope and prepare", prompt="Confirm release contents, version, branch, tag, accepta…"]
-  validate_release [label="Validate release changes", prompt="Review the diff and run applicable project tests, websi…"]
-  publish_release [label="Deliver release changes", prompt="Perform only the authorized delivery: confirm required…", draken_external=true]
-  monitor_release [label="Track release CI", prompt="Find the CI run matching the release commit and tag, in…"]
-  deliver_website [label="Deliver and check website", prompt="When website delivery is requested, run the supported s…", draken_external=true]
-  verify_package [label="Verify published artifacts", prompt="Using authorized access, check the matching release ent…"]
-  deploy_local [label="Update local server", prompt="Only when requested, back up existing application data…", draken_external=true]
-  check_access [label="Resolve access requirements", prompt="Check whether the required authorized access mechanism…"]
-  report_results [label="Report observed results", prompt="Report validation, publication, package verification, w…"]
-  start -> prepare_release [weight=10]
-  validate_release -> publish_release [label="Deliver release changes", weight=10, draken_support="4 of 8"]
-  publish_release -> monitor_release [label="Track release CI", weight=10, draken_support="5 of 8"]
-  monitor_release -> verify_package [label="Verify published artifacts", weight=10, draken_support="2 of 8"]
-  monitor_release -> deliver_website [label="Deliver and check website", draken_optional=true, draken_when="website delivery is requested", draken_support="3 of 8"]
-  monitor_release -> validate_release [label="Validate release changes", draken_optional=true, draken_when="CI failure requires correction and revalidation", draken_support="0 of 8"]
-  verify_package -> report_results [label="Report observed results", weight=10, draken_support="1 of 8"]
-  verify_package -> deploy_local [label="Update local server", draken_optional=true, draken_when="local deployment is requested and package checks pass", draken_support="1 of 8"]
+  confirm_scope_and_access [label="Confirm scope and access", prompt="Confirm the requested endpoint, release target, reposit…"]
+  update_release_materials [label="Update release materials", prompt="Align version metadata, release notes, documentation, s…"]
+  validate_release_changes [label="Validate release changes", prompt="Review the diff and run applicable tests, builds, and p…"]
+  deliver_release [label="Deliver the release", prompt="Carry out only the authorized delivery actions after re…", draken_external=true]
+  monitor_delivery [label="Monitor delivery", prompt="Inspect the matching release and deployment runs, job r…"]
+  verify_delivered_artifacts [label="Verify delivered artifacts", prompt="Check release entries, registry metadata, distribution…"]
+  deploy_local_server [label="Deploy the local server", prompt="Only when requested, back up existing application data…", draken_external=true]
+  report_results [label="Report results", prompt="Report validation, publication, artifact verification,…"]
+  start -> confirm_scope_and_access [weight=10]
+  confirm_scope_and_access -> update_release_materials [label="Update release materials", weight=10, draken_support="0 of 8"]
+  update_release_materials -> validate_release_changes [label="Validate release changes", weight=10, draken_support="2 of 8"]
+  validate_release_changes -> deliver_release [label="Deliver the release", weight=10, draken_support="3 of 8"]
+  deliver_release -> monitor_delivery [label="Monitor delivery", weight=10, draken_support="6 of 8"]
+  monitor_delivery -> verify_delivered_artifacts [label="Verify delivered artifacts", weight=10, draken_support="2 of 8"]
+  verify_delivered_artifacts -> report_results [label="Report results", weight=10, draken_support="1 of 8"]
+  deploy_local_server -> verify_delivered_artifacts [label="Verify delivered artifacts", weight=10, draken_support="1 of 8"]
   report_results -> done [label="Done", weight=10, draken_support="0 of 8"]
-  // … 16 more arrows
+  confirm_scope_and_access -> deliver_release [label="Deliver the release", draken_optional=true, draken_when="Release is already validated and delivery is authorized", draken_support="1 of 8"]
+  deliver_release -> verify_delivered_artifacts [label="Verify delivered artifacts", draken_optional=true, draken_when="Delivery already has a recorded successful conclusion", draken_support="4 of 8"]
+  monitor_delivery -> deliver_release [label="Deliver the release", draken_optional=true, draken_when="An authorized retry or remaining delivery step is needed", draken_support="4 of 8"]
+  // … 12 more optional arrows
 }
 ```
 
@@ -102,7 +108,7 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Migration and cost
 
-- One final-model call per workflow ($0.13–0.19 in the trial; 11 workflows here), or two if open question 1 picks the two-step option.
+- Two final-model calls per workflow ($0.13–0.17 per workflow in the trials; 11 workflows here). Counting and checks are free.
 - Remove after migration: the v4 guidance format and its run prompt, per-workflow `requirements`, and the free-text delivery input.
 
 ## Phases
@@ -113,7 +119,7 @@ Implement's delivery blocks overlap the saved PR and Release workflows, and Rele
 
 ## Open questions
 
-1. **Should the learner see the evidence first?** In the trial it drew Implement's textbook order and missed the two most common real transitions. Option A: keep one call and show the counts only to you. Option B: two calls. First the learner groups steps into blocks; Draken counts the real transitions; then the learner draws the arrows with those counts in front of it. It still decides, and can still add arrows nobody took, but it can't miss what happened in 9 of 14 tasks without noticing. Costs one more call per workflow.
+1. **What should Implement's main path be?** The learner picks "inspect, plan, implement, write tests, validate, report" as the complete run, while most real tasks went inspect, implement, validate. Either is runnable: the other path is available as optional arrows. Options: accept the learner's choice; or tell it the main path should follow the most common real order when one exists.
 2. **Loop limit.** Proposed: 3 returns to the same block.
 3. **Where files live.** Recommended: Draken's data folder. Committing them as `.draken/workflows/` makes them shareable but means Draken would need a PR to save what it learns.
 4. **Hand edits.** Recommended: allowed, checked at run start.
