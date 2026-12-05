@@ -70,3 +70,10 @@ test('a block answer outside the graph, an optional arrow without a reason, or a
  const notJson=await walk(dir,'text',graphs.single(),[],['Done, all good.']);assert.match(notJson.error.message,/valid status/);
  delete process.env.FIXTURE_BLOCK_ANSWERS;
 }));
+test('an outside-effect start block runs only when the run allows it',async()=>sdkFixture(async dir=>{
+ const graph=graphs.single();graph.blocks[0].external=true;
+ const held=await walk(dir,'held-start',graph,[]);
+ assert.equal(held.result.status,'blocked');assert.match(held.result.summary,/"Do the work" is an outside action this run does not allow/);assert.deepEqual(held.result.path,[]);
+ assert.equal(fs.existsSync(path.join(dir,'held-start','fixture-provider-calls')),false,'no prompt was sent');
+ const allowed=await walk(dir,'allowed-start',graph,['work']);assert.equal(allowed.result.status,'completed');assert.deepEqual(allowed.result.path.map(s=>s.block),['work']);
+}));

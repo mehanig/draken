@@ -102,10 +102,15 @@ async function attempt<T>(proposal: Proposal, kind: string, owner: Owner, model:
   }
 }
 
-/** Two calls from saved task records: group steps into blocks (other saved workflows may be called), then draw arrows with counts. */
+/** Two calls from saved task records: group steps into blocks (other saved workflows may be called), then draw arrows with counts.
+ * A rebuild uses every saved task of the workflow: its original evidence, tasks placed since, and matches still waiting. */
 function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, model: string, ask: Ask, signal: AbortSignal) {
+  const original = workflowTaskKeys(proposal.id), prior = kind === 'rebuild' ? latest(proposal.id) : undefined, pending = prior ? newTasks(proposal, prior) : { keys: [], receipts: [] };
+  const extra = [...(prior ? JSON.parse(prior.task_keys_json) as string[] : []), ...pending.keys].filter((key, i, all) => !original.includes(key) && all.indexOf(key) === i);
+  const receipts = [...(prior ? JSON.parse(prior.receipts_json) as string[] : []), ...pending.receipts];
   return attempt(proposal, kind, owner, model, signal, async (call, id) => {
-    const workflow = workflowOf(proposal)!, tasks = graphTasks(proposal.evidence), subject = { purpose: workflow.purpose, method: workflow.method };
+    const evidence = [...proposal.evidence, ...extra.map(key => savedTaskInput(JSON.parse(key)))];
+    const workflow = workflowOf(proposal)!, tasks = graphTasks(evidence), subject = { purpose: workflow.purpose, method: workflow.method };
     const others = learnable().filter(p => p.id !== proposal.id && p.location.path === proposal.location.path && latest(p.id));
     const calls = new Map(others.map((p, i) => [`W${i + 1}`, p.id]));
     const grouping = validateGrouping(await call({ task: 'group_workflow_blocks', stage: 'workflow_graph', workflow: subject, tasks,
@@ -115,15 +120,17 @@ function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, mode
     const graph = validateGraph(await call({ task: 'draw_workflow_graph', stage: 'workflow_graph', workflow: subject, blocks: grouping.blocks, counts }, GRAPH_DRAW_PROMPT), grouping, counts);
     const dot = renderGraphDot(graph, { label: workflow.purpose, workflowId: proposal.id }), previous = latest(proposal.id);
     const file = writeFile(proposal, dot, previous?.path || undefined);
-    saveRow(id, graph, counts, file, digest(dot), workflowTaskKeys(proposal.id), [], kind === 'rebuild' ? 'Rebuilt from all saved tasks' : 'Learned from saved tasks');
+    saveRow(id, graph, counts, file, digest(dot), [...original, ...extra], receipts, kind === 'rebuild' ? 'Rebuilt from all saved tasks' : 'Learned from saved tasks');
     getDb().prepare('DELETE FROM workflow_graph_requests WHERE workflow_id=?').run(proposal.id);
   }, ask);
 }
 
 /** New tasks go into the existing blocks. Nothing new keeps the file and revision; otherwise the smallest change is saved. */
 function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, run: number, model: string, ask: Ask, signal: AbortSignal) {
+  // A hand edit is saved first, so the update that builds on it is the newest revision.
+  const row = reconcile(found.row);
   return attempt(proposal, 'update', { table: 'background_runs', id: run }, model, signal, async (call, id) => {
-    const row = reconcile(found.row), graph: WorkflowGraph = JSON.parse(row.graph_json!), prior: GraphCounts = JSON.parse(row.counts_json!);
+    const graph: WorkflowGraph = JSON.parse(row.graph_json!), prior: GraphCounts = JSON.parse(row.counts_json!);
     const tasks = graphTasks(found.keys.map(key => savedTaskInput(JSON.parse(key))), prior.tasks + 1);
     const keys = [...JSON.parse(row.task_keys_json) as string[], ...found.keys], receipts = [...JSON.parse(row.receipts_json) as string[], ...found.receipts];
     if (!tasks.some(task => task.steps.length)) {

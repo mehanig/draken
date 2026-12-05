@@ -468,7 +468,9 @@ test('an invalid graph is a recorded preparation failure that waits for Retry',a
 });
 // A matched task for an established workflow is a comparison receipt that reuses its identity.
 function matchNewTask(proposalId){
- const db=getDb(),{workflowTaskKeys}=require('../dist/factory/display-store'),known=new Set(workflowTaskKeys(proposalId));
+ const db=getDb(),{workflowTaskKeys}=require('../dist/factory/display-store'),graph=db.prepare("SELECT task_keys_json FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposalId);
+ const matched=db.prepare("SELECT json_extract(source_dependencies_json,'$.parents[0]') parent FROM process_extractions WHERE id LIKE 'receipt-%'").all().map(r=>JSON.stringify(JSON.parse(r.parent)));
+ const known=new Set([...workflowTaskKeys(proposalId),...(graph?JSON.parse(graph.task_keys_json):[]),...matched]);
  const episode=db.prepare("SELECT id episode,revision FROM work_episodes WHERE assembly='reconciled' AND superseded_by IS NULL ORDER BY rowid").all().find(e=>!known.has(JSON.stringify(e)));
  assert.ok(episode,'history has a task outside the workflow');
  db.prepare("INSERT INTO process_extractions(id,kind,input_key,recipe_version,model,status,source_dependencies_json,output_json,created_at) VALUES (?,'comparison','k','r','m','completed',?,?,?)")
@@ -513,4 +515,29 @@ test('Relearn blocks queues a rebuild that relearns from saved tasks into the sa
  const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
  assert.equal(after.kind,'rebuild');assert.equal(after.path,before.path);assert.equal(calls().filter(c=>c.task==='group_workflow_blocks').length,2);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_graph_requests').get().n,0);assert.equal((await factory()).proposals[0].graph.updating,false);
+});
+test('a hand edit and a new match in the same preparation: the update builds on the edit and is the newest revision',async()=>{
+ history(3);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0];
+ const row=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
+ fs.writeFileSync(row.path,fs.readFileSync(row.path,'utf8').replace('label="Do the work"','label="Do the work carefully"'));matchNewTask(proposal.id);
+ controller=new AbortController();await warm();
+ const rows=db.prepare("SELECT kind,task_keys_json,receipts_json,graph_json FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").all(proposal.id);
+ assert.deepEqual(rows.map(r=>r.kind),['update','edit','learn']);assert.equal(JSON.parse(rows[0].receipts_json).length,1);
+ assert.equal(JSON.parse(rows[0].task_keys_json).length,JSON.parse(rows[1].task_keys_json).length+1);assert.equal(JSON.parse(rows[0].graph_json).blocks[0].label,'Do the work carefully');
+ const placed=calls().filter(c=>c.task==='place_workflow_tasks').length;controller=new AbortController();await warm();
+ assert.equal(calls().filter(c=>c.task==='place_workflow_tasks').length,placed,'the matched task is not placed again');
+});
+test('Relearn blocks rebuilds from every saved task: original evidence, tasks placed since, and matches still waiting',async()=>{
+ history(4);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0];
+ const latest=()=>db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
+ const original=JSON.parse(latest().task_keys_json).length;
+ const placed=matchNewTask(proposal.id);controller=new AbortController();await warm();assert.equal(latest().kind,'update');
+ const waiting=matchNewTask(proposal.id);
+ const {requestGraphRebuild}=require('../dist/factory/graph-store');requestGraphRebuild(proposal.id);
+ const before=calls().length;controller=new AbortController();await warm();const rebuilt=latest();
+ assert.equal(rebuilt.kind,'rebuild');assert.deepEqual(JSON.parse(rebuilt.task_keys_json).slice(original),[JSON.stringify(placed),JSON.stringify(waiting)]);
+ assert.equal(JSON.parse(rebuilt.receipts_json).length,2);assert.equal(JSON.parse(rebuilt.counts_json).tasks,original+2);
+ assert.equal(calls().slice(before).find(c=>c.task==='group_workflow_blocks').graph_tasks,original+2,'grouping sees every saved task');
+ const placements=calls().filter(c=>c.task==='place_workflow_tasks').length;controller=new AbortController();await warm();
+ assert.equal(calls().filter(c=>c.task==='place_workflow_tasks').length,placements,'nothing is placed again after the rebuild');
 });
