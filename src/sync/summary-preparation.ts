@@ -21,6 +21,7 @@ const operations: Record<string, string> = {
   reconstruct_task: 'Task reconstruction', review_task_reconstruction: 'Task reconstruction review',
   prepare_workflow_process: 'Workflow extraction', enrich_workflow: 'Workflow preparation',
   group_workflow_blocks: 'Workflow graph learning', draw_workflow_graph: 'Workflow graph learning',
+  place_workflow_tasks: 'Workflow graph update', amend_workflow_graph: 'Workflow graph update',
   sources: 'Original history check', finalization: 'Completing preparation',
 };
 const operationName = (task: string) => operations[task] || 'Model preparation';
