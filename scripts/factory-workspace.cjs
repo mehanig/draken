@@ -50,9 +50,9 @@ async function main(){
  const docker=(args,options={})=>processCall(binary,['--host',host,...args],{...options,env:{PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR}});
  const prefix='draken-workspace-'+crypto.randomUUID(),container=prefix+'-worker',volume=prefix+'-files';
  save('resources.json',{prefix,container,volume,exporter:prefix+'-export'});
- const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false;
+ const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false,workerError;
  const accounting=()=>{const file=path.join(output,'agent/status.json');if(!fs.existsSync(file))return {};try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return {modelCalls:null,accountingComplete:false};}};
- const receive=event=>{record(event);if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;};
+ const receive=event=>{record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;};
  try{
   source=await snapshot(repo,ref,controller.signal);save('source.json',{repo,ref,locationKey:source.locationKey,commit:source.commit,objectFormat:source.objectFormat,fileCount:source.fileCount,packSHA256:crypto.createHash('sha256').update(source.pack).digest('hex'),uncommittedIncluded:false,historyIncluded:true});fs.writeFileSync(path.join(output,'source.pack'),source.pack,{mode:0o600,flag:'wx'});
   if(!Object.hasOwn(source.files,'.draken/environment.json'))throw Error('Missing required file: .draken/environment.json. Add and commit it to the selected branch or commit before running repository checks.');
@@ -79,7 +79,8 @@ async function main(){
     for(const [name,skill] of skills)await docker(['cp',skill.source===skill.filePath?skill.filePath:skill.source+'/.',`${container}:/workspace/skills/${name}${skill.source===skill.filePath?'/'+skill.file:''}`],{signal:controller.signal,timeout:120000});
     record({type:'stage-result',name:'Copy skills',code:0});
    }
-   const input={commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment};
+   const continued=path.join(path.dirname(path.resolve(briefFile)),'continue.patch');
+   const input={commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:fs.readFileSync(continued,'utf8')}:{})};
    await docker(['exec','-i',container,'node','/factory/worker.cjs'],{signal:controller.signal,timeout:900000,limit:64_000_000,input:JSON.stringify(input),onLine:line=>receive(JSON.parse(line))});
    record({type:'stage-started',name:'Run workflow',phase:'agent'});
    const agent=await runAgent({directory:path.join(output,'agent'),sessionDirectory:authorization.sessionDirectory,brief:authorization.brief,ref,environment,signal:controller.signal,record,skills,maxCalls:authorization.brief.policy.maxCalls,authorize:()=>authorization.authorize(controller.signal),invoke:async(request,signal)=>{
@@ -87,7 +88,7 @@ async function main(){
    }});
    modelCalls=agent.modelCalls;record({type:'stage-result',name:'Run workflow',phase:'agent',status:agent.status,code:agent.status==='completed'?0:1});
    outcome={status:agent.status,detail:agent.summary,commit:source.commit,image,modelCalls,sessionId:agent.sessionId,summary:agent.summary,output};
- }catch(error){outcome={status:controller.signal.aborted?'cancelled':'failed',detail:error.message,modelCalls,output,...accounting()};save('failure.json',outcome);}
+ }catch(error){outcome={status:controller.signal.aborted?'cancelled':'failed',detail:workerError||error.message,modelCalls,output,...accounting()};save('failure.json',outcome);}
  finally{
   if(checkoutComplete){
    const exporter=prefix+'-export';resources.push(['container',exporter]);

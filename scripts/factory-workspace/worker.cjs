@@ -29,6 +29,13 @@ async function main(request){
   const patch=await checked([...git,'diff','--cached','--binary',request.commit,'--'],root);
   emit({type:'patch',base:request.commit,patch});return;
  }
+ if(request.changes){
+  // The previous run of the same request left these uncommitted changes; this run continues from them.
+  emit({type:'stage-started',name:"Apply the previous run's changes"});
+  const applied=await command(['git','apply','--binary','--whitespace=nowarn'],root,request.changes);
+  emit({type:'stage-result',name:"Apply the previous run's changes",...applied});
+  if(applied.code!==0)throw Error(`The previous run's changes no longer apply to ${request.commit.slice(0,12)}: ${(applied.stderr||applied.reason).trim().slice(0,500)}`);
+ }
  for(const step of request.environment.setup){
   const cwd=fs.realpathSync(path.resolve(root,step.cwd||'.'));if(cwd!==root&&!cwd.startsWith(root+'/'))throw Error('Command directory escapes checkout');
   emit({type:'stage-started',name:step.name,phase:'setup'});

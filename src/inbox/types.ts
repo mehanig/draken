@@ -13,7 +13,9 @@ export interface InboxEvent {
   id: number; author: 'user' | 'factory'; createdAt: string; text: string; costUsd: number | null;
   kind: 'reply' | 'question' | 'declined' | 'no_workflow' | 'cannot_start' | 'selected' | 'queued' | 'started' | 'finished' | 'failed' | 'interrupted' | 'cancelled';
   data: { workflowId?: string; workflowName?: string; ref?: string; inputs?: Record<string, string>; allow?: string[]; note?: string;
-    runId?: string; status?: string; closest?: { id: string; name: string }[] };
+    runId?: string; status?: string; closest?: { id: string; name: string }[];
+    /** The earlier run of this message whose changes the next run starts from. */
+    continueFrom?: string };
 }
 export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   /** The message's latest run; the page shows it as the Runs tab does. */

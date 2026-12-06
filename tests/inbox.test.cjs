@@ -142,3 +142,15 @@ test('connector and manual API accept missing titles without adding a title to s
  assert.equal((await call('/connectors/inbox-manual/messages',{requestId:randomUUID(),request:''})).status,400);
  assert.equal((await call('/connectors/inbox-manual/messages',{requestId:randomUUID(),title:'x'.repeat(201),request})).status,400);
 });
+test('the next run in a thread continues from the previous run: its commit, its changes, no questions about branches',async()=>{
+ start();const id=send('Add CSV export','Implement CSV export of History.');await settled(id,'running');
+ const first=calls().filter(c=>c.task==='select_workflow_run').at(-1);assert.ok('default_branch' in first,'selection knows the default branch');assert.equal(first.continues_run,undefined);
+ Object.assign(started[0].run,{commit:'a'.repeat(40),patchBytes:120,detail:'Export added; tests pass.'});started[0].options.onFinished({...started[0].run,status:'completed'});await settled(id,'completed');
+ start({ref:'whatever'});inbox.reply(id,'Commit this to a new branch and open a PR to master.');await settled(id,'running');
+ const next=calls().filter(c=>c.task==='select_workflow_run').at(-1);assert.deepEqual(next.continues_run,{run:started[0].run.id,commit:'a'.repeat(40),summary:'Export added; tests pass.'});
+ assert.equal(started[1].body.continueFrom,started[0].run.id);assert.equal(started[1].body.ref,'a'.repeat(40),'it starts on the earlier run\'s commit, whatever ref selection gave');
+ const thread=await inbox.readThread(id);assert.match(thread.events.filter(e=>e.kind==='selected').at(-1).text,new RegExp(`continuing run ${started[0].run.id.slice(0,8)} with its changes \\(commit aaaaaaaa\\)`));
+ // A run that left no changes is not continued.
+ Object.assign(started[1].run,{commit:'b'.repeat(40),patchBytes:0});started[1].options.onFinished({...started[1].run,status:'blocked'});await settled(id,'blocked');
+ start({ref:'master'});inbox.reply(id,'Try once more.');await settled(id,'running');assert.equal(started[2].body.continueFrom,undefined);assert.equal(started[2].body.ref,'master');
+});
