@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- Each saved workflow is learned as a graph of blocks (inspect, change, check, deliver…) from its past tasks and saved as a Graphviz DOT file in `~/.draken/workflows/`. One main arrow per block is the normal complete run; optional arrows cover going back, shortcuts and delivery steps only some runs request. Each arrow keeps how many past tasks took it. A block can call another saved workflow.
+- Factory draws each workflow's graph; steps and guidance fold away. **Relearn blocks** rebuilds a graph from all its saved tasks.
+- Graphs stay stable: newly matched tasks are placed into existing blocks, and the graph changes only when they show something new, as a new revision with its reason. Hand edits to the file are checked when a run starts.
+- Runs go one block at a time in the same agent session. Only the graph's arrows are accepted; any block can stop the run and report why; outside actions (push, publish, deploy) run only when the run allows them (checkboxes in the Run form, or what a chat request authorizes).
+- Upgrading: the first background preparation learns graphs for existing saved workflows (two final-model calls per workflow, plus placing already matched tasks; about $2 for 13 workflows on the author's data). Runs need learned blocks, like they need enrichment. New tables are added automatically; existing data is unchanged. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.15.14
 
 - Workflow learning's task rebuilds cost about half as much: other candidate fragments carry 2 short excerpts (the user's request and the fragment's own report) instead of 12, and each request stays under about 32,000 tokens. On 30 replayed real rebuilds the decisions were identical.
