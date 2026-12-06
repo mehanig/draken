@@ -1,6 +1,6 @@
 {
   "name": "draken",
-  "version": "0.16.4",
+  "version": "0.17.0",
   "description": "Read-only summaries and discussion of your coding-agent sessions",
   "main": "dist/server.js",
   "bin": {

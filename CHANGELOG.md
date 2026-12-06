@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.0
+
+- **Inbox.** A new page collects requests for work from connectors (`src/connectors/`); the first one is **Manual**, a New message form in the Inbox. Factory picks up every message automatically: it chooses a saved workflow (the same selection chat uses), asks in the message's thread when something is missing, and starts the run. The thread shows the chosen workflow and its cost, questions and replies, the run with its route, and the result. One run at a time: waiting messages show their place ("Queued · 2nd") and start automatically when any run ends. Work that cannot start says why: **Needs workflow** (none fits, or it is still being prepared) or **Can't start** (Factory setup or sign-in missing). Reply, Retry and Cancel work in the thread; after a restart nothing paid is replayed. The topbar Inbox button shows messages that need you and whether Factory is working. Title is optional. Runs need dashboard sign-in, so local mode cannot start them.
+- **Workflows that call each other.** A block that runs another saved workflow now names it and opens it on click. Calls can no longer go in a circle: every graph save is checked. A graph saved earlier with a circle shows "Calls go in a circle", is marked Can't run and is not selected until relearned.
+- **Run graphs** fold called workflows a run never entered into one box, and frame the ones it went through. Workflow and run graphs open **full screen**.
+- **Skills** are kept only when the history actually calls them; names the model labelled a skill (such as a test tool) are dropped, also from graphs saved earlier.
+- When the requested branch is not listed but one listed branch is clearly meant, selection uses it instead of asking again.
+- **better-sqlite3 12.11.1**, with prebuilt binaries for Node 22 and 26. Draken's own run environment uses Microsoft's Playwright image (Node 26 with browsers), so runs on the Draken repository can execute browser tests.
+- New Inbox tables are created on start; existing data is unchanged. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.16.4
 
 - Opening a run on Factory's Runs tab draws the graph that run used with its route: arrows taken in order, visited blocks by result (and how often), a Stopped node when the agent stopped and reported, the current block while running, and unused parts greyed out. Runs from before graphs show no drawing.
