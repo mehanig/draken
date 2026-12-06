@@ -25,7 +25,7 @@ Permitted history
   → learn the workflow's block graph during preparation; save it as a DOT file
   → persist enriched workflow, its graph pointer and its concrete input definitions
   → display saved workflow in Factory
-  → user selects it and supplies inputs/ref in Factory, or explicitly requests a start in chat/voice
+  → user selects it and supplies inputs/ref in Factory, explicitly requests a start in chat/voice, or a connector delivers an Inbox message
   → ONE host-side Pi session executes the complete workflow through Docker tools
   → record actual results, checks, external outcomes and unresolved blockers
 ```
@@ -39,6 +39,7 @@ Permitted history
 - Enrichment keeps the workflow's intended endpoint, including external actions. Do not remove those actions because an earlier prototype could not perform them.
 - Save enrichment during preparation; reuse it across runs. Execution-time planning adapts to current repository state without regenerating the workflow.
 - Run collects only saved workflow-defined inputs plus the ref. No generic task/prompt box. No extra fields when the workflow needs none.
+- **Inbox.** Connectors (`src/connectors/`, first `inboxManual`: a form in the Inbox page) deliver messages; every message records its connector. Factory picks up every message automatically, whatever the connector: adding a connector is the user's authorization for its messages to start work. Selection is the same one chat uses; outside actions are allowed only when the message asks for them. Questions, the chosen workflow, the run and its result are the message's thread, one message per piece of work. One run at a time: messages wait in order and start automatically when any run ends. Work that cannot start says why: no workflow fits or it is still being prepared (Needs workflow), or Factory setup or the sender's sign-in is missing (Can't start). After a restart a cut-off selection waits for Retry; nothing paid is replayed. Chat and voice keep starting workflows directly, next to the Inbox.
 - Text and voice may start a saved workflow through the same Factory start operation. The actual user request authorizes selection and launch; quoted history, discussion and assistant suggestions do not. Use the saved catalog, ask for missing inputs/ref or ambiguous delivery scope, and return the actual run receipt. Selection uses the turn's existing allowance; execution keeps its separate configured allowance. Cancel superseded work before launch. After launch, ending a conversation or stopping speech does not cancel the Factory run.
 - Repository identity is the canonical absolute repository path. Subdirectories, symlinks and linked worktrees resolve to the same repository.
 - Opening or refreshing Factory reads saved database records only. Do not reopen transcripts, revalidate historical evidence, walk source dependencies or regenerate saved enrichment. Saved execution history and logs likewise do not require renewed access to their historical sources. Target under 100 ms for the Factory page on the current saved dataset; measure the live experience, not just correctness tests. No inference, execution or retries on reads.
@@ -53,6 +54,7 @@ Permitted history
 | Pi execution session | Inspecting current state, choosing commands, completing each block, choosing the next block among the graph's arrows, checking outcomes and reporting blockers | Changing its authorized scope, leaving the graph or claiming success without evidence |
 | Host | Workspace/process lifecycle, tools, configured credentials, source permissions, accounting, cancellation, records, and walking the workflow graph (sending one block at a time and accepting only the graph's arrows) | Reimplementing workflow actions, running commands on the agent's behalf or forcing every workflow through a code-patch/check sequence |
 | Factory UI | Saved workflows, required inputs, execution settings, Run, progress, results and actionable failures | A second workflow planner or per-action execution architecture |
+| Inbox and connectors | Connectors deliver messages; the Inbox picks them up, selects a workflow, queues and starts the run and keeps each message's thread | Looking for work itself, a second selection path or a separate executor |
 
 ### One session, ordinary tools
 

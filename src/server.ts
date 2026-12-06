@@ -15,6 +15,9 @@ import authRouter from './routes/auth';
 import syncRouter from './routes/sync';
 import memoryRouter from './routes/memory';
 import factoryRouter from './routes/factory';
+import inboxRouter from './routes/inbox';
+import inboxManualRouter from './connectors/inbox-manual';
+import { startInbox, stopInbox } from './inbox';
 import { stopWorkspaces } from './factory/workspace';
 import { shutdownHistory } from './memory/service';
 import { startBackgroundIndexing, stopBackgroundIndexing } from './sync/background';
@@ -50,6 +53,8 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api/voice', authMiddleware, voiceRouter);
   app.use('/api/memory', authMiddleware, memoryRouter);
   app.use('/api/factory', authMiddleware, factoryRouter);
+  app.use('/api/inbox', authMiddleware, inboxRouter);
+  app.use('/api/connectors/inbox-manual', authMiddleware, inboxManualRouter);
   app.use('/api', authMiddleware, syncRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
   app.use(express.static(staticDir));
@@ -100,12 +105,14 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       if (tls) console.log(`Draken voice page: https://${display}:${httpsPort}`);
       console.log((trayOwned ? 'Managed by Draken tray. Use its menu to stop the server; closing the browser does not.\n' : 'Keep this terminal open. Ctrl+C stops the server; closing the browser does not.\n') + 'First use / missing pi: draken setup → draken login (inside pi, type /login, then /quit).\nAlready have pi? Keep your configured installation; draken doctor checks summary setup.\nVoice: draken voice setup → draken voice login (separate ChatGPT sign-in).\nUse the same server user and environment for these commands. Select history in Settings → Agents & sessions, then Sync with Draken.\nCheck server connectivity with draken status. No startup login, model download, provider call or microphone capture is performed.');
       startBackgroundIndexing();
+      void startInbox().catch(error => console.error('Inbox could not resume:', error instanceof Error ? error.message : error));
     } catch (error) { console.error(error instanceof Error ? error.message : 'Draken startup failed'); shutdown(1); }
   };
   const secureServer = tls ? https.createServer(tls, app).listen(httpsPort, host, bound) : null;
   const server = app.listen(port, host, bound);
   const shutdown = (code = 0) => {
     if (stopping) return; stopping = true; ready = false;
+    stopInbox();
     const activityStopped = activity.shutdown();
     // SQLite ownership alone does not keep Node's event loop alive.
     const keepAlive = setInterval(() => {}, 60_000);

@@ -1,0 +1,118 @@
+require('./fixtures/fake-memory.cjs');
+const {test,beforeEach,afterEach}=require('node:test');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {randomUUID}=require('node:crypto'),Database=require('better-sqlite3'),jwt=require('jsonwebtoken');
+const {getDb,closeDb}=require('../dist/db/schema'),{HistoryIndex}=require('../dist/memory/index');
+const {sourceEntry}=require('./fixtures/source-entry.cjs');
+const service=require('../dist/memory/service'),{generateReply}=require('../dist/sync/manager');
+const {HttpError}=require('../dist/errors');
+const workspace=require('../dist/factory/workspace'),original={...workspace};
+const inbox=require('../dist/inbox');
+const before='2026-01-08T00:00:00.000Z';
+let root,db,cache,index,prior,read,search,control,server,started,stopListener,cancelled,busy;
+const write=()=>fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
+const calls=()=>fs.existsSync(process.env.DRAKEN_TEST_CALL_LOG)?fs.readFileSync(process.env.DRAKEN_TEST_CALL_LOG,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
+beforeEach(async()=>{
+ closeDb();prior={...process.env};root=fs.mkdtempSync(path.join(os.tmpdir(),'draken-inbox-'));
+ const fake=path.join(root,'pi');fs.copyFileSync(path.join(__dirname,'fixtures/fake-pi.cjs'),fake);fs.chmodSync(fake,0o700);
+ Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(root,'data'),DRAKEN_PI_SESSIONS_DIR:path.join(root,'sessions'),DRAKEN_PI_BIN:fake,DRAKEN_PI_SUMMARY_MODEL:'fixture/summary',DRAKEN_PI_FINAL_MODEL:'fixture/final',
+  DRAKEN_FAKE_CONTROL:path.join(root,'control.json'),DRAKEN_TEST_CALL_LOG:path.join(root,'calls.jsonl'),DRAKEN_NO_AUTH:'false',DRAKEN_HOST:'127.0.0.1',DRAKEN_USERNAME:'admin',DRAKEN_PASSWORD:'inbox-test-password',DRAKEN_JWT_SECRET:'inbox-test-secret-0123456789abcdef'});
+ db=getDb();db.prepare("INSERT OR REPLACE INTO sync_settings VALUES('activity_days','null')").run();
+ fs.mkdirSync(path.join(root,'repo'));
+ for(const [i,role,text] of [[0,'user','Fix the parser bug; preserve compatibility.'],[1,'assistant','Added parser regression and corrected escaping.'],[2,'toolResult','Parser compatibility tests: 8 passed.']])
+  sourceEntry(db,process.env.DRAKEN_PI_SESSIONS_DIR,text,{role,session:'parser',cwd:path.join(root,'repo'),timestamp:`2026-01-07T12:00:0${i}.000Z`});
+ cache=new Database(':memory:');index=new HistoryIndex(cache,db,{fingerprint:'inbox-test',ready:()=>true,setup:async()=>{},embed:async()=>{const v=new Float32Array(384);v[0]=1;return v;}});
+ await index.prepare({before});read=service.readHistory;search=service.searchPreparedHistory;
+ service.readHistory=async(ref,offset,_s,cutoff)=>index.read(ref,offset,cutoff);service.searchPreparedHistory=async(query)=>index.search(query,undefined,true);
+ const now=new Date().toISOString(),syncId=Number(db.prepare('INSERT INTO syncs(created_at,snapshot_at,snapshot_version,briefing,compression_complete,conversation_before) VALUES (?,?,2,?,1,?)').run(now,before,'Parser fix.',before).lastInsertRowid);
+ control={evidencePlan:{scope:'project',sessions:[],query:'parser compatibility bug regression',kind:'sources',recent:false,action:'create_workflow'}};write();
+ // A real saved, Ready workflow, created from history through chat as users do.
+ await generateReply(syncId,'Make a reusable workflow from that parser bug fix, ending at a review-ready PR.',randomUUID());
+ started=[];cancelled=[];busy=false;
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:started.map(x=>x.run)});
+ workspace.startWorkspace=async(body,token,options)=>{
+  if(busy)throw new HttpError(409,'A workspace is running or needs cleanup.');
+  const prior=started.find(x=>x.body.requestId===body.requestId);if(prior)return prior.run;
+  const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,token,run,options});return run;};
+ workspace.cancelWorkspace=id=>cancelled.push(id);
+ workspace.readRun=async id=>{const s=started.find(x=>x.run.id===id);if(!s)throw new HttpError(404,'Run not found.');return {...s.run,workflowName:'Parser fix',blocks:[],graph:null,allow:[],costUsd:0.5};};
+ workspace.onRunStopped=listener=>{stopListener=listener;return()=>{};};
+ await inbox.startInbox();
+});
+afterEach(async()=>{inbox.stopInbox();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));server=null;}Object.assign(workspace,original);service.readHistory=read;service.searchPreparedHistory=search;cache.close();closeDb();for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(root,{recursive:true,force:true});});
+const workflowId=()=>db.prepare('SELECT id FROM workflow_discoveries').get().id;
+const select=value=>{control.workflowRunSelection=value;write();};
+const start=(extra={})=>select({kind:'start',workflowId:workflowId(),ref:'main',inputs:{},allow:[],...extra});
+async function until(check,ms=5000){const end=Date.now()+ms;for(;;){const value=check();if(value)return value;if(Date.now()>end)assert.fail('timed out');await new Promise(r=>setTimeout(r,10));}}
+const status=id=>db.prepare('SELECT status FROM inbox_messages WHERE id=?').get(id).status;
+const settled=(id,expected)=>until(()=>status(id)===expected);
+const send=(title='Add CSV export',request='Implement CSV export of History on main.')=>inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'admin',title,request});
+async function api(){
+ server=require('../dist/server').createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ const base=`http://127.0.0.1:${server.address().port}/api`;
+ const {token}=await (await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'admin',password:'inbox-test-password'})})).json();
+ return (url,body)=>fetch(base+url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:body&&JSON.stringify(body)});
+}
+
+test('a Manual message is picked up, starts the chosen workflow with a fresh sign-in for its sender, and its thread records each step',async()=>{
+ start({allow:[],note:'Tests for the export are part of the change.'});const call=await api(),requestId=randomUUID(),before=calls().length;
+ const created=await call('/connectors/inbox-manual/messages',{requestId,title:'Add CSV export',request:'Implement CSV export of History on main.'});assert.equal(created.status,201);
+ const {id}=await created.json();assert.equal((await (await call('/connectors/inbox-manual/messages',{requestId,title:'Again',request:'Again'})).json()).id,id,'the same form request makes one message');
+ await settled(id,'running');assert.equal(db.prepare('SELECT COUNT(*) n FROM inbox_messages').get().n,1);
+ assert.deepEqual(calls().slice(before).map(c=>c.task),['select_workflow_run'],'one paid call: selection');
+ assert.match(calls().at(-1).current_user_request,/Add CSV export\s+Implement CSV export/);
+ assert.equal(started.length,1);assert.equal(started[0].body.workflowId,workflowId());assert.equal(started[0].body.ref,'main');
+ assert.equal(jwt.verify(started[0].token,process.env.DRAKEN_JWT_SECRET).username,'admin','the run gets a token for the sender, issued at launch');
+ const list=await (await call('/inbox')).json();assert.equal(list.items.length,1);
+ assert.deepEqual(list.items[0].connector,{id:'inboxManual',name:'Manual'});assert.equal(list.items[0].status,'running');assert.match(list.items[0].workflowName,/./);
+ assert.deepEqual(await (await call('/inbox/summary')).json(),{attention:0,active:true});
+ let thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.connector.name,'Manual');assert.equal(thread.sender,'admin');
+ assert.deepEqual(thread.events.map(e=>e.kind),['selected','started']);assert.match(thread.events[0].text,/Tests for the export/);assert.equal(thread.events[0].costUsd>0,true,'selection cost is recorded');
+ assert.equal(thread.run.id,started[0].run.id);
+ started[0].options.onFinished({...started[0].run,status:'completed',detail:'PR opened.'});
+ thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.status,'completed');assert.match(thread.events.at(-1).text,/Run completed\. PR opened/);
+ assert.deepEqual(await (await call('/inbox/summary')).json(),{attention:0,active:false});
+});
+test('a question waits for the reply, and the reply runs selection again with the whole thread',async()=>{
+ select({kind:'clarify',message:'Which branch should I use?'});const id=send('Fix login','Fix the login redirect.');await settled(id,'needs_reply');
+ assert.deepEqual(inbox.summary(),{attention:1,active:false});assert.equal(started.length,0);
+ start({ref:'master'});inbox.reply(id,'Use master.');await settled(id,'running');
+ const last=calls().at(-1);assert.equal(last.current_user_request,'Use master.');
+ assert.deepEqual(last.discussion.map(m=>m.role),['user','assistant']);assert.match(last.discussion[1].text,/Which branch/);
+ assert.equal(started[0].body.ref,'master');
+ assert.throws(()=>inbox.reply(id,'Also add tests.'),/working on this message/);
+});
+test('messages wait in order while a run is active, show their place, and start automatically when any run ends',async()=>{
+ start();busy=true;const a=send('First','Do first on main.');await settled(a,'queued');const b=send('Second','Do second on main.');await settled(b,'queued');
+ assert.deepEqual(inbox.listMessages().items.map(m=>[m.title,m.place]),[['Second',2],['First',1]]);
+ const thread=await inbox.readThread(a);assert.match(thread.events.at(-1).text,/Starts automatically/);
+ busy=false;stopListener();await settled(a,'running');assert.equal(status(b),'queued');assert.equal(started.length,1);
+ started[0].options.onFinished({...started[0].run,status:'blocked',detail:'No token.'});stopListener();await settled(b,'running');
+ assert.equal(status(a),'blocked');assert.deepEqual(started.map(s=>s.body.workflowId),[workflowId(),workflowId()]);
+});
+test('Cancel works while choosing, while queued and while running',async()=>{
+ start();control.taskDelays={select_workflow_run:1500};write();const choosing=send();await settled(choosing,'selecting');inbox.cancel(choosing);await settled(choosing,'cancelled');
+ control.taskDelays={};write();busy=true;const waiting=send();await settled(waiting,'queued');inbox.cancel(waiting);assert.equal(status(waiting),'cancelled');
+ busy=false;const running=send();await settled(running,'running');inbox.cancel(running);assert.deepEqual(cancelled,[started[0].run.id]);
+ assert.throws(()=>inbox.cancel(waiting),/not working on this message/);
+});
+test('work that cannot start says why: no workflow, a workflow still being prepared, or missing setup without a model call',async()=>{
+ select({kind:'no_workflow',message:'No workflow publishes documentation.',closest:[workflowId()]});const none=send('Publish docs','Publish the docs site.');await settled(none,'needs_workflow');
+ let thread=await inbox.readThread(none);assert.equal(thread.events[0].kind,'no_workflow');assert.equal(thread.events[0].data.closest[0].id,workflowId());assert.match(thread.events[0].data.closest[0].name,/./);
+ db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();start();inbox.retry(none);
+ await settled(none,'needs_workflow');
+ thread=await inbox.readThread(none);assert.match(thread.events.at(-1).text,/still being prepared/);assert.equal(inbox.summary().attention,1);
+ const before=calls().length;workspace.readWorkspaces=async()=>({available:true,agentAvailable:false,repository:path.join(root,'repo'),maxCalls:16,runs:[]});
+ const setup=send();await settled(setup,'cannot_start');assert.match((await inbox.readThread(setup)).events[0].text,/Pi agent/);
+ const stranger=inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'someone-else',title:'X',request:'Y'});assert.equal(status(stranger),'cannot_start');
+ assert.match((await inbox.readThread(stranger)).events[0].text,/someone-else.*no longer exists/);assert.equal(calls().length,before,'no paid call for missing setup');
+ assert.throws(()=>inbox.retry(send()),/only for messages that could not start/);
+});
+test('after a restart a cut-off selection waits for Retry, finished runs are recorded and new messages are picked up',async()=>{
+ const at=new Date().toISOString(),add=(status,run=null)=>Number(db.prepare("INSERT INTO inbox_messages(connector,source_ref,sender,title,request,status,run_id,created_at,updated_at) VALUES ('inboxManual',?,'admin','T','R',?,?,?,?)").run(randomUUID(),status,run,at,at).lastInsertRowid);
+ started.push({body:{requestId:'r1'},run:{id:'r1',status:'completed',detail:'Done.'}});
+ const cut=add('selecting'),done=add('running','r1');start();const fresh=add('new'),before=calls().length;
+ inbox.stopInbox();await inbox.startInbox();
+ assert.equal(status(cut),'interrupted');assert.match((await inbox.readThread(cut)).events[0].text,/Press Retry/);
+ assert.equal(status(done),'completed');await settled(fresh,'running');assert.equal(calls().length,before+1,'only the new message is paid for');
+});

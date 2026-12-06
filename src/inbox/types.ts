@@ -1,0 +1,24 @@
+import type { RunDetail } from '../factory/workspace-types';
+
+export type InboxStatus = 'new' | 'selecting' | 'needs_reply' | 'needs_workflow' | 'cannot_start' | 'declined' | 'queued' | 'running'
+  | 'completed' | 'blocked' | 'failed' | 'cancelled' | 'interrupted';
+export interface InboxItem {
+  id: number; connector: { id: string; name: string }; sender: string; title: string; status: InboxStatus;
+  workflowName: string | null; createdAt: string; updatedAt: string;
+  /** Place in the queue (1 = next), only while queued. */
+  place: number | null;
+}
+export interface InboxPage { items: InboxItem[]; next: string | null }
+/** For the topbar: messages that need the user, and whether Factory is working on any message. */
+export interface InboxSummary { attention: number; active: boolean }
+export interface InboxEvent {
+  id: number; author: 'user' | 'factory'; createdAt: string; text: string; costUsd: number | null;
+  kind: 'reply' | 'question' | 'declined' | 'no_workflow' | 'cannot_start' | 'selected' | 'queued' | 'started' | 'finished' | 'failed' | 'interrupted' | 'cancelled';
+  data: { workflowId?: string; workflowName?: string; ref?: string; inputs?: Record<string, string>; allow?: string[]; note?: string;
+    runId?: string; status?: string; closest?: { id: string; name: string }[] };
+}
+export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
+  /** The message's latest run as on the Runs tab. */
+  run: RunDetail | null;
+  /** While queued: the run it waits for. */
+  waitingFor: { id: string; workflowName: string } | null };
