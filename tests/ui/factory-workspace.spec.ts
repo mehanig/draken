@@ -148,7 +148,7 @@ test('an inspected run draws the graph it used with its route: blocks by result,
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
   await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
-  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: ['publish'], costUsd: 0.5, graph, blocks: [
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: ['publish'], costUsd: 0.5, graph, calls: [], blocks: [
     { id: 'change', label: 'Change and check', status: 'fail', nextId: 'change', next: 'Change and check', why: 'Tests failed', summary: 'Two tests failed.' },
     { id: 'change', label: 'Change and check', status: 'success', nextId: 'publish', next: 'Publish notes', why: '', summary: 'Fixed; tests pass.' },
     { id: 'publish', label: 'Publish notes', status: 'fail', nextId: 'stop', next: 'Stop and report', why: 'No token', summary: 'Could not publish.' }] } }));
@@ -163,4 +163,33 @@ test('an inspected run draws the graph it used with its route: blocks by result,
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (width === 1600) await page.locator('.factory-run-inspector').screenshot({ path: '.test-artifacts/run-graph.png' });
   }
+});
+
+test('blocks a run took from a called workflow sit in a frame named after it', async ({ page }) => {
+  const runId = '6'.repeat(8) + '-0000-4000-8000-000000000006';
+  const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
+  const edge = (from: string, to: string) => ({ from, to, kind: 'main', when: '', support: 1 });
+  const graph = { start: 'change', tasks: 1, mainPath: ['change', 'submit__push', 'submit__open'], blocks: [block('change', 'Make the change'), block('submit__push', 'Push the branch'), block('submit__open', 'Open the PR')],
+    edges: [edge('change', 'submit__push'), edge('submit__push', 'submit__open'), edge('submit__open', 'done')] };
+  const listed = { id: runId, ref: 'main', commit: 'c'.repeat(40), status: 'completed', detail: 'PR opened', createdAt: new Date().toISOString(), workflowId: proposal.id, workflowName: 'Implement', modelCalls: 6, stages: [], patchBytes: 0 };
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
+  await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.6, graph, calls: [{ prefix: 'submit__', name: 'Create a pull request for prepared Draken branch changes' }], blocks: [
+    { id: 'change', label: 'Make the change', status: 'success', nextId: 'submit__push', next: 'Push the branch', why: '', summary: 'Changed.' },
+    { id: 'submit__push', label: 'Push the branch', status: 'success', nextId: 'submit__open', next: 'Open the PR', why: '', summary: 'Pushed.' },
+    { id: 'submit__open', label: 'Open the PR', status: 'success', nextId: 'done', next: 'Done', why: '', summary: 'Opened.' }] } }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();
+  const drawing = page.getByRole('img', { name: /Run route/ });
+  const frame = drawing.locator('g.cluster');
+  await expect(frame).toHaveCount(1); await expect(frame.locator('text')).toHaveText(['→ Create a pull', 'request for', 'prepared…']);
+  // Graphviz draws the frame around its nodes: the called workflow's blocks are inside it, the caller's own block is not.
+  const inFrame = await drawing.evaluate(svg => {
+    const box = svg.querySelector('g.cluster')!.getBoundingClientRect();
+    return [...svg.querySelectorAll('g.node')].filter(n => { const r = n.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom; })
+      .map(n => [...n.querySelectorAll('text')].map(t => t.textContent).join(' '));
+  });
+  expect(inFrame).toEqual(['Push the branch', 'Open the PR']);
+  await expect(page.getByText('from a called workflow')).toBeVisible();
+  await page.locator('.run-graph').screenshot({ path: '.test-artifacts/run-graph-call.png' });
 });

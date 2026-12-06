@@ -13,6 +13,8 @@ export type RunDetail = ListedRun & {
   allow: string[]; costUsd: number | null;
   /** The graph the run used (calls resolved); null for runs from before graphs. */
   graph: WorkflowGraph | null;
+  /** Blocks that came from a called workflow: their id prefix and that workflow's name (nested calls have longer prefixes). */
+  calls: { prefix: string; name: string }[];
   blocks: { id: string; label: string; status: string; nextId: string; next: string; why: string; summary: string }[];
 };
 export interface WorkspacePage { maxCalls: number | null; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }

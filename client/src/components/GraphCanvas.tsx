@@ -8,6 +8,8 @@ export const labelDot = (text: string, extra: string[] = [], width = 26) => `"${
   if (last !== undefined && (last + ' ' + word).length <= width) lines[lines.length - 1] = last + ' ' + word; else lines.push(word);
   return lines;
 }, []), ...extra].map(escapeDot).join('\\n')}"`;
+/** The first words of a long workflow name, to fit in a box; the full name goes in the tooltip. */
+export const shortName = (name: string, width = 36) => name.length <= width ? name : `${name.slice(0, name.lastIndexOf(' ', width) > 12 ? name.lastIndexOf(' ', width) : width)}…`;
 export const DOT_HEADER = ['  bgcolor="transparent"; rankdir=TB; nodesep=0.35; ranksep=0.45',
   '  node [shape=box, fontname="Helvetica", fontsize=11, style="filled", fillcolor="#f2f0e9", color="#111111", fontcolor="#111111", penwidth=1.4, margin="0.15,0.08"]',
   '  edge [fontname="Helvetica", fontsize=9, arrowsize=0.7]'];

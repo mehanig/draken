@@ -505,6 +505,11 @@ test('a hand edit becomes a new revision when a run next loads the file; a broke
  const edit=db.prepare("SELECT * FROM workflow_graphs ORDER BY id DESC").get();assert.equal(edit.kind,'edit');assert.equal(edit.reason,'Edited by hand');assert.equal(edit.revision,loaded.revision);
  assert.equal((await factory()).proposals[0].graph.value.blocks[0].label,'Do the work carefully');
  fs.writeFileSync(row.path,edited.replace('start -> work [weight=10]',''));assert.throws(()=>loadRunGraph(proposal.id),/cannot be used: .*start needs exactly one edge/);
+ // Calls may never go in a circle: an edit making the block call its own workflow is refused and saves no revision.
+ const revisions=db.prepare('SELECT COUNT(*) n FROM workflow_graphs').get().n;
+ fs.writeFileSync(row.path,edited.replace('label="Do the work carefully"',`label="Do the work carefully", type="draken.workflow", draken_call="${proposal.id}"`));
+ assert.throws(()=>loadRunGraph(proposal.id),/cannot be used: block "Do the work carefully" calls a workflow that leads back to this one/);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_graphs').get().n,revisions);
  fs.rmSync(row.path);assert.throws(()=>loadRunGraph(proposal.id),/Workflow file is missing/);
 });
 test('Relearn blocks queues a rebuild that relearns from saved tasks into the same file at the next preparation',async()=>{

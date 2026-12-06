@@ -26,7 +26,7 @@ async function fakeInbox(page: Page) {
     return route.fulfill({ status: 201, json: { id: 1 } });
   });
   await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId,
-    workflowName: 'Implement a change', modelCalls: 4, stages: [], patchBytes: 0, allow: [], costUsd: 0.4, graph,
+    workflowName: 'Implement a change', modelCalls: 4, stages: [], patchBytes: 0, allow: [], costUsd: 0.4, graph, calls: [],
     blocks: [{ id: 'change', label: 'Make the change', status: 'success', nextId: 'check', next: 'Run checks', why: '', summary: 'Export added.' }] } }));
   return state;
 }
