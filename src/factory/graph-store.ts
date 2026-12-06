@@ -76,8 +76,11 @@ function writeFile(proposal: Proposal, dot: string, existing?: string): string {
   return file;
 }
 function saveRow(attempt: number, graph: WorkflowGraph, counts: GraphCounts, file: string, revision: string, keys: string[], receipts: string[], reason: string) {
-  getDb().prepare("UPDATE workflow_graphs SET status='completed',graph_json=?,counts_json=?,path=?,revision=?,task_keys_json=?,receipts_json=?,reason=?,completed_at=? WHERE id=?")
+  const db = getDb();
+  db.prepare("UPDATE workflow_graphs SET status='completed',graph_json=?,counts_json=?,path=?,revision=?,task_keys_json=?,receipts_json=?,reason=?,completed_at=? WHERE id=?")
     .run(JSON.stringify(graph), JSON.stringify(counts), file, revision, JSON.stringify(keys), JSON.stringify(receipts), reason, new Date().toISOString(), attempt);
+  // Older graph failures of this workflow are replaced by this graph; Retry has nothing left to re-run for them.
+  db.prepare("UPDATE preparation_errors SET retry_state=3 WHERE scope='workflow-graph' AND retry_state=0 AND entity_id=(SELECT workflow_id FROM workflow_graphs WHERE id=?)").run(attempt);
 }
 
 /** A hand edit becomes a new revision when the file is next used; an invalid file stops that use with the reason. */
