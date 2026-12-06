@@ -15,7 +15,7 @@ export function RunView({ id, openWorkflow, onChange }: { id: string; openWorkfl
   if (error) return <div className="factory-run-inspector"><p role="alert">{error}</p></div>;
   if (!run) return <div className="factory-run-inspector"><p role="status" className="muted">Loading…</p></div>;
   const facts = [run.modelCalls === null ? null : `${run.modelCalls} model calls`, run.costUsd === null ? null : `$${run.costUsd.toFixed(2)}`,
-    run.allow.length ? `Allowed: ${run.allow.join(', ')}` : 'No outside actions allowed', run.patchBytes ? 'Changes kept as a patch' : null].filter(Boolean);
+    run.allow.length ? `Allowed: ${run.allow.join(', ')}` : 'No outside actions allowed', run.continueFrom ? `Continues run ${run.continueFrom.slice(0, 8)}` : null, run.patchBytes ? 'Changes kept as a patch' : null].filter(Boolean);
   return <div className="factory-run-inspector">
     {run.detail && <p className="factory-run-detail">{run.detail}</p>}
     <p className="muted small">{facts.join(' · ')}</p>

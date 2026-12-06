@@ -197,6 +197,14 @@ test('saved workspace results and logs remain readable without revisiting origin
  await assert.rejects(startWorkspace({requestId,ref:'HEAD',workflowId:id,task:'A different task'},'fixture-token'),/request ID/);
  require('../dist/factory/workspace').saveExecutionSettings({maxCalls:24});assert.equal((await readWorkspaces()).maxCalls,24);
  await assert.rejects(startWorkspace({requestId,ref:'HEAD',workflowId:id,inputs:{}},'fixture-token'),/already used/);
+ // Continuing a run needs its saved changes and starts on its commit.
+ const next='42345678-1234-4234-8234-123456789abc';
+ await assert.rejects(startWorkspace({requestId:next,ref:'HEAD',workflowId:id,inputs:{},continueFrom:'not-a-run'},'fixture-token'),/Invalid run to continue/);
+ await assert.rejects(startWorkspace({requestId:next,ref:'HEAD',workflowId:id,inputs:{},continueFrom:requestId},'fixture-token'),/no saved changes/);
+ fs.writeFileSync(path.join(run,'work/changes.patch'),'diff');fs.writeFileSync(path.join(run,'work/source.json'),JSON.stringify({commit:'c'.repeat(40)}));
+ await assert.rejects(startWorkspace({requestId:next,ref:'HEAD',workflowId:id,inputs:{},continueFrom:requestId},'fixture-token'),/starts on the commit of the run it continues/);
+ assert.equal(fs.existsSync(path.join(dir,'factory-workspaces',next)),false,'nothing was started');
+ fs.rmSync(path.join(run,'work/changes.patch'));fs.rmSync(path.join(run,'work/source.json'));
  require('../dist/factory/workspace').saveExecutionSettings({maxCalls:16});
  await assert.rejects(startWorkspace({requestId,ref:'HEAD',workflowId:id,inputs:{}}),/authenticated/);
  db.prepare("UPDATE agent_entries SET active=0 WHERE session_id='episode-0' AND entry_id='4'").run();assert.equal((await readWorkspaces()).runs.length,1);assert.match((await workspaceLog(requestId)).text,/fixture output/);await assert.rejects(readDiscovery(id,signal()));

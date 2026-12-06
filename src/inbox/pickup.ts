@@ -42,7 +42,11 @@ export function pickUp(id: number): void {
   const controller = new AbortController(); selecting.set(id, controller); setStatus(id, 'selecting');
   let usage: Usage | undefined, raw: string | undefined;
   void (async () => {
-    const selected = await selectWorkflow({ ...selectionInput(message), signal: controller.signal, check: () => controller.signal.throwIfAborted(), onRaw: output => { raw = output; },
+    // One message is one piece of work: when its previous run left changes, the next run continues from them on that run's commit.
+    const earlier = message.run_id ? await readRun(message.run_id).catch(() => null) : null;
+    const from = earlier?.patchBytes && earlier.commit ? earlier : null;
+    const selected = await selectWorkflow({ ...selectionInput(message), signal: controller.signal,
+      ...(from ? { continuing: { run: from.id, commit: from.commit, summary: from.detail.slice(0, 2000) } } : {}), check: () => controller.signal.throwIfAborted(), onRaw: output => { raw = output; },
       ask: (payload, system) => {
         const model = defaultModels().final; usage = { model };
         return invokePi(JSON.stringify(payload), { model, system, signal: controller.signal, thinking: 'medium', onAccounting: accounting => { usage = { model, accounting }; } });
@@ -53,8 +57,10 @@ export function pickUp(id: number): void {
       setStatus(id, status);
     } else {
       const name = (selected.proposal.task?.workflow || selected.proposal.decision?.assessment.workflow)?.purpose || 'Unnamed workflow';
-      addEvent(id, 'factory', 'selected', `Chose "${name}" on ${selected.ref}.${selected.note ? ` ${selected.note}` : ''}`, { workflowId: selected.proposal.id, workflowName: name,
-        ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.note ? { note: selected.note } : {}), runId: randomUUID() }, usage);
+      const ref = from ? from.commit : selected.ref;
+      const where = from ? `continuing run ${from.id.slice(0, 8)} with its changes (commit ${from.commit.slice(0, 8)})` : `on ${ref}`;
+      addEvent(id, 'factory', 'selected', `Chose "${name}" ${where}.${selected.note ? ` ${selected.note}` : ''}`, { workflowId: selected.proposal.id, workflowName: name,
+        ref, inputs: selected.inputs, allow: selected.allow, ...(selected.note ? { note: selected.note } : {}), ...(from ? { continueFrom: from.id } : {}), runId: randomUUID() }, usage);
       setStatus(id, 'queued', { workflow_id: selected.proposal.id, workflow_name: name });
       void drain();
     }
@@ -83,7 +89,7 @@ async function drain(): Promise<void> {
       if (missing) { addEvent(id, 'factory', 'cannot_start', missing); setStatus(id, 'cannot_start'); continue; }
       try {
         // The run ID is chosen at selection, so starting again after a restart returns the same run instead of a second one.
-        const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow },
+        const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
           generateToken(message.sender), { onFinished: run => finished(id, run) });
         addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
         return;

@@ -25,6 +25,6 @@ function loadBrief(file,repository,commit){
   }
   signal?.throwIfAborted();
  };
- return {sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,brief:{...p,graph,allow,repository,locationKey:location.key,commit},authorize};
+ return {sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,brief:{...p,graph,allow,repository,locationKey:location.key,commit,...(request.continued?{continued:request.continued}:{})},authorize};
 }
 module.exports={loadBrief};

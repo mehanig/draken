@@ -4,6 +4,8 @@ export interface WorkspaceRun {
   id: string; ref: string; commit: string; status: string; detail: string; createdAt: string;
   workflowId?: string; task?: string; inputs?: Record<string, string>; sessionId?: string;
   modelCalls: number | null; stages: { name: string; status: string }[]; patchBytes: number;
+  /** The earlier run whose uncommitted changes this run started from. */
+  continueFrom?: string;
 }
 /** A run as listed on the Runs tab: named by its workflow. */
 export type ListedRun = WorkspaceRun & { workflowName: string };
