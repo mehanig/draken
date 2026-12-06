@@ -11,7 +11,7 @@ import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
 import { loadRunGraph } from './graph-store';
 
-import type { WorkspaceRun, WorkspacePage } from './workspace-types';
+import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[] }
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
 let starting = false, stopping = false;
@@ -68,6 +68,34 @@ function belongsToRepository(request: Request, repository: string): boolean {
 export async function readWorkspaces(): Promise<WorkspacePage> {
   const settings = config(), runs = settings.location ? requests().filter(r => belongsToRepository(r, settings.location!.path)).slice(0, 10).map(view) : [];
   return { maxCalls: settings.maxCalls, available: settings.available, agentAvailable: settings.agentAvailable, repository: settings.location?.path || '', runs };
+}
+/** The workflow's purpose, from its saved display record (also for older IDs a consolidated workflow replaced). */
+function workflowName(id?: string): string {
+  const row = id ? getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(id) as { display_json: string | null } | undefined : undefined;
+  const saved = row?.display_json ? JSON.parse(row.display_json) : null;
+  return saved?.task?.workflow?.purpose || saved?.decision?.assessment?.workflow?.purpose || (id ? 'Unknown workflow' : 'Repository checks');
+}
+/** All runs of the configured repository, newest first, 20 at a time. */
+export async function readRuns(before?: string): Promise<RunsPage> {
+  if (before !== undefined && Number.isNaN(Date.parse(before))) throw new HttpError(400, 'Invalid runs cursor.');
+  const settings = config();
+  if (!settings.location) return { runs: [], next: null };
+  const all = requests().filter(r => belongsToRepository(r, settings.location!.path) && (before === undefined || r.createdAt < before));
+  const page = all.slice(0, 20);
+  return { runs: page.map(r => ({ ...view(r), workflowName: workflowName(r.workflowId) })), next: all.length > 20 ? page[19].createdAt : null };
+}
+export async function readRun(id: string): Promise<RunDetail> {
+  if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
+  const settings = config(), request = read<Request>(path.join(root(), id, 'request.json'));
+  if (!request || !belongsToRepository(request, settings.location?.path || '')) throw new HttpError(404, 'Run not found.');
+  const agent = path.join(root(), id, 'work/agent');
+  const graph = read<{ graph?: { blocks: { id: string; label: string }[] } }>(path.join(root(), id, 'brief.json'))?.graph;
+  const label = (block: string) => block === 'done' ? 'Done' : block === 'stop' ? 'Stop and report' : graph?.blocks.find(b => b.id === block)?.label || block;
+  const files = fs.existsSync(agent) ? fs.readdirSync(agent).filter(f => /^block-\d+-.+\.json$/.test(f)).sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1])) : [];
+  const blocks = files.map(f => read<{ label: string; status: string; next: string; why: string; summary: string }>(path.join(agent, f))!)
+    .map(b => ({ label: b.label, status: b.status, next: label(b.next), why: b.why, summary: b.summary }));
+  const cost = read<{ costUsd?: number }>(path.join(agent, 'status.json'))?.costUsd;
+  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, blocks };
 }
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');

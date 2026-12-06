@@ -29,7 +29,7 @@ export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof u
     <p className="muted small">Applies to new runs. Leave empty for no limit.</p>{error && <p role="alert">{error}</p>}
   </details>;
 }
-export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs, outside = [] }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs']; outside?: { id: string; label: string }[] }) {
+export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs, outside = [], onAllRuns }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs']; outside?: { id: string; label: string }[]; onAllRuns: () => void }) {
   const { data, refresh } = state;
   const [error, setError] = useState(''), [ref, setRef] = useState('HEAD'), [values, setValues] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false);
   const [logs, setLogs] = useState<Record<string, string>>({}), [allow, setAllow] = useState<string[]>([]);
@@ -52,7 +52,8 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
   }
   if (!data || repository !== data.repository) return null;
   const blocked = busy || data.runs.some(run => ['running', 'interrupted'].includes(run.status));
-  const runs = data.runs.filter(run => run.workflowId === workflowId || !!run.workflowId && aliases.includes(run.workflowId));
+  // The workflow shows its latest run; every run is on the Runs tab.
+  const all = data.runs.filter(run => run.workflowId === workflowId || !!run.workflowId && aliases.includes(run.workflowId)), runs = all.slice(0, 1);
   if ((!data.agentAvailable || !inputs) && !runs.length) return null;
   return <section className="factory-execution" aria-label="Agent workflow execution">
     {data.agentAvailable && inputs && <form className="factory-run-form" onSubmit={event => { event.preventDefault(); void start(); }}>
@@ -63,6 +64,7 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
       <button className="btn btn-primary" type="submit" disabled={blocked}>Run</button>
     </form>}
     {error && <p role="alert">{error}</p>}
+    {!!all.length && <p className="muted small">Latest run · <a href="/factory/runs" onClick={event => { event.preventDefault(); onAllRuns(); }}>All runs</a></p>}
     <div aria-live="polite">{runs.map(run => <section key={run.id} className="factory-run">
       <div className="factory-line"><strong>{run.commit ? run.commit.slice(0, 12) : run.ref}</strong><span className={`factory-run-status factory-run-${run.status}`}>{run.status}</span>
         <time className="muted small" dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>

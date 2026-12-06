@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { route, connected } from './http';
 import { readFactory } from '../factory/service';
-import { readWorkspaces, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog } from '../factory/workspace';
+import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog } from '../factory/workspace';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
 import { requestGraphRebuild } from '../factory/graph-store';
 const router = Router();
@@ -11,6 +11,8 @@ router.post('/:id/enrichment', route((req, res) => connected(res, async signal =
 router.post('/:id/graph/rebuild', route((req, res) => { requestGraphRebuild(String(req.params.id)); res.status(204).end(); }));
 router.post('/workspaces/settings', route((req, res) => { saveExecutionSettings(req.body); res.status(204).end(); }));
 router.get('/workspaces', route(async (_req, res) => { res.json(await readWorkspaces()); }));
+router.get('/workspaces/runs', route(async (req, res) => { res.json(await readRuns(req.query.before === undefined ? undefined : String(req.query.before))); }));
+router.get('/workspaces/:id', route(async (req, res) => { res.json(await readRun(String(req.params.id))); }));
 router.get('/workspaces/:id/log', route(async (req, res) => { res.json(await workspaceLog(String(req.params.id))); }));
 router.post('/workspaces', route(async (req, res) => { res.status(202).json(await startWorkspace(req.body, req.headers.authorization?.replace(/^Bearer /, '') || '')); }));
 router.post('/workspaces/:id/cancel', route((req, res) => { cancelWorkspace(String(req.params.id)); res.status(204).end(); }));
