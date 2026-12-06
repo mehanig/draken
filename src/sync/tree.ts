@@ -6,7 +6,7 @@ import { saveSummaryProcess } from '../factory/learning-store';
 import { readWorkflowOriginals } from '../evidence-adapter';
 import { assertRecentSessions } from '../sources/activity-window';
 import { Evidence, NodeKind, NodeSummary, SyncDetail, TopicGroups } from '../types';
-import { cleanText, digest, sourceKey, sourceRepresentatives } from './normalize';
+import { cleanText, compactSkillCall, digest, sourceKey, sourceRepresentatives } from './normalize';
 import { assertEvidenceAvailable } from './store';
 import { evidenceIdentities, planningContext } from './evidence-scope';
 import { HttpError } from '../errors';
@@ -170,7 +170,7 @@ const sourceProjections = new WeakMap<Evidence, { text: string; event: string; i
 function sourceData(item: Evidence, background = false, frozenText = false) {
   let projection = sourceProjections.get(item);
   if (!projection || projection.text !== item.text || projection.event !== item.event_key) {
-    projection = { text: item.text, event: item.event_key, id: sourceKey(item), clean: cleanText(item.text, Number.MAX_SAFE_INTEGER) };
+    projection = { text: item.text, event: item.event_key, id: sourceKey(item), clean: compactSkillCall(cleanText(item.text, Number.MAX_SAFE_INTEGER)) };
     sourceProjections.set(item, projection);
   }
   return { ...(item.agent && item.agent !== 'pi' ? { agent: item.agent } : {}), id: projection.id, workspace: item.cwd, timestamp: item.timestamp, sequence: item.sequence, role: item.role, background, text: frozenText ? item.text : projection.clean };

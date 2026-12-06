@@ -25,7 +25,8 @@ function displayDot(saved: Ready, all: boolean): string {
     '  done [shape=Msquare, label="Done", fillcolor="#111111", fontcolor="white", tooltip="Done"]'];
   for (const block of graph.blocks) {
     const text = block.call ? `${block.label} (runs a saved workflow)` : block.label, tip = block.call ? `Runs “${saved.calls[block.call]}”. ${block.instruction}` : block.instruction;
-    lines.push(`  ${id(block.id)} [label=${label(text)}, tooltip=${quote(tip)}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? ', fillcolor="#e6d6f5", style="filled,dashed"' : ''}]`);
+    const skills = block.skills?.length ? `\\n${block.skills.map(name => `skill: ${escape(name)}`).join('\\n')}` : '';
+    lines.push(`  ${id(block.id)} [label=${label(text).slice(0, -1)}${skills}", tooltip=${quote(tip)}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? ', fillcolor="#e6d6f5", style="filled,dashed"' : ''}]`);
   }
   lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="#111111", weight=10]`);
   for (const edge of graph.edges.filter(edge => all || !rare(edge))) {

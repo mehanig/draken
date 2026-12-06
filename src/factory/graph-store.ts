@@ -7,7 +7,7 @@ import { digest } from '../sync/normalize';
 import { defaultModels } from '../sync/models';
 import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
-  validateGraph, validatePlacement, newEvidence, validateAmendment, inlineCalls, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
+  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, inlineCalls, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
 import { savedTaskInput, workflowTaskKeys } from './display-store';
 import type { FactoryPage, SavedGraph } from './types';
 
@@ -166,17 +166,28 @@ function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, ru
     for (const batch of taskBatches(tasks, STEPS_PER_REQUEST))
       Object.assign(placed, validatePlacement(await call({ task: 'place_workflow_tasks', stage: 'workflow_graph', blocks: graph.blocks, tasks: batch }, GRAPH_PLACE_PROMPT), graph, batch));
     const evidence = newEvidence(graph, tasks, placed);
+    // Skills that placed steps used are added to their blocks without a model call.
+    const withSkills = (blocks: WorkflowGraph['blocks'], assign: Record<string, string>) => {
+      const added = placedSkills({ blocks }, tasks, assign);
+      const next = blocks.map(block => { const more = added.filter(a => a.block === block.id).map(a => a.skill); return more.length ? { ...block, skills: [...(block.skills || []), ...more] } : block; });
+      return { blocks: next, note: added.map(a => `Added skill ${a.skill} to "${next.find(b => b.id === a.block)!.label}" (used in ${a.tasks} new ${a.tasks === 1 ? 'task' : 'tasks'})`).join('. ') };
+    };
+    const save = (next: WorkflowGraph, counts: GraphCounts, reason: string) => {
+      const dot = renderGraphDot(next, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id });
+      saveRow(id, next, counts, writeFile(proposal, dot, row.path!), digest(dot), keys, receipts, reason);
+    };
     if (evidence.empty) {
-      const counts = mergeCounts(prior, evidence.counts);
-      saveRow(id, withSupport(graph, counts), counts, row.path!, row.revision!, keys, receipts, 'No change: new tasks fit the existing blocks and arrows');
+      const counts = mergeCounts(prior, evidence.counts), skills = withSkills(graph.blocks, placed);
+      if (!skills.note) saveRow(id, withSupport(graph, counts), counts, row.path!, row.revision!, keys, receipts, 'No change: new tasks fit the existing blocks and arrows');
+      else save(withSupport({ ...graph, blocks: skills.blocks }, counts), counts, skills.note);
       return;
     }
     const amended = validateAmendment(await call({ task: 'amend_workflow_graph', stage: 'workflow_graph',
       graph: { start: graph.start, blocks: graph.blocks, edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
-      unplaced: evidence.unplaced, transitions: evidence.transitions, endings: evidence.endings }, GRAPH_AMEND_PROMPT), graph, evidence.unplaced.map(step => step.id));
-    const counts = mergeCounts(prior, countGraph(tasks, { ...placed, ...amended.assign })), next = withSupport({ start: graph.start, ...amended }, counts);
-    const dot = renderGraphDot(next, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id });
-    saveRow(id, next, counts, writeFile(proposal, dot, row.path!), digest(dot), keys, receipts, amended.reason);
+      unplaced: evidence.unplaced, transitions: evidence.transitions, endings: evidence.endings }, GRAPH_AMEND_PROMPT), graph, evidence.unplaced.map(step => step.id),
+      new Set(tasks.flatMap(task => task.steps.flatMap(step => step.skills || []))));
+    const assign = { ...placed, ...amended.assign }, counts = mergeCounts(prior, countGraph(tasks, assign)), skills = withSkills(amended.blocks, assign);
+    save(withSupport({ start: graph.start, ...amended, blocks: skills.blocks }, counts), counts, [amended.reason, skills.note].filter(Boolean).join(' '));
   }, ask);
 }
 

@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
-const root='/workspace/repo';
+const root='/workspace/repo',skills='/workspace/skills';
 function target(value,create=false,base=root){
  if(typeof value!=='string'||value.includes('\0'))throw Error('Invalid workspace path');
  const resolved=path.resolve(base,value);
@@ -20,7 +20,8 @@ async function execute(r){
    child.on('error',e=>{clearTimeout(timer);resolve({code:1,output:e.message});});child.on('close',code=>{clearTimeout(timer);resolve({code:reason?1:code??1,output:output.slice(-40000)+(reason?'\n'+reason:'')});});
   });
  }
- const file=target(r.path,['write','mkdir'].includes(r.op));
+ // Copied skills can be read, never changed.
+ const file=['read','access'].includes(r.op)&&typeof r.path==='string'&&path.resolve(root,r.path).startsWith(skills+'/')?target(r.path,false,skills):target(r.path,['write','mkdir'].includes(r.op));
  if(r.op==='read'){const stat=fs.statSync(file);if(!stat.isFile())throw Error('Read requires a regular file');if(stat.size>1000000)throw Error('File exceeds 1 MB');return {base64:fs.readFileSync(file).toString('base64')};}
  if(r.op==='access'){fs.accessSync(file,fs.constants.R_OK);return {};}
  if(r.op==='mkdir'){fs.mkdirSync(file,{recursive:true});return {};}

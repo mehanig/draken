@@ -26,6 +26,16 @@ export function sourceRepresentatives(items: readonly Evidence[], context: reado
   return sources;
 }
 
+/** pi records a skill call as a user message: <skill name="X" location="…/SKILL.md">instructions</skill>, then any request.
+ * Models get the fact of the call and the request, not the skill's instructions. Stored text and pointers are unchanged. */
+const SKILL_CALL = /^<skill name="([A-Za-z0-9._-]{1,80})" location="([^"\n]{1,500})">[\s\S]*?(?:<\/skill>|\n\[excerpt truncated\]$|$)/;
+export function compactSkillCall(text: string): string {
+  const match = SKILL_CALL.exec(text);
+  if (!match) return text;
+  const rest = text.slice(match[0].length).trim();
+  return `Used skill "${match[1]}" (${match[2]}). Its instructions are omitted here.${rest ? `\n${rest}` : ''}`;
+}
+
 export type NormalizationVersion = 1 | 2;
 /** Version 1 is read-only compatibility for existing evidence, never new imports.
  * Keep these recipes stable: pointers must reconstruct exactly their old view.

@@ -4,7 +4,7 @@ import { EvidenceScope } from './sync/evidence-scope';
 import { assertRecentSessions } from './sources/activity-window';
 import { sourceKey } from './sync/normalize';
 import { readHistory, searchPreparedHistory } from './memory/service';
-import { cleanText } from './sync/normalize';
+import { cleanText, compactSkillCall } from './sync/normalize';
 import { getDb } from './db/schema';
 import { recentSession } from './sources/activity-window';
 
@@ -38,7 +38,7 @@ export async function readWorkflowOriginals(pointers: Record<string, unknown>[],
         cleanText,
         read: async () => {
           signal.throwIfAborted(); scope.assert(pointer);
-          return { ref, sessionId: item.session_id, sequence, at: item.timestamp, role: item.role, text: item.text };
+          return { ref, sessionId: item.session_id, sequence, at: item.timestamp, role: item.role, text: compactSkillCall(item.text) };
         },
       });
       records.push(...packet.records);

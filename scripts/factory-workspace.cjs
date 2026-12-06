@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const {validate,pinned,fingerprint}=require('./factory-workspace/environment.cjs');
 const {assertDockerHost,dockerIsolation}=require('../dist/factory/docker');
 const {workflowLocation}=require('../dist/factory/location');
-const {runAgent,sdkConfiguration}=require('./factory-workspace/agent.cjs');
+const {runAgent,sdkConfiguration,resolveSkills}=require('./factory-workspace/agent.cjs');
 const {loadBrief}=require('./factory-workspace/authorization.cjs');
 function processCall(binary,args,{input,signal,env=process.env,limit=128_000_000,timeout=120000,onLine,group=false}={}){
  return new Promise((resolve,reject)=>{
@@ -50,7 +50,7 @@ async function main(){
  const docker=(args,options={})=>processCall(binary,['--host',host,...args],{...options,env:{PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR}});
  const prefix='draken-workspace-'+crypto.randomUUID(),container=prefix+'-worker',volume=prefix+'-files';
  save('resources.json',{prefix,container,volume,exporter:prefix+'-export'});
- const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,checkoutComplete=false,retainVolume=false;
+ const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false;
  const accounting=()=>{const file=path.join(output,'agent/status.json');if(!fs.existsSync(file))return {};try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return {modelCalls:null,accountingComplete:false};}};
  const receive=event=>{record(event);if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;};
  try{
@@ -58,6 +58,7 @@ async function main(){
   if(!Object.hasOwn(source.files,'.draken/environment.json'))throw Error('Missing required file: .draken/environment.json. Add and commit it to the selected branch or commit before running repository checks.');
   environment=validate(JSON.parse(source.files['.draken/environment.json']),approved);
   authorization=loadBrief(path.resolve(briefFile),repo,source.commit);sdkConfiguration();await authorization.authorize(controller.signal);save('workflow.json',authorization.brief);
+  skills=await resolveSkills([...new Set(authorization.brief.graph.blocks.flatMap(block=>block.skills||[]))],repo);save('skills.json',Object.fromEntries([...skills].map(([name,skill])=>[name,skill.source])));
   const info=JSON.parse((await docker(['image','inspect',environment.image],{signal:controller.signal})).toString())[0];assertDockerHost(JSON.parse((await docker(['info','--format','{{json .}}'],{signal:controller.signal})).toString()),host,info.Id);
   save('environment.json',environment);
   const tool=fs.readFileSync(path.join(__dirname,'factory-workspace/tool.cjs')),worker=fs.readFileSync(path.join(__dirname,'factory-workspace/worker.cjs'));
@@ -72,10 +73,16 @@ async function main(){
   resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,image,'node','-e','setInterval(()=>{},1000)']);
   const inspection=JSON.parse((await docker(['inspect',container])).toString())[0];delete inspection.Config.Env;save('container.json',inspection);
    await docker(['start',container]);
+   if(skills.size){
+    record({type:'stage-started',name:'Copy skills'});
+    await docker(['exec',container,'mkdir','-p',...[...skills.keys()].map(name=>'/workspace/skills/'+name)],{signal:controller.signal});
+    for(const [name,skill] of skills)await docker(['cp',skill.source===skill.filePath?skill.filePath:skill.source+'/.',`${container}:/workspace/skills/${name}${skill.source===skill.filePath?'/'+skill.file:''}`],{signal:controller.signal,timeout:120000});
+    record({type:'stage-result',name:'Copy skills',code:0});
+   }
    const input={commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment};
    await docker(['exec','-i',container,'node','/factory/worker.cjs'],{signal:controller.signal,timeout:900000,limit:64_000_000,input:JSON.stringify(input),onLine:line=>receive(JSON.parse(line))});
    record({type:'stage-started',name:'Run workflow',phase:'agent'});
-   const agent=await runAgent({directory:path.join(output,'agent'),sessionDirectory:authorization.sessionDirectory,brief:authorization.brief,ref,environment,signal:controller.signal,record,maxCalls:authorization.brief.policy.maxCalls,authorize:()=>authorization.authorize(controller.signal),invoke:async(request,signal)=>{
+   const agent=await runAgent({directory:path.join(output,'agent'),sessionDirectory:authorization.sessionDirectory,brief:authorization.brief,ref,environment,signal:controller.signal,record,skills,maxCalls:authorization.brief.policy.maxCalls,authorize:()=>authorization.authorize(controller.signal),invoke:async(request,signal)=>{
     const raw=await docker(['exec','-i',container,'node','/factory/tool.cjs'],{signal,timeout:245000,limit:3_000_000,input:JSON.stringify(request)});const response=JSON.parse(raw.toString());if(!response.ok)throw Error(response.error);return response.value;
    }});
    modelCalls=agent.modelCalls;record({type:'stage-result',name:'Run workflow',phase:'agent',status:agent.status,code:agent.status==='completed'?0:1});
