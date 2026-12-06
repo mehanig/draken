@@ -175,7 +175,8 @@ export async function prepareWorkflowGraph(id: string, owner: Owner, model: stri
 
 export function requestGraphRebuild(id: string): void {
   if (!/^[a-f0-9]{64}$/.test(id) || !learnable().some(p => p.id === id)) throw new HttpError(404, 'Workflow not found.');
-  getDb().prepare('INSERT INTO workflow_graph_requests(workflow_id,requested_at) VALUES (?,?) ON CONFLICT(workflow_id) DO NOTHING').run(id, new Date().toISOString());
+  // Asking again after a failed rebuild is a new request, so it runs again.
+  getDb().prepare('INSERT INTO workflow_graph_requests(workflow_id,requested_at) VALUES (?,?) ON CONFLICT(workflow_id) DO UPDATE SET requested_at=excluded.requested_at').run(id, new Date().toISOString());
 }
 
 /** What Factory shows: the saved graph and the outside actions a run can allow, from the database only. */
@@ -184,7 +185,8 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const attempt = db.prepare(`SELECT g.status,g.kind,g.error,CASE g.run_table WHEN 'sync_runs' THEN s.status ELSE b.status END owner FROM workflow_graphs g
     LEFT JOIN background_runs b ON g.run_table='background_runs' AND b.id=g.run_id LEFT JOIN sync_runs s ON g.run_table='sync_runs' AND s.id=g.run_id
     WHERE g.workflow_id=? ORDER BY g.id DESC LIMIT 1`).get(id) as { status: string; kind: string; error: string | null; owner: string | null } | undefined;
-  const busy = attempt?.status === 'running' && attempt.owner === 'running', rebuilding = !!rebuildRequest(id);
+  const request = rebuildRequest(id), busy = attempt?.status === 'running' && attempt.owner === 'running';
+  const rebuilding = !!request && !preparationOperationFailed('workflow-graph', `${id}:${defaultModels().final}:rebuild:${request.requested_at}`);
   if (!row) return !attempt || attempt.status === 'cancelled' ? (rebuilding ? { status: 'running' } : undefined) : { status: busy ? 'running' : 'failed' };
   const value: WorkflowGraph = JSON.parse(row.graph_json!);
   let outside: { id: string; label: string }[];

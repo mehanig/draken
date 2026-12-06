@@ -515,6 +515,12 @@ test('Relearn blocks queues a rebuild that relearns from saved tasks into the sa
  const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
  assert.equal(after.kind,'rebuild');assert.equal(after.path,before.path);assert.equal(calls().filter(c=>c.task==='group_workflow_blocks').length,2);
  assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_graph_requests').get().n,0);assert.equal((await factory()).proposals[0].graph.updating,false);
+ // A failed rebuild shows as failed, and asking again runs it again.
+ requestGraphRebuild(proposal.id);controls({graphDraw:{start:'work',edges:[{from:'work',to:'work',kind:'main',when:''}]}});controller=new AbortController();await warm();
+ let graph=(await factory()).proposals[0].graph;assert.equal(graph.updating,false);assert.match(graph.problem,/main path repeats|cannot reach done/);
+ controls({});await new Promise(r=>setTimeout(r,5));requestGraphRebuild(proposal.id);assert.equal((await factory()).proposals[0].graph.updating,true);
+ controller=new AbortController();await warm();graph=(await factory()).proposals[0].graph;assert.equal(graph.updating,false);assert.equal(graph.problem,undefined);
+ assert.equal(db.prepare("SELECT kind FROM workflow_graphs WHERE status='completed' ORDER BY id DESC").get().kind,'rebuild');
 });
 test('a hand edit and a new match in the same preparation: the update builds on the edit and is the newest revision',async()=>{
  history(3);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0];
