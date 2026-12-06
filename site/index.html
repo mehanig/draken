@@ -160,18 +160,17 @@
     </section>
 
     <section class="section wrap boundaries" id="release-notes" aria-labelledby="release-title">
-      <div><p class="eyebrow">Release notes</p><h2 id="release-title">What’s new<br>in 0.16.2.</h2><a class="text-link" href="https://github.com/mehanig/draken/blob/master/CHANGELOG.md#0162">Full 0.16.2 notes</a></div>
+      <div><p class="eyebrow">Release notes</p><h2 id="release-title">What’s new<br>in 0.16.3.</h2><a class="text-link" href="https://github.com/mehanig/draken/blob/master/CHANGELOG.md#0163">Full 0.16.3 notes</a></div>
       <div class="boundary-list">
-        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Skills come along.</h3><p>When your agent used a pi skill, Draken notes which step used it and keeps it on that block. A run copies the skill into its container and gives it to the agent at that block. Skills kept in the project, including Claude Code and Codex skill folders, always come along.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Workflows become graphs.</h3><p>Draken groups past tasks’ steps into blocks and draws the order they really followed: one main path, plus optional arrows for going back or delivery only some runs need. Each arrow shows how many tasks took it.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Runs follow the graph.</h3><p>The agent gets one block at a time in the same session and can only take the graph’s arrows. Push, publish and deploy run only when you allow them.</p></div></article>
-        <article><span class="boundary-number" aria-hidden="true">04</span><div><h3>Stable unless something is new.</h3><p>New tasks are placed into existing blocks. The graph changes only when they show something new, with the reason saved. The file is plain Graphviz DOT you can read and edit.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">01</span><div><h3>Every run in one place.</h3><p>Factory’s Runs tab lists all runs by workflow, newest first. Open one to see what each block did, what it cost and which outside actions it was allowed.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">02</span><div><h3>Skills come along.</h3><p>When your agent used a pi skill, Draken notes which step used it and keeps it on that block. A run copies the skill into its container and gives it to the agent at that block. Skills kept in the project, including Claude Code and Codex skill folders, always come along.</p></div></article>
+        <article><span class="boundary-number" aria-hidden="true">03</span><div><h3>Workflows become graphs.</h3><p>Draken groups past tasks’ steps into blocks and draws the order they really followed: one main path, plus optional arrows for going back or delivery only some runs need. Each arrow shows how many tasks took it.</p></div></article>
       </div>
     </section>
 
     <section class="wrap get-started" id="get-started" aria-labelledby="start-title">
       <div class="release-card">
-        <div class="release-copy"><p class="eyebrow"><span class="square" aria-hidden="true"></span> Version 0.16.2 / Available on npm</p><h2 id="start-title">Want to try<br>Draken?</h2><p>Install Draken with npm, then start it from your terminal.</p><pre class="install-command"><code>npm install -g draken
+        <div class="release-copy"><p class="eyebrow"><span class="square" aria-hidden="true"></span> Version 0.16.3 / Available on npm</p><h2 id="start-title">Want to try<br>Draken?</h2><p>Install Draken with npm, then start it from your terminal.</p><pre class="install-command"><code>npm install -g draken
 draken</code></pre><a class="button dark" href="https://github.com/mehanig/draken/blob/master/SETUP.md">Read the setup guide</a></div>
         <div class="setup-card"><h3>Before you start</h3><dl><div><dt>You’ll need</dt><dd>Node.js 22.19+ and npm</dd></div><div><dt>Models</dt><dd>Set up pi and sign in</dd></div><div><dt>Running workflows</dt><dd>Rootless Docker and a committed <code>.draken/environment.json</code></dd></div><div><dt>Voice (optional)</dt><dd>A separate ChatGPT sign-in</dd></div></dl><a class="text-link" href="https://github.com/mehanig/draken/blob/master/docs/factory-enrichment.md">Factory setup</a></div>
       </div>

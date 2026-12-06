@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.3
+
+- Factory has two tabs: **Workflows** and **Runs**. Runs lists every run of the repository newest first by workflow name; opening one shows its result, model calls and cost, allowed outside actions, inputs, and what each block did in order, with Open workflow, View log and Cancel. A workflow card shows its latest run with a link to all runs. Execution settings are on the Runs tab.
+- The topbar links are Draken buttons, with the current page highlighted.
+- Factory, Settings and History use the topbar's width on large screens.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.16.2
 
 - Project skills always go into runs: a run first looks for each skill a workflow needs in the repository's `.pi/skills`, `.claude/skills`, `.agents/skills` and `.codex/skills` (a folder with `SKILL.md` or a single `<name>.md`), so skills kept in the project work for pi, Claude Code and Codex users alike. Other skills (global, plugin or package) must be installed for pi; otherwise the run stops before it starts and says to install the skill for pi or add it to the repository.
