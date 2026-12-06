@@ -8,7 +8,7 @@ export function initInboxSchema(db: Database.Database): void {
       connector TEXT NOT NULL,
       source_ref TEXT NOT NULL,
       sender TEXT NOT NULL,
-      title TEXT NOT NULL,
+      title TEXT,
       request TEXT NOT NULL,
       status TEXT NOT NULL CHECK(status IN ('new','selecting','needs_reply','needs_workflow','cannot_start','declined','queued','running',
         'completed','blocked','failed','cancelled','interrupted')),

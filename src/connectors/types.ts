@@ -4,6 +4,6 @@ export interface IncomingMessage {
   /** The connector's own identity for the item (a form request id, later an issue URL, a chat turn, ...). */
   sourceRef: string;
   sender: string;
-  title: string;
+  title?: string;
   request: string;
 }

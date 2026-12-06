@@ -77,4 +77,4 @@ export const inboxThread = (id: number, signal?: AbortSignal) => request<InboxTh
 export const replyInbox = (id: number, text: string) => request<void>(`/inbox/${id}/reply`, 'POST', { text });
 export const retryInbox = (id: number) => request<void>(`/inbox/${id}/retry`, 'POST');
 export const cancelInbox = (id: number) => request<void>(`/inbox/${id}/cancel`, 'POST');
-export const sendManualMessage = (requestId: string, title: string, body: string) => request<{ id: number }>('/connectors/inbox-manual/messages', 'POST', { requestId, title, request: body });
+export const sendManualMessage = (requestId: string, title: string | undefined, body: string) => request<{ id: number }>('/connectors/inbox-manual/messages', 'POST', { requestId, title, request: body });
