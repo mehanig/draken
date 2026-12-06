@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {graphTasks,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
+const {graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
 const evidence=[
  {goal:'Fix parser',context:'',complete:true,gaps:[],facts:[],secondary:[],stages:[{id:'S1',action:'Inspect parser'},{id:'S2',action:'Edit parser'},{id:'S3',action:'Run tests'},{id:'S4',action:'Edit parser again'},{id:'S5',action:'Run tests'}]},
  {goal:'Fix lexer',context:'',complete:false,gaps:['Start not recorded'],facts:[],secondary:[],stages:[{id:'S1',action:'Edit lexer'},{id:'S2',action:'Run tests'},{id:'S3',action:'Open PR'}]},
@@ -101,4 +101,11 @@ test('a call block runs the called workflow inline and continues along its own a
  assert.ok(inlineCalls(retry,()=>callee).edges.some(e=>e.from==='check__audit'&&e.to==='check__verify'&&e.when==='Verification is flaky'),'retrying a call goes back to the called workflow\'s start');
  const self={...callee,blocks:[...callee.blocks.slice(0,1),{...block('audit'),call:'v'}]};
  assert.throws(()=>inlineCalls(caller,()=>self),/calls itself/);
+});
+test('large task lists are split into requests of whole tasks with at most the step limit',()=>{
+ const many=graphTasks(Array.from({length:137},(_,i)=>({...evidence[0],stages:Array.from({length:i%15+1},(_,j)=>({id:'S'+j,action:'Step'}))})));
+ const batches=taskBatches(many,250);
+ assert.ok(batches.every(b=>b.reduce((n,t)=>n+t.steps.length,0)<=250));assert.deepEqual(batches.flat().map(t=>t.id),many.map(t=>t.id),'every task once, in order');
+ assert.ok(batches.length>=4);assert.deepEqual(taskBatches(graphTasks([{...evidence[0],stages:Array.from({length:300},(_,j)=>({id:'S'+j,action:'x'}))}]),250).map(b=>b.length),[1],'an oversized task is its own batch');
+ assert.deepEqual(taskBatches([],250),[]);
 });

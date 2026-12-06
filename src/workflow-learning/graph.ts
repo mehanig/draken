@@ -107,6 +107,17 @@ export function graphTasks(evidence: readonly ContractMatchInput[], first = 1): 
     steps: task.stages.map((stage, j) => ({ id: `T${i + first}.S${j + 1}`, action: stage.action })) }));
 }
 
+/** Consecutive batches of whole tasks with at most maxSteps steps each; a task larger than maxSteps gets its own batch. */
+export function taskBatches(tasks: readonly GraphTask[], maxSteps: number): GraphTask[][] {
+  const batches: GraphTask[][] = [];
+  let steps = 0;
+  for (const task of tasks) {
+    if (!batches.length || (steps + task.steps.length > maxSteps && batches[batches.length - 1].length)) { batches.push([]); steps = 0; }
+    batches[batches.length - 1].push(task); steps += task.steps.length;
+  }
+  return batches;
+}
+
 /** calls maps the refs offered to the model (W1, W2…) to saved workflow IDs. */
 export function validateGrouping(raw: string, tasks: readonly GraphTask[], calls: ReadonlyMap<string, string> = new Map()): GraphGrouping {
   const value = parse(raw); keys(value, ['blocks', 'assign'], 'grouping');

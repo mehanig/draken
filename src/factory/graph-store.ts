@@ -6,7 +6,7 @@ import { HttpError } from '../errors';
 import { digest } from '../sync/normalize';
 import { defaultModels } from '../sync/models';
 import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
-import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, validateGrouping, countGraph, mergeCounts, withSupport,
+import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
   validateGraph, validatePlacement, newEvidence, validateAmendment, inlineCalls, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
 import { savedTaskInput, workflowTaskKeys } from './display-store';
 import type { FactoryPage, SavedGraph } from './types';
@@ -17,6 +17,9 @@ interface Row { id: number; workflow_id: string; kind: string; status: string; g
   counts_json: string | null; receipts_json: string; task_keys_json: string; reason: string | null; run_id: number }
 const recipe = digest(GRAPH_GROUP_PROMPT + GRAPH_DRAW_PROMPT + GRAPH_PLACE_PROMPT + GRAPH_AMEND_PROMPT);
 const workflowOf = (p: Proposal) => p.task?.workflow || p.decision?.assessment.workflow;
+/** One request handles at most this many steps; a single answer assigning about 1,100 steps timed out. */
+const STEPS_PER_REQUEST = 250;
+const stepsOf = (task: { stages: unknown[] }) => task.stages.length;
 
 /** Workflows Factory shows, from saved display records only. A workflow needs at least one recorded step to learn from. */
 function learnable(): Proposal[] {
@@ -38,6 +41,14 @@ function newTasks(proposal: Proposal, row: Row): { receipts: string[]; keys: str
     if (!known.has(key) && !keys.includes(key)) keys.push(key);
   }
   return { receipts: receipts.map(r => r.id), keys };
+}
+/** Match receipts whose tasks are all covered, so they are not placed again. */
+function receiptsFor(proposal: Proposal, included: ReadonlySet<string>): string[] {
+  const original = new Set(workflowTaskKeys(proposal.id));
+  const rows = getDb().prepare(`SELECT id,json_extract(source_dependencies_json,'$.parents') parents,json_extract(source_dependencies_json,'$.pair') pair FROM process_extractions
+    WHERE kind='comparison' AND status='completed' AND json_extract(output_json,'$.sameWorkflow')=1
+    AND json_extract(output_json,'$.assessment.reuse') IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify([proposal.id, ...(proposal.aliases || [])])) as { id: string; parents: string; pair: string }[];
+  return rows.filter(r => (JSON.parse(r.pair) as number[]).every(i => { const key = JSON.stringify(JSON.parse(r.parents)[i]); return original.has(key) || included.has(key); })).map(r => r.id);
 }
 type Work = { kind: 'learn' | 'rebuild'; key: string } | { kind: 'update'; key: string; row: Row; receipts: string[]; keys: string[] };
 function work(proposal: Proposal, model: string): Work | undefined {
@@ -105,11 +116,20 @@ async function attempt<T>(proposal: Proposal, kind: string, owner: Owner, model:
 /** Two calls from saved task records: group steps into blocks (other saved workflows may be called), then draw arrows with counts.
  * A rebuild uses every saved task of the workflow: its original evidence, tasks placed since, and matches still waiting. */
 function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, model: string, ask: Ask, signal: AbortSignal) {
-  const original = workflowTaskKeys(proposal.id), prior = kind === 'rebuild' ? latest(proposal.id) : undefined, pending = prior ? newTasks(proposal, prior) : { keys: [], receipts: [] };
-  const extra = [...(prior ? JSON.parse(prior.task_keys_json) as string[] : []), ...pending.keys].filter((key, i, all) => !original.includes(key) && all.indexOf(key) === i);
-  const receipts = [...(prior ? JSON.parse(prior.receipts_json) as string[] : []), ...pending.receipts];
+  const original = workflowTaskKeys(proposal.id), prior = kind === 'rebuild' ? latest(proposal.id) : undefined;
+  const known = [...(prior ? JSON.parse(prior.task_keys_json) as string[] : []), ...(prior ? newTasks(proposal, prior).keys : [])].filter((key, i, all) => !original.includes(key) && all.indexOf(key) === i);
   return attempt(proposal, kind, owner, model, signal, async (call, id) => {
-    const evidence = [...proposal.evidence, ...extra.map(key => savedTaskInput(JSON.parse(key)))];
+    // Grouping sees the original tasks and the most recent others, up to one request's steps. Tasks left out are
+    // matched tasks; their receipts stay unrecorded, so the next update places them into these blocks in batches.
+    const extra: string[] = [], extraInputs: ReturnType<typeof savedTaskInput>[] = [];
+    let steps = proposal.evidence.reduce((n, task) => n + stepsOf(task), 0);
+    for (const key of [...known].reverse()) {
+      const input = savedTaskInput(JSON.parse(key));
+      if (steps + stepsOf(input) > STEPS_PER_REQUEST) break;
+      steps += stepsOf(input); extra.unshift(key); extraInputs.unshift(input);
+    }
+    const included = new Set(extra), receipts = receiptsFor(proposal, included);
+    const evidence = [...proposal.evidence, ...extraInputs];
     const workflow = workflowOf(proposal)!, tasks = graphTasks(evidence), subject = { purpose: workflow.purpose, method: workflow.method };
     const others = learnable().filter(p => p.id !== proposal.id && p.location.path === proposal.location.path && latest(p.id));
     const calls = new Map(others.map((p, i) => [`W${i + 1}`, p.id]));
@@ -120,7 +140,9 @@ function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, mode
     const graph = validateGraph(await call({ task: 'draw_workflow_graph', stage: 'workflow_graph', workflow: subject, blocks: grouping.blocks, counts }, GRAPH_DRAW_PROMPT), grouping, counts);
     const dot = renderGraphDot(graph, { label: workflow.purpose, workflowId: proposal.id }), previous = latest(proposal.id);
     const file = writeFile(proposal, dot, previous?.path || undefined);
-    saveRow(id, graph, counts, file, digest(dot), [...original, ...extra], receipts, kind === 'rebuild' ? 'Rebuilt from all saved tasks' : 'Learned from saved tasks');
+    const left = known.length - extra.length;
+    saveRow(id, graph, counts, file, digest(dot), [...original, ...extra], receipts,
+      kind === 'learn' ? 'Learned from saved tasks' : `Rebuilt from ${original.length + extra.length} saved tasks${left ? `; ${left} more will be placed into these blocks next` : ''}`);
     getDb().prepare('DELETE FROM workflow_graph_requests WHERE workflow_id=?').run(proposal.id);
   }, ask);
 }
@@ -137,7 +159,9 @@ function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, ru
       saveRow(id, graph, prior, row.path!, row.revision!, keys, receipts, 'No change: the new matches add no new tasks with steps');
       return;
     }
-    const placed = validatePlacement(await call({ task: 'place_workflow_tasks', stage: 'workflow_graph', blocks: graph.blocks, tasks }, GRAPH_PLACE_PROMPT), graph, tasks);
+    const placed: Record<string, string> = {};
+    for (const batch of taskBatches(tasks, STEPS_PER_REQUEST))
+      Object.assign(placed, validatePlacement(await call({ task: 'place_workflow_tasks', stage: 'workflow_graph', blocks: graph.blocks, tasks: batch }, GRAPH_PLACE_PROMPT), graph, batch));
     const evidence = newEvidence(graph, tasks, placed);
     if (evidence.empty) {
       const counts = mergeCounts(prior, evidence.counts);
