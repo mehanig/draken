@@ -33,6 +33,7 @@ function callsOf(id: string): string[] {
   return row ? (JSON.parse(row.graph_json!) as WorkflowGraph).blocks.filter(block => block.call).map(block => block.call!) : [];
 }
 /** The first chain of calls from a workflow that comes back to a workflow already on it, e.g. [A, B, A]; null when there is none. */
+/** Graphs saved by versions before the no-circle rule can still contain a circle; Factory shows it and they cannot run. */
 const callLoop = (id: string) => findCallLoop(id, callsOf);
 const rebuildRequest = (id: string) => getDb().prepare('SELECT requested_at FROM workflow_graph_requests WHERE workflow_id=?').get(id) as { requested_at: string } | undefined;
 
@@ -74,6 +75,12 @@ export function pendingWorkflowGraphs(): boolean {
 }
 
 const slug = (value: string, max: number) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max) || 'workflow';
+/** The rule every saved graph follows: no call may lead back to its own workflow, directly or through others. Checked right
+ * before saving, against the other workflows' saved graphs, so no learning, update or hand edit can save a circle. */
+function checkNoCircle(workflowId: string, graph: { blocks: readonly { label: string; call?: string }[] }): void {
+  for (const block of graph.blocks.filter(b => b.call))
+    if (callsReach(block.call!, workflowId, callsOf)) throw Error(`block "${block.label}" calls a workflow that leads back to this one; calls may not go in a circle`);
+}
 function writeFile(proposal: Proposal, dot: string, existing?: string): string {
   // Named by the canonical repository path: older workflows can carry a legacy location key for the same repository.
   const dir = path.join(getDataDir(), 'workflows', `${slug(proposal.location.name, 40)}-${digest(proposal.location.path || 'unknown').slice(0, 8)}`);
@@ -98,6 +105,7 @@ function reconcile(row: Row): Row {
   let parsed;
   try { parsed = parseGraphDot(text); } catch (error) { throw new HttpError(409, `Workflow file ${row.path} cannot be used: ${(error as Error).message}`); }
   if (parsed.workflowId !== row.workflow_id) throw new HttpError(409, `Workflow file ${row.path} names a different workflow.`);
+  try { checkNoCircle(row.workflow_id, parsed); } catch (error) { throw new HttpError(409, `Workflow file ${row.path} cannot be used: ${(error as Error).message}`); }
   const db = getDb(), graph = withSupport(parsed, JSON.parse(row.counts_json!));
   const id = Number(db.prepare(`INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,status,graph_json,counts_json,path,revision,task_keys_json,receipts_json,reason,created_at,completed_at)
     VALUES (?,'edit',?,'',0,'completed',?,?,?,?,?,?,'Edited by hand',?,?)`).run(row.workflow_id, row.revision, JSON.stringify(graph), row.counts_json, row.path, digest(text),
@@ -149,6 +157,7 @@ function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, mode
     const counts = countGraph(tasks, grouping.assign);
     getDb().prepare('UPDATE workflow_graphs SET counts_json=? WHERE id=?').run(JSON.stringify(counts), id);
     const graph = validateGraph(await call({ task: 'draw_workflow_graph', stage: 'workflow_graph', workflow: subject, blocks: grouping.blocks, counts }, GRAPH_DRAW_PROMPT), grouping, counts);
+    checkNoCircle(proposal.id, graph);
     const dot = renderGraphDot(graph, { label: workflow.purpose, workflowId: proposal.id }), previous = latest(proposal.id);
     const file = writeFile(proposal, dot, previous?.path || undefined);
     const left = known.length - extra.length;
@@ -182,6 +191,7 @@ function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, ru
     };
     const save = (next: WorkflowGraph, counts: GraphCounts, reason: string) => {
       const dot = renderGraphDot(next, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id });
+      checkNoCircle(proposal.id, next);
       saveRow(id, next, counts, writeFile(proposal, dot, row.path!), digest(dot), keys, receipts, reason);
     };
     if (evidence.empty) {
