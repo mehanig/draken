@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { factoryRuns, factoryRun, cancelWorkspace, workspaceLog } from '../api';
+import { RunGraph } from './RunGraph';
 import type { ListedRun, RunDetail } from '../../../src/factory/workspace-types';
 
 const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -53,6 +54,7 @@ function RunInspector({ id, openWorkflow, onChange }: { id: string; openWorkflow
     {run.detail && <p className="factory-run-detail">{run.detail}</p>}
     <p className="muted small">{facts.join(' · ')}</p>
     {run.inputs && !!Object.keys(run.inputs).length && <dl className="factory-run-inputs">{Object.entries(run.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
+    <RunGraph run={run} />
     {run.blocks.length ? <ol className="factory-run-blocks">{run.blocks.map((block, i) => <li key={i} className={`is-${block.status}`}>
       <div className="factory-line"><strong>{block.label}</strong><span className={`factory-run-status factory-run-${block.status === 'success' ? 'completed' : 'failed'}`}>{block.status}</span><span className="muted small">→ {block.next}</span></div>
       {block.why && <p className="small"><em>Why:</em> {block.why}</p>}

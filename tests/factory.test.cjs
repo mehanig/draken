@@ -252,5 +252,7 @@ test('the Runs list shows every run of the repository newest first by workflow n
  fs.writeFileSync(path.join(run,'work/agent/status.json'),JSON.stringify({modelCalls:3,costUsd:0.42}));
  const detail=await readRun(ids[0]);assert.equal(detail.workflowName,purpose);assert.deepEqual(detail.allow,['publish']);assert.equal(detail.costUsd,0.42);
  assert.deepEqual(detail.blocks.map(b=>[b.label,b.status,b.next]),[['Check the version','success','Publish notes'],['Publish notes','fail','Stop and report'],['Check the version','success','Done']],'blocks in the order they ran');
+ assert.deepEqual(detail.blocks.map(b=>[b.id,b.nextId]),[['check','publish'],['publish','stop'],['check','done']]);assert.deepEqual(detail.graph.blocks.map(b=>b.id),['check','publish'],'the graph the run used comes with it');
+ assert.equal((await readRun(ids[1])).graph,null,'runs from before graphs have none');
  await assert.rejects(readRun('../../escape'),/Invalid/);await assert.rejects(readRun(`${'0'.repeat(6)}30-0000-4000-8000-000000000000`),/not found/);
 });

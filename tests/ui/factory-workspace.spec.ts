@@ -137,3 +137,30 @@ test('Runs tab lists every run newest first by workflow name and inspects one wi
   for (const width of [390, 1600]) { await page.setViewportSize({ width, height: 900 }); await page.goto('/factory/runs'); await expect(list.locator('.factory-run-row').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
 });
+
+test('an inspected run draws the graph it used with its route: blocks by result, arrows in order, unused parts greyed', async ({ page }) => {
+  const runId = '4'.repeat(8) + '-0000-4000-8000-000000000004';
+  const block = (id: string, label: string, external = false) => ({ id, label, instruction: `${label}.`, external });
+  const edge = (from: string, to: string, kind = 'main', when = '') => ({ from, to, kind, when, support: 1 });
+  const graph = { start: 'change', tasks: 3, mainPath: ['change', 'publish'], blocks: [block('change', 'Change and check'), block('publish', 'Publish notes', true), block('notify', 'Notify owners')],
+    edges: [edge('change', 'publish'), edge('publish', 'done'), edge('change', 'change', 'optional', 'Checks failed'), edge('publish', 'notify', 'optional', 'Owners asked'), edge('notify', 'done')] };
+  const listed = { id: runId, ref: 'main', commit: 'c'.repeat(40), status: 'blocked', detail: 'Stopped at "Publish notes": No token', createdAt: new Date().toISOString(), workflowId: proposal.id, workflowName: 'Verify a release', modelCalls: 9, stages: [], patchBytes: 0 };
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
+  await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: ['publish'], costUsd: 0.5, graph, blocks: [
+    { id: 'change', label: 'Change and check', status: 'fail', nextId: 'change', next: 'Change and check', why: 'Tests failed', summary: 'Two tests failed.' },
+    { id: 'change', label: 'Change and check', status: 'success', nextId: 'publish', next: 'Publish notes', why: '', summary: 'Fixed; tests pass.' },
+    { id: 'publish', label: 'Publish notes', status: 'fail', nextId: 'stop', next: 'Stop and report', why: 'No token', summary: 'Could not publish.' }] } }));
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 1000 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();
+    const drawing = page.getByRole('img', { name: 'Run route: Change and check, then Change and check, then Publish notes' });
+    await expect(drawing).toBeVisible();
+    for (const text of ['Start', 'Change and check', '×2', 'Publish notes', 'Notify owners', 'Stopped', '1', '2', '3', '4']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    const fill = (name: string) => drawing.evaluate((svg, n) => [...svg.querySelectorAll('g.node')].find(g => g.textContent?.includes(n))?.querySelector('polygon')?.getAttribute('fill'), name);
+    expect(await drawing.locator('g.node').count()).toBe(6, 'Start, three blocks, Stopped and Done: no stray nodes');
+    expect(await fill('Publish notes')).toBe('#fbe0dc'); expect(await fill('Notify owners')).toBe('#e5e4de'); expect(await fill('Stopped')).toBe('#fbe0dc');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width === 1600) await page.locator('.factory-run-inspector').screenshot({ path: '.test-artifacts/run-graph.png' });
+  }
+});
