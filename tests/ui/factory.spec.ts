@@ -170,7 +170,13 @@ test('a learned block graph shows the main path in order, optional arrows with e
     // The drawing is the main view: Graphviz draws every block, the evidence on arrows, and the instruction as a tooltip.
     const drawing = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
     await expect(drawing).toBeVisible();
-    for (const text of ['Start', 'Restore backup', 'Compare rows', 'Notify owners', 'Done', '3/3', '1/3', 'not seen']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    for (const text of ['Start', 'Restore backup', 'Compare rows', 'Notify owners', 'Done', '3/3']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    // Optional arrows taken by at most one task are hidden until asked for.
+    await expect(drawing.locator('text', { hasText: '1/3' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show all arrows (2 taken by at most one task)' }).click();
+    const full = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
+    await expect(full.locator('text', { hasText: '1/3' }).first()).toBeAttached(); await expect(full.locator('text', { hasText: 'not seen' }).first()).toBeAttached();
+    await page.getByRole('button', { name: 'Hide rare arrows' }).click();
     expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Restore backup <b>as text</b>.');
     expect(await drawing.locator('b').count()).toBe(0);
     expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Runs “Compare a restore with its manifest”. Compare rows <b>as text</b>.');

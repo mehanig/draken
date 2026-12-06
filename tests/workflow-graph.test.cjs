@@ -30,8 +30,9 @@ test('grouping must place every step in exactly one known, used block; calls nam
 test('counts merge repeated blocks, count each task once per move, and separate cut-off starts',()=>{
  const counts=countGraph(tasks,grouping.assign);
  assert.deepEqual(counts.transitions,[{from:'change',to:'check',tasks:2},{from:'check',to:'change',tasks:1},{from:'check',to:'deliver',tasks:1},{from:'inspect',to:'change',tasks:1}]);
- assert.deepEqual(counts.starts,{complete:{inspect:1},incomplete:{change:1}});assert.deepEqual(counts.ends,{check:1,deliver:1});assert.equal(counts.tasks,2);
- const doubled=mergeCounts(counts,counts);assert.equal(doubled.tasks,4);assert.equal(doubled.transitions[0].tasks,4);assert.deepEqual(doubled.ends,{check:2,deliver:2});
+ assert.deepEqual(counts.starts,{complete:{inspect:1},incomplete:{change:1}});assert.deepEqual(counts.ends,{complete:{check:1},incomplete:{deliver:1}});assert.equal(counts.tasks,2);
+ const doubled=mergeCounts(counts,counts);assert.equal(doubled.tasks,4);assert.equal(doubled.transitions[0].tasks,4);assert.deepEqual(doubled.ends,{complete:{check:2},incomplete:{deliver:2}});
+ const legacy=mergeCounts({...counts,ends:{check:1,deliver:1}},counts);assert.deepEqual(legacy.ends,{complete:{check:1},incomplete:{check:1,deliver:2}},'flat ends saved before the split count as possibly cut off');
 });
 test('a drawn graph must run: one main arrow per block, a main path to Done without repeats, everything reachable and finishable',()=>{
  const graph=learned(),counts=countGraph(tasks,grouping.assign);
@@ -50,6 +51,8 @@ test('new tasks go into existing blocks; nothing new means no change, otherwise 
  assert.throws(()=>validatePlacement(JSON.stringify({assign:{'T3.S1':'inspect'}}),graph,more),/exactly once/);
  const placed=validatePlacement(JSON.stringify({assign:{'T3.S1':'inspect','T3.S2':'change','T3.S3':'check','T3.S4':'none'}}),graph,more);
  const found=newEvidence(graph,more,placed);assert.equal(found.empty,false);assert.deepEqual(found.unplaced.map(s=>s.id),['T3.S4']);assert.deepEqual(found.endings,[]);
+ const cutOff=graphTasks([{...evidence[1],stages:[{id:'S1',action:'Look'}]}],4),early=validatePlacement(JSON.stringify({assign:{'T4.S1':'inspect'}}),graph,cutOff);
+ assert.equal(newEvidence(graph,cutOff,early).empty,true,'a cut-off task ending early is not a new ending');
  const change={add_blocks:[block('announce',true)],assign:{'T3.S4':'announce'},add_edges:[edge('check','announce','optional','Release needs an announcement'),edge('announce','done')],reason:'Releases sometimes end with an announcement.'};
  const amended=validateAmendment(JSON.stringify(change),graph,['T3.S4']);
  assert.deepEqual(amended.mainPath,graph.mainPath,'the main path is unchanged');assert.equal(amended.blocks.length,5);assert.equal(amended.reason,'Releases sometimes end with an announcement.');
@@ -88,13 +91,13 @@ digraph release { graph [draken_workflow="w1"]; node [shape=box]
 test('a call block runs the called workflow inline and continues along its own arrows; cycles are refused',()=>{
  const callee={start:'verify',tasks:3,mainPath:['verify','audit'],blocks:[block('verify'),block('audit')],edges:[{...edge('verify','audit'),support:0},{...edge('audit','done'),support:0},{...edge('verify','done','optional','Nothing to audit'),support:0}]};
  const caller=withSupport({start:'publish',mainPath:['publish','check','report'],blocks:[block('publish',true),{...block('check'),call:'v'},block('report')],
-  edges:[edge('publish','check'),edge('check','report'),edge('report','done'),edge('check','publish','optional','Verification failed')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{}});
+  edges:[edge('publish','check'),edge('check','report'),edge('report','done'),edge('check','publish','optional','Verification failed')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{complete:{},incomplete:{}}});
  const flat=inlineCalls(caller,id=>{assert.equal(id,'v');return callee;});
  assert.deepEqual(flat.mainPath,['publish','check__verify','check__audit','report']);
  assert.deepEqual(flat.blocks.map(b=>b.label),['Publish','Check: Verify','Check: Audit','Report']);
  assert.ok(flat.edges.some(e=>e.from==='check__verify'&&e.to==='report'&&e.kind==='optional'),'the callee\'s early finish continues to the caller\'s next block');
  assert.ok(flat.edges.some(e=>e.from==='check__audit'&&e.to==='publish'&&e.kind==='optional'),'the call block\'s optional arrows leave from the callee\'s last block');
- const retry=withSupport({...caller,edges:[...caller.edges.map(({support,...e})=>e),edge('check','check','optional','Verification is flaky')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{}});
+ const retry=withSupport({...caller,edges:[...caller.edges.map(({support,...e})=>e),edge('check','check','optional','Verification is flaky')]},{tasks:2,transitions:[],starts:{complete:{},incomplete:{}},ends:{complete:{},incomplete:{}}});
  assert.ok(inlineCalls(retry,()=>callee).edges.some(e=>e.from==='check__audit'&&e.to==='check__verify'&&e.when==='Verification is flaky'),'retrying a call goes back to the called workflow\'s start');
  const self={...callee,blocks:[...callee.blocks.slice(0,1),{...block('audit'),call:'v'}]};
  assert.throws(()=>inlineCalls(caller,()=>self),/calls itself/);

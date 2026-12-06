@@ -77,3 +77,9 @@ test('an outside-effect start block runs only when the run allows it',async()=>s
  assert.equal(fs.existsSync(path.join(dir,'held-start','fixture-provider-calls')),false,'no prompt was sent');
  const allowed=await walk(dir,'allowed-start',graph,['work']);assert.equal(allowed.result.status,'completed');assert.deepEqual(allowed.result.path.map(s=>s.block),['work']);
 }));
+test('any block can stop the run as blocked with a reason, without an arrow for it',async()=>sdkFixture(async dir=>{
+ const stopped=await walk(dir,'stopped',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',why:'The registry is down',summary:'Could not check the registry'}]);
+ assert.equal(stopped.result.status,'blocked');assert.match(stopped.result.summary,/Stopped at "Change and check": The registry is down/);assert.deepEqual(stopped.result.path.map(s=>s.next),['stop']);
+ const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.match(silent.error.message,/valid status/,'stopping needs a reason');
+ delete process.env.FIXTURE_BLOCK_ANSWERS;
+}));
