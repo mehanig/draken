@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {sessionPlan}=require('../dist/factory-enrichment'),fixtureEnrichment=require('./fixtures/workflow-enrichment.cjs'),graphs=require('./fixtures/workflow-graph.cjs');
-const {createTools,runAgent}=require('../scripts/factory-workspace/agent.cjs');
+const {createTools,runAgent,resolveSkills}=require('../scripts/factory-workspace/agent.cjs');
 const {target}=require('../scripts/factory-workspace/tool.cjs');
 const workflow={id:'workflow',revision:'1',locationKey:'repo',purpose:'Fix a bug',appliesWhen:'Reproducible bug',method:['Reproduce','Edit','Test and repair'],limitations:[]};
 test('whole-workflow plan retains every step without fabricating a one-step discovery',()=>{
@@ -82,4 +82,27 @@ test('any block can stop the run as blocked with a reason, without an arrow for 
  assert.equal(stopped.result.status,'blocked');assert.match(stopped.result.summary,/Stopped at "Change and check": The registry is down/);assert.deepEqual(stopped.result.path.map(s=>s.next),['stop']);
  const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.match(silent.error.message,/valid status/,'stopping needs a reason');
  delete process.env.FIXTURE_BLOCK_ANSWERS;
+}));
+test('skills are found the way pi finds them; a missing skill stops the run before it starts',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'skills-'));fs.mkdirSync(path.join(dir,'untangle'));fs.writeFileSync(path.join(dir,'untangle','SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.');fs.writeFileSync(path.join(dir,'note.md'),'One file.');
+ const sdk={DefaultResourceLoader:class{constructor(o){this.o=o;}async reload(){}getSkills(){return {skills:[{name:'untangle',filePath:path.join(dir,'untangle','SKILL.md'),baseDir:path.join(dir,'untangle')},{name:'note',filePath:path.join(dir,'note.md'),baseDir:dir}]};}}};
+ try{
+  const found=await resolveSkills(['untangle','note'],'/repo',sdk);
+  assert.deepEqual(found.get('untangle'),{filePath:path.join(dir,'untangle','SKILL.md'),source:path.join(dir,'untangle'),file:'SKILL.md'});
+  assert.deepEqual(found.get('note'),{filePath:path.join(dir,'note.md'),source:path.join(dir,'note.md'),file:'note.md'},'a single-file skill is copied alone, not its whole folder');
+  await assert.rejects(resolveSkills(['untangle','gone'],'/repo',sdk),/Skill "gone" used by this workflow is not installed/);
+  assert.equal((await resolveSkills([],'/repo',sdk)).size,0);
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('a block that uses a skill gets it in pi\'s format with container paths, once per session',async()=>sdkFixture(async dir=>{
+ fs.mkdirSync(path.join(dir,'skill'));fs.writeFileSync(path.join(dir,'skill','SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.\n');
+ const graph=graphs.withDelivery();graph.blocks[0].skills=['untangle'];graph.edges=graph.edges.filter(e=>e.kind==='main');
+ const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;delete process.env.FIXTURE_BLOCK_ANSWERS;
+ try{
+  const result=await runAgent({directory:path.join(dir,'run'),brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph,allow:['publish']},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},
+   skills:new Map([['untangle',{filePath:path.join(dir,'skill','SKILL.md'),source:path.join(dir,'skill'),file:'SKILL.md'}]])});
+  assert.equal(result.status,'completed');const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(prompts[0].includes('<skill name="untangle" location="/workspace/skills/untangle/SKILL.md">\nReferences are relative to /workspace/skills/untangle.\n\nRefactor carefully.\n</skill>'));
+  assert.ok(!prompts[0].includes('name: untangle'),'frontmatter is left out');assert.ok(!prompts[1].includes('<skill'),'a block without the skill does not repeat it');
+ }finally{delete process.env.FIXTURE_PROMPT_LOG;}
 }));

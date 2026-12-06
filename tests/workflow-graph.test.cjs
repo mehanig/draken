@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
+const {placedSkills,graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
 const evidence=[
  {goal:'Fix parser',context:'',complete:true,gaps:[],facts:[],secondary:[],stages:[{id:'S1',action:'Inspect parser'},{id:'S2',action:'Edit parser'},{id:'S3',action:'Run tests'},{id:'S4',action:'Edit parser again'},{id:'S5',action:'Run tests'}]},
  {goal:'Fix lexer',context:'',complete:false,gaps:['Start not recorded'],facts:[],secondary:[],stages:[{id:'S1',action:'Edit lexer'},{id:'S2',action:'Run tests'},{id:'S3',action:'Open PR'}]},
@@ -108,4 +108,16 @@ test('large task lists are split into requests of whole tasks with at most the s
  assert.ok(batches.every(b=>b.reduce((n,t)=>n+t.steps.length,0)<=250));assert.deepEqual(batches.flat().map(t=>t.id),many.map(t=>t.id),'every task once, in order');
  assert.ok(batches.length>=4);assert.deepEqual(taskBatches(graphTasks([{...evidence[0],stages:Array.from({length:300},(_,j)=>({id:'S'+j,action:'x'}))}]),250).map(b=>b.length),[1],'an oversized task is its own batch');
  assert.deepEqual(taskBatches([],250),[]);
+});
+test('steps carry the skills they used; blocks may list only those skills; the file keeps them',()=>{
+ const withSkill={...evidence[0],secondary:evidence[0].stages.map((s,i)=>({role:'main',action:s.action,tools:[],skills:i===1?['untangle-codebase']:[]}))};
+ const [task]=graphTasks([withSkill]);assert.deepEqual(task.steps.map(s=>s.skills||[]),[[],['untangle-codebase'],[],[],[]]);
+ assert.deepEqual(graphTasks([{...withSkill,secondary:[...withSkill.secondary,{role:'recovery',action:'x',tools:[],skills:['other']}]}])[0].steps[1].skills,['untangle-codebase'],'non-main entries do not shift steps');
+ const one=[task],g={blocks:[{...block('change'),skills:['untangle-codebase']}],assign:Object.fromEntries(task.steps.map(s=>[s.id,'change']))};
+ assert.deepEqual(validateGrouping(JSON.stringify(g),one).blocks[0].skills,['untangle-codebase']);
+ g.blocks[0].skills=['made-up'];assert.throws(()=>validateGrouping(JSON.stringify(g),one),/skills must be names used by the steps/);
+ const graph=validateGraph(JSON.stringify({start:'change',edges:[edge('change','done')]}),{...g,blocks:[{...block('change'),skills:['untangle-codebase']}]},countGraph(one,g.assign));
+ const dot=renderGraphDot(graph,{label:'x',workflowId:'w'});assert.ok(dot.includes('draken_skills="untangle-codebase"'));assert.deepEqual(parseGraphDot(dot).blocks[0].skills,['untangle-codebase']);
+ assert.deepEqual(placedSkills({blocks:[block('change')]},one,g.assign),[{block:'change',skill:'untangle-codebase',tasks:1}]);
+ assert.deepEqual(placedSkills(graph,one,g.assign),[],'a skill the block lists is not added again');
 });

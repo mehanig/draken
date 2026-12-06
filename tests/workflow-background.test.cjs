@@ -493,9 +493,9 @@ test('a newly matched task with a step no block covers gets the smallest change 
  controls({graphPlaceNone:true,graphAmendBlock:{id:'announce',label:'Announce',instruction:'Tell the team.',external:true,from:'work',when:'The team asked to be told',reason:'One new task ended with an announcement.'}});
  controller=new AbortController();await warm();
  const after=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=? ORDER BY id DESC").get(proposal.id);
- assert.equal(after.kind,'update');assert.notEqual(after.revision,before.revision);assert.equal(after.path,before.path,'same file, new content');assert.equal(after.reason,'One new task ended with an announcement.');
- const dot=fs.readFileSync(after.path,'utf8');assert.match(dot,/announce \[label="Announce", prompt="Tell the team.", draken_external=true\]/);assert.match(dot,/work -> announce \[weight=1, draken_optional=true/);
- const page=(await factory()).proposals.find(p=>p.id===proposal.id);assert.deepEqual(page.graph.value.mainPath,['work']);assert.deepEqual(page.graph.outside,[{id:'announce',label:'Announce'}]);assert.equal(page.graph.change,'One new task ended with an announcement.');
+ assert.equal(after.kind,'update');assert.notEqual(after.revision,before.revision);assert.equal(after.path,before.path,'same file, new content');assert.equal(after.reason,'One new task ended with an announcement. Added skill parser-debugging to "Announce" (used in 1 new task)','the skill its steps used is added to the new block');
+ const dot=fs.readFileSync(after.path,'utf8');assert.match(dot,/announce \[label="Announce", prompt="Tell the team.", draken_external=true, draken_skills="parser-debugging"\]/);assert.match(dot,/work -> announce \[weight=1, draken_optional=true/);
+ const page=(await factory()).proposals.find(p=>p.id===proposal.id);assert.deepEqual(page.graph.value.mainPath,['work']);assert.deepEqual(page.graph.outside,[{id:'announce',label:'Announce'}]);assert.match(page.graph.change,/^One new task ended with an announcement\./);
 });
 test('a hand edit becomes a new revision when a run next loads the file; a broken edit stops the run start with its reason',async()=>{
  history();await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],row=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed'").get();
