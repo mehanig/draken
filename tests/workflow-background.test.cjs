@@ -26,9 +26,10 @@ beforeEach(()=>{
  getDb().prepare("INSERT INTO sync_settings VALUES('activity_days','null')").run();controller=new AbortController();controls({});
 });
 afterEach(async()=>{controller.abort();await stopBackgroundIndexing();closeDb();for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(root,{recursive:true,force:true});});
-function history(count=2,locations=[]){
+function history(count=2,locations=[],skillCall=false){
  fs.mkdirSync(root+'/work',{recursive:true});
- const records=[...examples()[0].left.records,{ref:'X',role:'toolResult',text:'Uncited context'}];
+ // skillCall: the session really calls the parser-debugging skill (pi's skill-call message), so steps may keep it as a skill.
+ const records=[...(skillCall?[{ref:'K',role:'user',text:'<skill name="parser-debugging" location="/skills/parser-debugging/SKILL.md">\nDebug parsers step by step.\n</skill>'}]:[]),...examples()[0].left.records,{ref:'X',role:'toolResult',text:'Uncited context'}];
  for(let s=0;s<count;s++){
   const session='job-'+s,rows=[{type:'session',version:3,id:session,cwd:locations[s]||root+'/work',timestamp:'2026-01-01T00:00:00.000Z'}];
   records.forEach((r,i)=>rows.push({type:'message',id:session+'-'+i,parentId:i?session+'-'+(i-1):null,timestamp:new Date(Date.UTC(2026,0,1,s,i)).toISOString(),message:{role:r.role,content:r.text+' Instance '+session}}));
@@ -486,8 +487,16 @@ test('a newly matched task that fits the existing blocks keeps the file and revi
  assert.deepEqual(calls().filter(c=>c.task==='place_workflow_tasks').length,1);assert.equal(calls().filter(c=>c.task==='amend_workflow_graph').length,0);
  const count=calls().length;controller=new AbortController();await warm();assert.equal(calls().length,count,'a placed task is not placed again');
 });
+test('a step keeps a skill only when the history really calls it; a name the model calls a skill without a call is dropped',async()=>{
+ const skillsSaved=()=>[...new Set(getDb().prepare("SELECT output_json FROM process_extractions WHERE kind='summary' AND status='completed'").all()
+  .flatMap(r=>JSON.parse(r.output_json).fragments.flatMap(f=>f.stages.flatMap(st=>st.skills.map(k=>k.name)))))];
+ // The fake summary labels parser-debugging a skill in every chunk; only the session that calls it keeps it.
+ history(1);await scanSessions();await warm();assert.deepEqual(skillsSaved(),[],'no call in the history, no skill');
+ fs.rmSync(root+'/sessions',{recursive:true});fs.mkdirSync(root+'/sessions');history(1,[],true);await scanSessions();controller=new AbortController();await warm();
+ assert.deepEqual(skillsSaved(),['parser-debugging']);
+});
 test('a newly matched task with a step no block covers gets the smallest change as a new revision with its reason',async()=>{
- history(3);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],before=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
+ history(3,[],true);await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0],before=db.prepare("SELECT * FROM workflow_graphs WHERE status='completed' AND workflow_id=?").get(proposal.id);
  matchNewTask(proposal.id);
  // The fake leaves every new step unplaced, then assigns them to one added block reached by an optional arrow.
  controls({graphPlaceNone:true,graphAmendBlock:{id:'announce',label:'Announce',instruction:'Tell the team.',external:true,from:'work',when:'The team asked to be told',reason:'One new task ended with an announcement.'}});

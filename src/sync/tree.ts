@@ -1,6 +1,6 @@
 import { getDb } from '../db/schema';
 import { preparationOperation, SkippedPreparationOperation, isPreparationLimit } from './preparation-errors';
-import { SUMMARY_PROCESS_PROMPT, preparedProcess } from '../workflow-learning';
+import { SUMMARY_PROCESS_PROMPT, preparedProcess, calledSkills } from '../workflow-learning';
 import { workflowLocation } from '../factory/location';
 import { saveSummaryProcess } from '../factory/learning-store';
 import { readWorkflowOriginals } from '../evidence-adapter';
@@ -434,7 +434,8 @@ export class SummaryTree {
             parsed ??= validate(wire.decode(local), spec.allowed);
             if (spec.leafInput && !citationRepair && attempt === 0) {
               const roles = new Map([...dependencies].map(item => [sourceKey(item), item.role]));
-              try { preparedProcess(processValue, [...spec.allowed], [...spec.allowed].map(ref => roles.get(ref) || 'unknown')); }
+              // Checks the process before saving; which skills were called is decided when it is saved with the originals.
+              try { preparedProcess(processValue, [...spec.allowed], [...spec.allowed].map(ref => roles.get(ref) || 'unknown'), new Set()); }
               catch (error) {
                 validationError = `The ordinary summary is valid. Correct the process property: ${error instanceof Error ? error.message : 'Invalid process'}`;
                 previousOutput = response.slice(0, spec.batch ? 8000 : OUTPUT_CHARS);
@@ -457,9 +458,10 @@ export class SummaryTree {
       }
       if (this.signal.aborted) throw new HttpError(409, 'Generation cancelled');
       const processInput = spec.leafInput && derived === undefined ? this.leafStore().encode(spec.leafInput) : undefined;
+      let called = new Set<string>();
       if (processInput && (processValue as { fragments?: unknown[] } | null)?.fragments?.length) {
         const frozen = JSON.parse(processInput);
-        try { await readWorkflowOriginals([...frozen.evidence, ...frozen.background], this.signal); }
+        try { called = calledSkills((await readWorkflowOriginals([...frozen.evidence, ...frozen.background], this.signal)).map(record => record.text)); }
         catch (error) { this.signal.throwIfAborted(); processSourceError = error instanceof Error ? error.message : 'Original verification failed'; }
         verify();
       }
@@ -470,7 +472,7 @@ export class SummaryTree {
         if (processInput) {
           const references = [...spec.allowed];
           const roles = new Map([...dependencies].map(item => [sourceKey(item), item.role]));
-          saveSummaryProcess(spec.key, this.sync.models.summary, { table: this.runTable, id: this.runId }, processInput, processValue, references, references.map(ref => roles.get(ref) || 'unknown'), { sourceError: processSourceError, location: processLocation, rawOutputs: responses });
+          saveSummaryProcess(spec.key, this.sync.models.summary, { table: this.runTable, id: this.runId }, processInput, processValue, references, references.map(ref => roles.get(ref) || 'unknown'), called, { sourceError: processSourceError, location: processLocation, rawOutputs: responses });
         }
       })();
       return output;

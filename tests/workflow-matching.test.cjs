@@ -70,10 +70,10 @@ test('a request with no known main steps cannot support an invented workflow mat
 test('combined summary process references are decoded without rewriting claim text',()=>{
  const value=JSON.parse(JSON.stringify({summary:'Process',fragments:[examples()[0].left.fragment],limitations:[]}).replaceAll('"U"','"S1"').replaceAll('"I"','"S2"').replaceAll('"O"','"S3"'));
  value.fragments[0].stages[0].claims[0].description='S1 remains ordinary text';const original=structuredClone(value);
- const result=preparedProcess(value,['K-request','K-input','K-result'],['user','toolResult','toolResult']);
+ const result=preparedProcess(value,['K-request','K-input','K-result'],['user','toolResult','toolResult'],new Set());
  assert.deepEqual(result.fragments[0].coverage.triggerRefs,['K-request']);assert.deepEqual(result.fragments[0].stages[0].claims[0].refs,['K-input']);
  assert.equal(result.fragments[0].stages[0].claims[0].description,'S1 remains ordinary text');assert.deepEqual(value,original);
- assert.throws(()=>preparedProcess(value,['K-request','K-input','K-result'],['user','assistant','toolResult']),/secondary/);
+ assert.throws(()=>preparedProcess(value,['K-request','K-input','K-result'],['user','assistant','toolResult'],new Set()),/secondary/);
 });
 test('process failures identify the offending field without recording its contents',()=>{
  const value={summary:'Process',fragments:[structuredClone(examples()[0].left.fragment)],limitations:[]};
