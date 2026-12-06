@@ -17,7 +17,7 @@ async function fragment(label,{session='one',goal='Release 1.2.3',text='Continue
  const records=await readWorkflowOriginals([primary,...background],controller.signal);
  const process={summary:goal,fragments:[{key:label,goal,context:'The requested release',state:'partial',refs:['S1'],coverage:{triggerRefs:[],outcomeRefs:[],gaps:['Partial task history']},
   stages:[{key:'work',action:text,normalizedAction:'Perform release work',role:'main',condition:null,claims:[{description:text,basis:'requested',refs:['S1']}],refs:['S1'],tools:[],skills:[]}],dependencies:[],decisions:[],exceptions:[],questions:[],matching:{goal:'Publish a release',context:'A release is requested'}}],limitations:['Historical fragment']};
- assert.equal(saveSummaryProcess(label,'fixture/model',{table:'background_runs',id:1},JSON.stringify({session,workspace:cwd,evidence:[primary],background}),process,records.map(r=>r.ref),records.map(r=>r.role)),true);
+ assert.equal(saveSummaryProcess(label,'fixture/model',{table:'background_runs',id:1},JSON.stringify({session,workspace:cwd,evidence:[primary],background}),process,records.map(r=>r.ref),records.map(r=>r.role),new Set()),true);
  return {primary,background};
 }
 function decision(input,choose=()=>true){const members=input.fragments.filter(f=>choose(f,input.fragments[0]));return{status:'task',members:members.map(f=>f.id),reason:'Fixture task-instance judgment',coverage:{triggerRefs:[],outcomeRefs:[],gaps:['Partial task history']}};}

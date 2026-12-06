@@ -1,4 +1,4 @@
-export { SUMMARY_PROCESS_PROMPT, preparedProcess, CANDIDATE_PROMPT, candidateSelection } from './preparation';
+export { SUMMARY_PROCESS_PROMPT, preparedProcess, calledSkills, CANDIDATE_PROMPT, candidateSelection } from './preparation';
 export { MATCHING_RECIPE, CONTRACT_MATCH_PROMPT, contractMatchInput, validateContractAssessment, decideContractMatch, sameWorkflowDefinition } from './matching';
 export type { ContractMatchInput, ContractAssessment, ContractDecision, WorkflowCandidate } from './matching';
 export { PROCESS_RECIPE, PROCESS_PROMPT, MATCH_PROMPT, validateProcess, validateProcessEvidence, validateProcessMatch, processMatchInput } from './process';
@@ -9,7 +9,7 @@ export { TASK_RECONSTRUCTION_PROMPT, reconstructTask, assembledTaskInput, recons
 export type { TaskFragment } from './reconstruction';
 export { TASK_REVIEW_PROMPT, reviewTaskReconstruction } from './reconstruction-review';
 export { CONSOLIDATION_PROMPT, consolidatedWorkflows } from './consolidation';
-export { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport, validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, inlineCalls, callsReach, findCallLoop, renderGraphDot, parseGraphDot } from './graph';
+export { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport, validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, renderGraphDot, parseGraphDot } from './graph';
 export type { WorkflowGraph, GraphCounts } from './graph';
 
 export const PROCEDURE_RECIPE = 'procedure-observations-v1';

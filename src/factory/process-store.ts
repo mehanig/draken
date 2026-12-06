@@ -17,7 +17,7 @@ export function learningInputKey(deps: unknown, payload: unknown, model: string)
   return digest(JSON.stringify([deps, payload, model]));
 }
 interface ProcessRow { output_json: string; source_dependencies_json: string }
-export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[] } = {}): boolean {
+export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], called: ReadonlySet<string>, options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[] } = {}): boolean {
   const db = getDb(), recipe = digest(options.separateCall ? PROCESS_PROMPT : SUMMARY_PROCESS_PROMPT);
   const base = digest(JSON.stringify([LEARNING_FORMAT, leaf, model, recipe]));
   const previous = db.prepare('SELECT status FROM process_extractions WHERE id=?').get(base) as { status: string } | undefined;
@@ -30,7 +30,7 @@ export function saveSummaryProcess(leaf: string, model: string, run: { table: 's
   try {
     if (sourceError) throw Error(sourceError);
     if (value === undefined) throw Error('Summary response did not include process');
-    output = preparedProcess(value, references, roles);
+    output = preparedProcess(value, references, roles, called);
   } catch (error) {
     failure = { stage: sourceError ? 'source_verification' : 'process_validation', message: error instanceof Error ? error.message.slice(0, 500) : 'Invalid process result' };
   }

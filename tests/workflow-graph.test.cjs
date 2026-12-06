@@ -1,6 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {placedSkills,graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,callsReach,findCallLoop,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
+const {calledSkills}=require('../dist/workflow-learning');
+const {placedSkills,graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,withValidSkills,inlineCalls,callsReach,findCallLoop,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
 const evidence=[
  {goal:'Fix parser',context:'',complete:true,gaps:[],facts:[],secondary:[],stages:[{id:'S1',action:'Inspect parser'},{id:'S2',action:'Edit parser'},{id:'S3',action:'Run tests'},{id:'S4',action:'Edit parser again'},{id:'S5',action:'Run tests'}]},
  {goal:'Fix lexer',context:'',complete:false,gaps:['Start not recorded'],facts:[],secondary:[],stages:[{id:'S1',action:'Edit lexer'},{id:'S2',action:'Run tests'},{id:'S3',action:'Open PR'}]},
@@ -112,6 +113,13 @@ test('calls that lead back are found: a workflow may not call one that already l
  assert.equal(findCallLoop('deploy',of),null);
  const diamond={a:['b','c'],b:['d'],c:['d'],d:[]};assert.equal(findCallLoop('a',id=>diamond[id]),null,'two calls reaching the same workflow are not a circle');
  assert.deepEqual(findCallLoop('self',id=>id==='self'?['self']:[]),['self','self']);
+});
+test('skills: only names the history calls, and only names that can be skills',()=>{
+ assert.deepEqual([...calledSkills(['Used skill "untangle-codebase" (/s/SKILL.md). Its instructions are omitted here.','Ran Playwright tests.','Used skill "untangle-codebase" (/s).'])],['untangle-codebase']);
+ const g={start:'a',tasks:1,mainPath:['a'],blocks:[{id:'a',label:'Test',instruction:'Test.',external:false,skills:['Playwright','untangle-codebase']},{id:'b',label:'B',instruction:'B.',external:false,skills:['Bad_Name']}],edges:[]};
+ assert.deepEqual(withValidSkills(g).blocks.map(b=>b.skills),[['untangle-codebase'],undefined],'graphs saved before the rule lose names that cannot be skills');
+ const tasks=graphTasks([{...evidence[0],stages:[{id:'S1',action:'Test'}],secondary:[{role:'main',action:'Test',tools:[],skills:['Playwright','untangle-codebase']}]}]);
+ assert.deepEqual(tasks[0].steps[0].skills,['untangle-codebase']);
 });
 test('large task lists are split into requests of whole tasks with at most the step limit',()=>{
  const many=graphTasks(Array.from({length:137},(_,i)=>({...evidence[0],stages:Array.from({length:i%15+1},(_,j)=>({id:'S'+j,action:'Step'}))})));

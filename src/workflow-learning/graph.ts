@@ -55,7 +55,13 @@ function text(value: unknown, max: number, what: string): asserts value is strin
   if (typeof value !== 'string' || !value.trim() || value.length > max) fail(`${what} must be 1-${max} characters`);
 }
 const blockId = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(value) && !['start', 'done'].includes(value);
-const skillName = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(value);
+/** Pi and Claude skill names: lowercase letters, digits and single hyphens, at most 64 characters. Anything else (a test tool
+ * a model labelled a skill, such as "Playwright") cannot be a skill. */
+const skillName = (value: unknown): value is string => typeof value === 'string' && value.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+/** A saved graph as it may be used: names that cannot be skills, saved by versions without this rule, are left out. */
+export function withValidSkills(graph: WorkflowGraph): WorkflowGraph {
+  return { ...graph, blocks: graph.blocks.map(({ skills, ...block }) => { const valid = (skills || []).filter(skillName); return valid.length ? { ...block, skills: valid } : block; }) };
+}
 function readBlock(value: unknown, what: string, calls: ReadonlyMap<string, string> = new Map(), skills: ReadonlySet<string> = new Set()): GraphBlock {
   keys(value, ['id', 'label', 'instruction', 'external'], what, [...(calls.size ? ['call'] : []), 'skills']);
   if (!blockId(value.id)) fail(`${what} has an invalid id`);

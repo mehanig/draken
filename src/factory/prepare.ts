@@ -3,7 +3,7 @@ import { getDb } from '../db/schema';
 import { preparationOperation } from '../sync/preparation-errors';
 import { digest } from '../sync/normalize';
 import { readWorkflowOriginals } from '../evidence-adapter';
-import { PROCESS_PROMPT } from '../workflow-learning';
+import { PROCESS_PROMPT, calledSkills } from '../workflow-learning';
 import { LEARNING_FORMAT, saveSummaryProcess } from './learning-store';
 
 /** Explicit preparation of selected old leaves. Never called by a page read or an ordinary background tick. */
@@ -35,7 +35,7 @@ export async function prepareCachedProcesses(keys: readonly string[], run: numbe
       try { value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')); }
       catch { value = undefined; }
       const valid = db.transaction(() => saveSummaryProcess(key, model, { table: 'background_runs', id: run }, row.input_json,
-        value, references, roles, { separateCall: true, sourceError, location, rawOutputs: [raw] }))();
+        value, references, roles, calledSkills(records.map(record => record.text)), { separateCall: true, sourceError, location, rawOutputs: [raw] }))();
       if (valid) break;
       const failed = db.prepare("SELECT output_json FROM process_extractions WHERE status='failed' AND json_extract(source_dependencies_json,'$.leaf')=? ORDER BY rowid DESC LIMIT 1").get(key) as { output_json: string };
       const message = JSON.parse(failed.output_json).failure.message as string;

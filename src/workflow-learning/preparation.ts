@@ -2,14 +2,20 @@ import { PROCESS_PROMPT, validateProcess, validateProcessEvidence, type ProcessE
 
 export const SUMMARY_PROCESS_PROMPT = '\nAlso include a process property alongside observations and limitations. The following contract applies ONLY to process; keep the normal summary fields unchanged.\n' +
   PROCESS_PROMPT.replace('Return ONLY JSON', 'The process property is JSON');
-export function preparedProcess(value: unknown, references: readonly string[], roles: readonly string[]): ProcessExtraction {
+/** Skill names the history shows being called. Draken writes `Used skill "name"` for each pi skill call it reads; a name
+ * the model calls a skill without such a call (a test tool, a library) is not a skill. */
+export function calledSkills(texts: readonly string[]): Set<string> {
+  return new Set(texts.flatMap(text => [...text.matchAll(/Used skill "([A-Za-z0-9._-]{1,80})"/g)].map(match => match[1])));
+}
+/** Checked process with refs mapped back. Stage skills are kept only when `called` shows an actual call of that skill. */
+export function preparedProcess(value: unknown, references: readonly string[], roles: readonly string[], called: ReadonlySet<string>): ProcessExtraction {
   const local = references.map((_, i) => `S${i + 1}`);
   const output = validateProcessEvidence(validateProcess(JSON.stringify(value), local), local.map((ref, i) => ({ ref, role: roles[i] })));
   const refs = (items: string[]) => items.map(ref => references[local.indexOf(ref)]);
   for (const f of output.fragments) {
     f.refs = refs(f.refs); f.coverage.triggerRefs = refs(f.coverage.triggerRefs); f.coverage.outcomeRefs = refs(f.coverage.outcomeRefs);
     for (const s of f.stages) {
-      s.refs = refs(s.refs);
+      s.refs = refs(s.refs); s.skills = s.skills.filter(skill => called.has(skill.name));
       for (const c of [...s.claims, ...s.tools, ...s.skills, ...(s.condition ? [s.condition] : [])]) c.refs = refs(c.refs);
     }
     for (const c of [...f.dependencies, ...f.decisions, ...f.exceptions]) c.refs = refs(c.refs);
