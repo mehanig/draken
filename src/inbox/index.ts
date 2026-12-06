@@ -28,11 +28,10 @@ export function retry(id: number): void {
   if (!RETRY.includes(existing(id).status)) throw new HttpError(409, 'Retry is only for messages that could not start.');
   pickUp(id);
 }
-/** The message with its thread; its latest run is read from the run folder, as on the Runs tab. */
+/** The message with its thread. While queued, the run it waits for is read from the run folders. */
 export async function readThread(id: number): Promise<InboxThread> {
   const message = existing(id);
-  const run = message.run_id ? await readRun(message.run_id).catch(() => null) : null;
   const active = message.status === 'queued' ? (await readWorkspaces()).runs.find(r => ['running', 'interrupted'].includes(r.status)) : undefined;
   const waitingFor = active ? { id: active.id, workflowName: (await readRun(active.id).catch(() => null))?.workflowName || 'another workflow' } : null;
-  return { ...item(message), request: message.request, events: readEvents(id), run, waitingFor };
+  return { ...item(message), request: message.request, events: readEvents(id), runId: message.run_id, waitingFor };
 }

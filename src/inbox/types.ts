@@ -1,5 +1,3 @@
-import type { RunDetail } from '../factory/workspace-types';
-
 export type InboxStatus = 'new' | 'selecting' | 'needs_reply' | 'needs_workflow' | 'cannot_start' | 'declined' | 'queued' | 'running'
   | 'completed' | 'blocked' | 'failed' | 'cancelled' | 'interrupted';
 export interface InboxItem {
@@ -18,7 +16,7 @@ export interface InboxEvent {
     runId?: string; status?: string; closest?: { id: string; name: string }[] };
 }
 export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
-  /** The message's latest run as on the Runs tab. */
-  run: RunDetail | null;
+  /** The message's latest run; the page shows it as the Runs tab does. */
+  runId: string | null;
   /** While queued: the run it waits for. */
   waitingFor: { id: string; workflowName: string } | null };

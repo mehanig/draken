@@ -68,7 +68,7 @@ test('a Manual message is picked up, starts the chosen workflow with a fresh sig
  assert.deepEqual(await (await call('/inbox/summary')).json(),{attention:0,active:true});
  let thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.connector.name,'Manual');assert.equal(thread.sender,'admin');
  assert.deepEqual(thread.events.map(e=>e.kind),['selected','started']);assert.match(thread.events[0].text,/Tests for the export/);assert.equal(thread.events[0].costUsd>0,true,'selection cost is recorded');
- assert.equal(thread.run.id,started[0].run.id);
+ assert.equal(thread.runId,started[0].run.id);
  started[0].options.onFinished({...started[0].run,status:'completed',detail:'PR opened.'});
  thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.status,'completed');assert.match(thread.events.at(-1).text,/Run completed\. PR opened/);
  assert.deepEqual(await (await call('/inbox/summary')).json(),{attention:0,active:false});
