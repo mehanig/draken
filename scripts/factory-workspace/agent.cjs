@@ -10,17 +10,33 @@ function sdkConfiguration(){
  const model=defaultModels().final;if(!model||!model.includes('/'))throw Error('Configure the final summarization model as provider/model');
  return {entry:actual,version:pkg.version,model,agent:selectedPi().agent};
 }
-/** Find the skills a workflow uses the way pi does (global, package and project skills). A missing skill stops the run before it starts. */
+/** Skill folders inside the repository, for pi, Claude Code and Codex. Project skills are always found and copied. */
+const PROJECT_SKILLS=['.pi/skills','.claude/skills','.agents/skills','.codex/skills'];
+/** Find the skills a workflow uses: project skills first, then the skills pi has installed (global and package skills).
+ * Anything else must be installed for pi; a missing skill stops the run before it starts. */
 async function resolveSkills(names,repository,sdk){
  if(!names.length)return new Map();
- sdk||=await import(pathToFileURL(sdkConfiguration().entry).href);
- const loader=new sdk.DefaultResourceLoader({cwd:repository,agentDir:selectedPi().agent});await loader.reload();
- const found=new Map(loader.getSkills().skills.map(skill=>[skill.name,skill]));
+ const found=new Map();
+ for(const name of names)for(const dir of PROJECT_SKILLS){
+  const folder=path.join(repository,dir,name),file=path.join(repository,dir,name+'.md');
+  if(fs.existsSync(path.join(folder,'SKILL.md'))){found.set(name,{filePath:path.join(folder,'SKILL.md'),source:folder,file:'SKILL.md'});break;}
+  if(fs.existsSync(file)){found.set(name,{filePath:file,source:file,file:name+'.md'});break;}
+ }
+ const rest=names.filter(name=>!found.has(name));
+ if(rest.length){
+  sdk||=await import(pathToFileURL(sdkConfiguration().entry).href);
+  const loader=new sdk.DefaultResourceLoader({cwd:repository,agentDir:selectedPi().agent});await loader.reload();
+  const installed=new Map(loader.getSkills().skills.map(skill=>[skill.name,skill]));
+  for(const name of rest){
+   const skill=installed.get(name);if(!skill)continue;
+   // A skill folder (SKILL.md) is copied whole; a single-file skill is copied alone.
+   const folder=path.basename(skill.filePath)==='SKILL.md';
+   found.set(name,{filePath:skill.filePath,source:folder?skill.baseDir:skill.filePath,file:path.basename(skill.filePath)});
+  }
+ }
  const missing=names.filter(name=>!found.has(name));
- if(missing.length)throw Error(`Skill${missing.length>1?'s':''} ${missing.map(n=>`"${n}"`).join(', ')} used by this workflow ${missing.length>1?'are':'is'} not installed for pi on this machine`);
- // A skill folder (SKILL.md) is copied whole; a single-file skill is copied alone.
- return new Map(names.map(name=>{const skill=found.get(name),folder=path.basename(skill.filePath)==='SKILL.md';
-  return [name,{filePath:skill.filePath,source:folder?skill.baseDir:skill.filePath,file:path.basename(skill.filePath)}];}));
+ if(missing.length)throw Error(`Skill${missing.length>1?'s':''} ${missing.map(n=>`"${n}"`).join(', ')} used by this workflow ${missing.length>1?'are':'is'} not available: install ${missing.length>1?'them':'it'} for pi on this machine or add ${missing.length>1?'them':'it'} to the repository's ${PROJECT_SKILLS.join(', ')} folder`);
+ return new Map(names.map(name=>[name,found.get(name)]));
 }
 /** The skill as pi gives it to an agent, with paths inside the container. */
 function skillBlock(name,skill){

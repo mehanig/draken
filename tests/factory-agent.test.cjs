@@ -83,14 +83,19 @@ test('any block can stop the run as blocked with a reason, without an arrow for 
  const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.match(silent.error.message,/valid status/,'stopping needs a reason');
  delete process.env.FIXTURE_BLOCK_ANSWERS;
 }));
-test('skills are found the way pi finds them; a missing skill stops the run before it starts',async()=>{
+test('project skills are found in the repository first, others the way pi finds them; a missing skill stops the run before it starts',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'skills-'));fs.mkdirSync(path.join(dir,'untangle'));fs.writeFileSync(path.join(dir,'untangle','SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.');fs.writeFileSync(path.join(dir,'note.md'),'One file.');
  const sdk={DefaultResourceLoader:class{constructor(o){this.o=o;}async reload(){}getSkills(){return {skills:[{name:'untangle',filePath:path.join(dir,'untangle','SKILL.md'),baseDir:path.join(dir,'untangle')},{name:'note',filePath:path.join(dir,'note.md'),baseDir:dir}]};}}};
  try{
   const found=await resolveSkills(['untangle','note'],'/repo',sdk);
   assert.deepEqual(found.get('untangle'),{filePath:path.join(dir,'untangle','SKILL.md'),source:path.join(dir,'untangle'),file:'SKILL.md'});
   assert.deepEqual(found.get('note'),{filePath:path.join(dir,'note.md'),source:path.join(dir,'note.md'),file:'note.md'},'a single-file skill is copied alone, not its whole folder');
-  await assert.rejects(resolveSkills(['untangle','gone'],'/repo',sdk),/Skill "gone" used by this workflow is not installed/);
+  await assert.rejects(resolveSkills(['untangle','gone'],'/repo',sdk),/Skill "gone" used by this workflow is not available: install it for pi on this machine or add it to the repository's \.pi\/skills/);
+  const repo=path.join(dir,'repo');fs.mkdirSync(path.join(repo,'.claude/skills/review'),{recursive:true});fs.writeFileSync(path.join(repo,'.claude/skills/review/SKILL.md'),'Review.');fs.mkdirSync(path.join(repo,'.agents/skills'),{recursive:true});fs.writeFileSync(path.join(repo,'.agents/skills/lint.md'),'Lint.');
+  const project=await resolveSkills(['review','lint','untangle'],repo,sdk);
+  assert.deepEqual(project.get('review'),{filePath:path.join(repo,'.claude/skills/review/SKILL.md'),source:path.join(repo,'.claude/skills/review'),file:'SKILL.md'},'a Claude Code project skill is found in the repository');
+  assert.equal(project.get('lint').file,'lint.md');assert.equal(project.get('untangle').source,path.join(dir,'untangle'),'other skills come from pi');
+  assert.equal((await resolveSkills(['review'],repo,{DefaultResourceLoader:class{constructor(){throw Error('pi loader not needed');}}})).size,1,'project skills need no pi lookup');
   assert.equal((await resolveSkills([],'/repo',sdk)).size,0);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });

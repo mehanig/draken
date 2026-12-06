@@ -6,7 +6,7 @@ This guide describes Draken 0.8.1, not the older Docker/task dashboard or a clai
 
 Draken helps you understand work spread across pi coding sessions. You collect new activity into a **sync**: a conversation attached to a fixed selection of pointer-backed evidence. Draken prepares a briefing, lets you discuss it, and keeps the conversation for later.
 
-The original companion reads coding history, summarizes it, and saves its own records without changing projects or deciding that you reviewed something. Later Factory versions add explicit user-authorized workflow execution in a Docker workspace through one Pi session. Chat and voice can start a saved workflow through the same executor; see the [Factory guide](docs/factory-enrichment.md).
+The original companion reads coding history, summarizes it, and saves its own records without changing projects or deciding that you reviewed something. Later Factory versions learn repeated workflows from that history as graphs of blocks, and run a saved workflow when you ask, one block at a time in one Pi session with tools inside a Docker workspace (section 13). Chat and voice can start a saved workflow through the same executor; see the [Factory guide](docs/factory-enrichment.md).
 
 **“Read-only” describes history preparation and ordinary discussion, not an explicitly authorized Factory run.** Draken still writes its own database when you start a sync, talk, save notes, or mark a snapshot reviewed.
 
@@ -26,7 +26,13 @@ One Node.js server (Express)
     |                  Snapshots, conversations, notes, progress, saved summaries
     |
     +-- starts ------> isolated pi process ------> text model provider
-    |                  Briefings, recaps and text questions (not voice turns)
+    |                  Briefings, recaps, text questions, workflow learning
+    |
+    +-- writes ------> ~/.draken/workflows/<repository>/*.dot
+    |                  Learned workflow graphs (section 13)
+    |
+    +-- starts ------> Factory run: one Pi session on the host,
+    |                  tools in a rootless Docker container (section 13)
     |
     +-- manages -----> native ChatGPT voice helper
                        The only voice engine; see section 7
@@ -398,6 +404,11 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Native voice server / browser / helper | [`src/voice/live.ts`](src/voice/live.ts), [`client/src/voice/live-session.ts`](client/src/voice/live-session.ts), [`voice/realtime/`](voice/realtime/) |
 | What evidence native voice receives | [`src/voice/live-context.ts`](src/voice/live-context.ts) |
 | Database tables and shared data types | [`src/db/schema.ts`](src/db/schema.ts), [`src/types.ts`](src/types.ts) |
+| How workflows are learned from history (prompts, checks, graphs, DOT files) | [`src/workflow-learning/`](src/workflow-learning/) (standalone, no Draken imports); host side in [`src/factory/learning.ts`](src/factory/learning.ts), [`episode-store.ts`](src/factory/episode-store.ts), [`graph-store.ts`](src/factory/graph-store.ts) |
+| Workflow enrichment (inputs, guidance) | [`src/factory-enrichment/`](src/factory-enrichment/), [`src/factory/enrichment.ts`](src/factory/enrichment.ts) |
+| Factory page, graph drawing and Run form | [`client/src/pages/Factory.tsx`](client/src/pages/Factory.tsx), [`WorkflowGraphDrawing.tsx`](client/src/components/WorkflowGraphDrawing.tsx), [`FactoryWorkspace.tsx`](client/src/components/FactoryWorkspace.tsx) |
+| Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts) |
+| The run itself: container, block-by-block agent session, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`scripts/factory-workspace/agent.cjs`](scripts/factory-workspace/agent.cjs), [`tool.cjs`](scripts/factory-workspace/tool.cjs) |
 | Call appearance or the public landing page | [`client/src/persona/`](client/src/persona/) or [`site/`](site/), respectively |
 
 Keep checks that control writes on the server, not only in buttons. Keep model prose out of the code that decides whether notes or coverage may change. Keep microphone ownership in the call controller, not the picture component.
@@ -428,6 +439,25 @@ There are separate tests for browser audio, native-helper behavior and real-prov
 Run builds and UI tests in sequence: the server build replaces `dist/`, so building it while a test server starts can break the test.
 
 Unused-code checks need to know about scripts started as processes, modules served directly to a browser and test entry points. That is what [`knip.jsonc`](knip.jsonc) records. Do not confuse old-data readers and error handling with unwanted features. The explicit product tests in `tests/voice-boundary.test.cjs` check that retired voice routes and dependencies stay removed while old records remain readable.
+
+## 13. Factory: learned workflows and runs
+
+The authoritative design is [docs/factory-plan.md](docs/factory-plan.md); how the current code behaves, with settings and file locations, is in [docs/factory-enrichment.md](docs/factory-enrichment.md). In short:
+
+```text
+history chunks ─summary call─> summary + steps (one model call per chunk)
+steps ─────────rebuild───────> tasks (pieces of one task joined across chunks and sessions)
+tasks ─────────match─────────> saved workflows (same procedure, different features)
+workflow ──────enrich────────> inputs and guidance, saved once
+workflow ──────learn graph───> blocks + main/optional arrows, saved as a DOT file
+Run ───────────────────────── one Pi session, one block per prompt, tools in Docker
+```
+
+- **Learning runs in background preparation** under the same model allowance, cancellation and error recording as summaries. Everything is built from saved records; Factory pages read the database only and start no work.
+- **A workflow is a graph of blocks.** Each block is a model step with its own instruction. One main arrow per block is the normal complete run; optional arrows cover going back, shortcuts and delivery only some runs request. Each arrow keeps how many past tasks took it. A block can call another saved workflow. The graph is a Graphviz DOT file (Attractor's subset) that you can read and edit; hand edits become a new revision when a run next uses the file.
+- **Graphs stay stable.** New tasks matched to a workflow are placed into its existing blocks; the graph changes only when they show something new, as a new revision with its reason. **Relearn blocks** rebuilds a graph from its saved tasks.
+- **Skills.** A pi skill call in history reaches the models as the fact of the call. Blocks list the skills their steps used. A run copies each needed skill into the container: project skills from the repository (`.pi/`, `.claude/`, `.agents/`, `.codex/` skill folders) always; other skills only if pi has them installed, otherwise the run does not start and says which skill is missing.
+- **A run** starts from a committed revision in a rootless Docker container, never your checkout. The host walks the graph: the agent gets one block at a time, can take only the graph's arrows or stop and report why, and outside actions (push, publish, deploy) are offered only when the run allows them. Each block is recorded as a run stage. Networking is normal Docker networking, so a run can reach the network with the credentials you configure.
 
 ## Further reading
 
