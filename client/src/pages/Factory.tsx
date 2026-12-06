@@ -4,10 +4,11 @@ import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
 import { WorkflowGraph } from '../components/WorkflowGraph';
 import { WorkflowGraphDrawing } from '../components/WorkflowGraphDrawing';
+import { FactoryRuns } from '../components/FactoryRuns';
 import type { FactoryPage } from '../../../src/factory/types';
 import '../styles/factory.css';
 
-export function Factory() {
+export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate: (path: string) => void }) {
   const workspaces = useFactoryWorkspaces();
   const [data, setData] = useState<FactoryPage | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -56,10 +57,17 @@ export function Factory() {
     if (!groups.has(proposal.location.path)) groups.set(proposal.location.path, { location: proposal.location, proposals: [] });
     groups.get(proposal.location.path)!.proposals.push(proposal);
   }
+  const go = (to: string) => (event: React.MouseEvent) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(to); };
+  const openWorkflow = (id: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${id}`; }, 0); };
+  const running = workspaces.data?.runs.filter(run => run.status === 'running').length || 0;
   return <main className="factory-page" aria-label="Factory" aria-busy={loading}>
     <div className="factory-heading"><h1>Factory</h1>
-      <button type="button" disabled={loading} onClick={() => { void load(); void workspaces.refresh(); }}>Refresh</button></div>
-    <FactoryExecutionSettings state={workspaces} />
+      <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => { void load(); void workspaces.refresh(); }}>Refresh</button></div>
+    <nav className="factory-tabs" aria-label="Factory sections">
+      <a href="/factory" onClick={go('/factory')} aria-current={tab === 'workflows' ? 'page' : undefined}>Workflows{data && <span className="factory-tab-count">{data.proposals.length}{data.nextCursor !== null ? '+' : ''}</span>}</a>
+      <a href="/factory/runs" onClick={go('/factory/runs')} aria-current={tab === 'runs' ? 'page' : undefined}>Runs{!!running && <span className="factory-tab-count is-running">{running} running</span>}</a>
+    </nav>
+    {tab === 'runs' ? <><FactoryExecutionSettings state={workspaces} /><FactoryRuns openWorkflow={openWorkflow} /></> : <>
     {error && <p role="alert">{error}</p>}
     {preparationError && <p role="alert">{preparationError}</p>}
     {workspaces.error && <p role="alert">{workspaces.error}</p>}
@@ -101,7 +109,7 @@ export function Factory() {
             <button type="button" disabled={!!preparing || proposal.enrichment?.status === 'running'} onClick={() => void prepare(proposal.id, proposal.enrichment?.status === 'failed')}>{proposal.enrichment?.status === 'failed' ? 'Retry enrichment' : 'Enrich workflow'}</button>
             <p className="muted small">One preparation call. Saved guidance is reused across tasks.</p>
           </section>}
-          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path}
+          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path} onAllRuns={() => navigate('/factory/runs')}
             inputs={proposal.graph?.status === 'ready' ? proposal.enrichment?.value?.guidance.inputs : undefined} outside={proposal.graph?.status === 'ready' ? proposal.graph.outside : []} />
           {(() => {
             const text = <>
@@ -135,7 +143,8 @@ export function Factory() {
           </div>}</details>
         </article>;
       })}</section>)}
-      {data.nextCursor !== null && <button type="button" disabled={loading} onClick={() => void load(data.nextCursor!)}>Load more</button>}
+      {data.nextCursor !== null && <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => void load(data.nextCursor!)}>Load more</button>}
+    </>}
     </>}
   </main>;
 }

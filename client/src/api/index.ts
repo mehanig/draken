@@ -4,7 +4,7 @@ import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from 
 
 import { authorizationHeaders, clearSession } from '../auth/session';
 import type { FactoryPage } from '../../../src/factory/types';
-import type { WorkspacePage, WorkspaceRun } from '../../../src/factory/workspace-types';
+import type { WorkspacePage, WorkspaceRun, RunsPage, RunDetail } from '../../../src/factory/workspace-types';
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -26,6 +26,8 @@ async function request<T>(path: string, method = 'GET', body?: unknown, signal?:
 export const factory = (before?: number, signal?: AbortSignal) => request<FactoryPage>(`/factory${before === undefined ? '' : `?before=${before}`}`, 'GET', undefined, signal);
 export const prepareFactoryWorkflow = (id: string, requestId: string, retry: boolean, signal: AbortSignal) => request(`/factory/${encodeURIComponent(id)}/enrichment`, 'POST', { requestId, retry }, signal);
 export const factoryWorkspaces = (signal?: AbortSignal) => request<WorkspacePage>('/factory/workspaces', 'GET', undefined, signal);
+export const factoryRuns = (before?: string, signal?: AbortSignal) => request<RunsPage>(`/factory/workspaces/runs${before ? `?before=${encodeURIComponent(before)}` : ''}`, 'GET', undefined, signal);
+export const factoryRun = (id: string, signal?: AbortSignal) => request<RunDetail>(`/factory/workspaces/${encodeURIComponent(id)}`, 'GET', undefined, signal);
 export const workspaceLog = (id: string) => request<{ text: string }>(`/factory/workspaces/${encodeURIComponent(id)}/log`);
 export const saveFactoryExecutionSettings = (maxCalls: number | null) => request<void>('/factory/workspaces/settings', 'POST', { maxCalls });
 export const runWorkspace = (ref: string, requestId: string, workflow: { workflowId: string; inputs: Record<string, string>; allow: string[] }) => request<WorkspaceRun>('/factory/workspaces', 'POST', { ref, requestId, ...workflow });

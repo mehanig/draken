@@ -48,14 +48,14 @@ function AppContent() {
       <button ref={menuButton} type="button" className="icon-button header-menu-button" aria-label="Menu" aria-expanded={menuOpen} aria-controls="header-navigation" onClick={() => setMenuOpen(open => !open)}>{menuOpen ? <X size={22} /> : <Menu size={22} />}</button>
       <nav id="header-navigation" aria-label="Main" className={`header-right${menuOpen ? ' is-open' : ''}`}>
         <a href="/history" onClick={event => linkClick(event, navigate, '/history')} aria-current={/^\/history(?:\/|$)/.test(path) ? 'page' : undefined}>Search history</a>
-        <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory\/?$/.test(path) ? 'page' : undefined}>Factory</a>
+        <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory(?:\/runs)?\/?$/.test(path) ? 'page' : undefined}>Factory</a>
         <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings\/?$/.test(path) ? 'page' : undefined}>Settings</a>
         {authEnabled && <><span className="muted small header-username">{username}</span><button className="icon-button" onClick={() => { if (!guard.current || guard.current()) { setMenuOpen(false); logout(); } }} aria-label="Sign out"><LogOut size={18} /></button></>}
       </nav>
     </header>
     {id && Number.isSafeInteger(id) ? <Sync key={id} id={id} chat={Boolean(match?.[2])} callIntent={callIntent === id} consumeIntent={() => setCallIntent(null)} navigate={navigate} setGuard={setGuard} />
       : /^\/history(?:\/H[a-f0-9]{24})?\/?$/.test(path) ? <History key={path} navigate={navigate} reference={path.split('/')[2]} />
-      : /^\/factory\/?$/.test(path) ? <Factory />
+      : /^\/factory(?:\/runs)?\/?$/.test(path) ? <Factory tab={/^\/factory\/runs/.test(path) ? 'runs' : 'workflows'} navigate={navigate} />
       : /^\/settings\/?$/.test(path) ? <Settings />
       : path === '/' ? <Home navigate={navigate} /> : <main className="sync-home"><h1>Page not found</h1><a href="/" onClick={event => linkClick(event, navigate, '/')}>All syncs</a></main>}
   </div>;

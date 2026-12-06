@@ -92,9 +92,48 @@ test('call limit is saved once in execution settings, not repeated under workflo
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: data }));
   await page.route('**/api/factory/workspaces/settings', route => { saves++; data.maxCalls = route.request().postDataJSON().maxCalls; return route.fulfill({ status: 204 }); });
-  await page.goto('/factory'); await page.getByText('Execution settings', { exact: true }).click(); await page.getByLabel('Model call limit per run').fill('32'); await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.route('**/api/factory/workspaces/runs', route => route.fulfill({ json: { runs: [], next: null } }));
+  await page.goto('/factory'); await expect(page.getByText('Execution settings', { exact: true })).toHaveCount(0);
+  await page.goto('/factory/runs'); await page.getByText('Execution settings', { exact: true }).click(); await page.getByLabel('Model call limit per run').fill('32'); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled(); await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Model call limit per run')).toHaveValue('32'); expect(saves).toBe(1);
   await page.getByLabel('Model call limit per run').fill(''); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => saves).toBe(2); expect(data.maxCalls).toBeNull();
   await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Model call limit per run')).toHaveValue('');
+});
+
+test('Runs tab lists every run newest first by workflow name and inspects one without crowding the workflows', async ({ page }) => {
+  const at = (h: number) => new Date(Date.UTC(2026, 11, 1, h)).toISOString();
+  const run = (id: string, h: number, status: string, workflowName: string, workflowId?: string) => ({ id, ref: 'main', commit: 'c'.repeat(40), status, detail: status === 'completed' ? 'Release checks passed.' : '', createdAt: at(h), workflowId, workflowName, modelCalls: 6, stages: [], patchBytes: 0 });
+  const runs = [run('3'.repeat(8) + '-0000-4000-8000-000000000003', 12, 'running', 'Verify a release', proposal.id), run('2'.repeat(8) + '-0000-4000-8000-000000000002', 10, 'completed', 'Verify a release', proposal.id), run('1'.repeat(8) + '-0000-4000-8000-000000000001', 8, 'failed', 'Repository checks')];
+  let cancels = 0, older = 0;
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs } }));
+  await page.route('**/api/factory/workspaces/runs*', route => { const before = new URL(route.request().url()).searchParams.get('before'); if (before) older++;
+    return route.fulfill({ json: before ? { runs: [runs[2]], next: null } : { runs: runs.slice(0, 2), next: runs[1].createdAt } }); });
+  await page.route(`**/api/factory/workspaces/${runs[1].id}`, route => route.fulfill({ json: { ...runs[1], allow: ['publish'], costUsd: 0.42, inputs: { version: '0.10.1' },
+    blocks: [{ label: 'Check the version', status: 'success', next: 'Publish notes', why: '', summary: 'Registry shows 0.10.1.' }, { label: 'Publish notes', status: 'fail', next: 'Stop and report', why: 'No token configured', summary: 'Could not publish.' }] } }));
+  await page.route(`**/api/factory/workspaces/${runs[0].id}`, route => route.fulfill({ json: { ...runs[0], allow: [], costUsd: null, blocks: [] } }));
+  await page.route(`**/api/factory/workspaces/${runs[0].id}/cancel`, route => { cancels++; return route.fulfill({ status: 204 }); });
+  await page.route(`**/api/factory/workspaces/${runs[1].id}/log`, route => route.fulfill({ json: { text: 'npm test passed' } }));
+  await page.goto('/factory');
+  await expect(page.getByRole('link', { name: 'Runs 1 running' })).toBeVisible();
+  // A workflow shows only its latest run and links to the rest.
+  await page.locator('.factory-workflow-summary').click();
+  const panel = page.getByRole('region', { name: 'Agent workflow execution', exact: true });
+  await expect(panel.locator('.factory-run')).toHaveCount(1); await panel.getByRole('link', { name: 'All runs' }).click();
+  await expect(page).toHaveURL(/\/factory\/runs$/);
+  const list = page.getByRole('region', { name: 'Runs' });
+  await expect(list.locator('.factory-run-name')).toHaveText(['Verify a release', 'Verify a release']);
+  await list.getByRole('button', { name: 'Load older runs' }).click(); await expect(list.locator('.factory-run-name')).toHaveText(['Verify a release', 'Verify a release', 'Repository checks']); expect(older).toBe(1);
+  await list.locator('.factory-run-row').nth(1).click();
+  await expect(list.getByText('Release checks passed.')).toBeVisible();
+  await expect(list.getByText('6 model calls · $0.42 · Allowed: publish')).toBeVisible();
+  await expect(list.locator('.factory-run-blocks > li strong')).toHaveText(['Check the version', 'Publish notes']);
+  await expect(list.getByText('No token configured')).toBeVisible(); await expect(list.getByText('→ Stop and report')).toBeVisible();
+  await list.getByRole('button', { name: 'View log' }).click(); await expect(list.getByText('npm test passed')).toBeVisible();
+  await list.locator('.factory-run-row').first().click(); await list.getByRole('button', { name: 'Cancel run' }).click(); await expect.poll(() => cancels).toBe(1);
+  await list.locator('.factory-run-row').nth(1).click(); await list.getByRole('button', { name: 'Open workflow' }).click();
+  await expect(page).toHaveURL(new RegExp(`/factory#workflow-${proposal.id}$`)); await expect(page.locator(`#workflow-${proposal.id} > details`)).toHaveAttribute('open', '');
+  for (const width of [390, 1600]) { await page.setViewportSize({ width, height: 900 }); await page.goto('/factory/runs'); await expect(list.locator('.factory-run-row').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); }
 });
