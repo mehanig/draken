@@ -89,13 +89,13 @@ export async function readRun(id: string): Promise<RunDetail> {
   const settings = config(), request = read<Request>(path.join(root(), id, 'request.json'));
   if (!request || !belongsToRepository(request, settings.location?.path || '')) throw new HttpError(404, 'Run not found.');
   const agent = path.join(root(), id, 'work/agent');
-  const graph = read<{ graph?: { blocks: { id: string; label: string }[] } }>(path.join(root(), id, 'brief.json'))?.graph;
+  const graph = read<{ graph?: RunDetail['graph'] }>(path.join(root(), id, 'brief.json'))?.graph || null;
   const label = (block: string) => block === 'done' ? 'Done' : block === 'stop' ? 'Stop and report' : graph?.blocks.find(b => b.id === block)?.label || block;
   const files = fs.existsSync(agent) ? fs.readdirSync(agent).filter(f => /^block-\d+-.+\.json$/.test(f)).sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1])) : [];
-  const blocks = files.map(f => read<{ label: string; status: string; next: string; why: string; summary: string }>(path.join(agent, f))!)
-    .map(b => ({ label: b.label, status: b.status, next: label(b.next), why: b.why, summary: b.summary }));
+  const blocks = files.map(f => read<{ block: string; label: string; status: string; next: string; why: string; summary: string }>(path.join(agent, f))!)
+    .map(b => ({ id: b.block, label: b.label, status: b.status, nextId: b.next, next: label(b.next), why: b.why, summary: b.summary }));
   const cost = read<{ costUsd?: number }>(path.join(agent, 'status.json'))?.costUsd;
-  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, blocks };
+  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, blocks };
 }
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');

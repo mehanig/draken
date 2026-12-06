@@ -93,3 +93,7 @@
 }
 .factory-runs { margin-top: 12px; }
 .factory-page .factory-run-list, .factory-page .factory-run-blocks { padding-left: 0; }
+.legend-line.taken { border-top: 3px solid #9136d8; }
+.legend-box.done { background: #dfeee4; }
+.legend-box.failed { background: #fbe0dc; }
+.legend-box.unused { background: #e5e4de; border-color: #a9a79f; }

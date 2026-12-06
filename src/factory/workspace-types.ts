@@ -1,3 +1,5 @@
+import type { WorkflowGraph } from '../workflow-learning';
+
 export interface WorkspaceRun {
   id: string; ref: string; commit: string; status: string; detail: string; createdAt: string;
   workflowId?: string; task?: string; inputs?: Record<string, string>; sessionId?: string;
@@ -9,6 +11,8 @@ export interface RunsPage { runs: ListedRun[]; next: string | null }
 /** One run inspected: what each block did, what it cost and which outside actions it allowed. */
 export type RunDetail = ListedRun & {
   allow: string[]; costUsd: number | null;
-  blocks: { label: string; status: string; next: string; why: string; summary: string }[];
+  /** The graph the run used (calls resolved); null for runs from before graphs. */
+  graph: WorkflowGraph | null;
+  blocks: { id: string; label: string; status: string; nextId: string; next: string; why: string; summary: string }[];
 };
 export interface WorkspacePage { maxCalls: number | null; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }
