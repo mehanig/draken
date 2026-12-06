@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.2
+
+- Project skills always go into runs: a run first looks for each skill a workflow needs in the repository's `.pi/skills`, `.claude/skills`, `.agents/skills` and `.codex/skills` (a folder with `SKILL.md` or a single `<name>.md`), so skills kept in the project work for pi, Claude Code and Codex users alike. Other skills (global, plugin or package) must be installed for pi; otherwise the run stops before it starts and says to install the skill for pi or add it to the repository.
+- ARCHITECTURE.md has a Factory section: how workflows are learned, graphs, skills and runs.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.16.1
 
 - Workflows understand pi skills. A skill call in history reaches the models as `Used skill "X"` instead of the skill's full instructions (which also no longer push the user's own request out of the excerpt). Blocks list the skills their steps used (`draken_skills` in the workflow file, shown on the block in Factory); a newly matched task's skill is added to its block without a model call.
