@@ -1,0 +1,92 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const runId = '5'.repeat(8) + '-0000-4000-8000-000000000005', workflowId = 'a'.repeat(64);
+const graph = { start: 'change', tasks: 3, mainPath: ['change', 'check'], blocks: [{ id: 'change', label: 'Make the change', instruction: 'Change.', external: false }, { id: 'check', label: 'Run checks', instruction: 'Check.', external: false }],
+  edges: [{ from: 'change', to: 'check', kind: 'main', when: '', support: 3 }, { from: 'check', to: 'done', kind: 'main', when: '', support: 3 }] };
+const at = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+const item = (id: number, title: string, status: string, extra = {}) => ({ id, title, status, connector: { id: 'inboxManual', name: 'Manual' }, sender: 'admin',
+  workflowName: null, createdAt: at(30), updatedAt: at(id), place: null, ...extra });
+const event = (id: number, author: string, kind: string, text: string, data = {}, costUsd: number | null = null) => ({ id, author, kind, text, data, costUsd, createdAt: at(10 - id) });
+
+/** A stateful fake Inbox: New message creates a message that Factory has picked up and started. */
+async function fakeInbox(page: Page) {
+  const state = { items: [] as any[], threads: new Map<number, any>(), replies: [] as string[], retries: 0, summary: { attention: 0, active: false } };
+  await page.route('**/api/inbox/summary', route => route.fulfill({ json: state.summary }));
+  await page.route(/\/api\/inbox(\?.*)?$/, route => route.fulfill({ json: { items: state.items, next: null } }));
+  await page.route(/\/api\/inbox\/\d+$/, route => route.fulfill({ json: state.threads.get(Number(route.request().url().split('/').pop())) }));
+  await page.route(/\/api\/inbox\/\d+\/reply$/, route => { state.replies.push(route.request().postDataJSON().text); return route.fulfill({ status: 204 }); });
+  await page.route(/\/api\/inbox\/\d+\/retry$/, route => { state.retries++; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/connectors/inbox-manual/messages', route => {
+    const body = route.request().postDataJSON(); expect(body.title).toBe('Add CSV export'); expect(body.request).toBe('Implement CSV export of History on master.'); expect(body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+    const message = item(1, body.title, 'running', { workflowName: 'Implement a change' });
+    state.items = [message]; state.summary = { attention: 0, active: true };
+    state.threads.set(1, { ...message, request: body.request, runId, waitingFor: null, events: [
+      event(1, 'factory', 'selected', 'Chose "Implement a change" on master. Tests for the export are part of the change.', { workflowId, workflowName: 'Implement a change', ref: 'master', inputs: { change_request: 'CSV export of History' }, allow: [] }, 0.03),
+      event(2, 'factory', 'started', `Started run ${runId.slice(0, 8)}.`, { runId })] });
+    return route.fulfill({ status: 201, json: { id: 1 } });
+  });
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId,
+    workflowName: 'Implement a change', modelCalls: 4, stages: [], patchBytes: 0, allow: [], costUsd: 0.4, graph,
+    blocks: [{ id: 'change', label: 'Make the change', status: 'success', nextId: 'check', next: 'Run checks', why: '', summary: 'Export added.' }] } }));
+  return state;
+}
+
+test('a new Manual message shows Factory picking it up: the chosen workflow, the running run with its route, and the topbar indicator', async ({ page }) => {
+  await fakeInbox(page);
+  await page.setViewportSize({ width: 1600, height: 1000 }); await page.goto('/inbox');
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await expect(nav.getByRole('link').first()).toHaveText('Inbox'); await expect(page.getByText('No messages yet.')).toBeVisible();
+  await page.getByRole('link', { name: 'New message' }).click(); await expect(page).toHaveURL(/\/inbox\/new$/);
+  await page.getByLabel('Title').fill('Add CSV export'); await page.getByLabel('Request').fill('Implement CSV export of History on master.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page).toHaveURL(/\/inbox\/1$/);
+  const thread = page.getByRole('region', { name: 'Message' });
+  await expect(thread.getByRole('heading', { name: 'Add CSV export' })).toBeVisible();
+  await expect(thread.getByText('Manual · admin ·')).toBeVisible();
+  await expect(thread.getByText(/Chose "Implement a change" on master/)).toBeVisible(); await expect(thread.locator('.inbox-event.is-selected').getByText('No outside actions allowed')).toBeVisible();
+  await expect(thread.getByText('CSV export of History', { exact: true })).toBeVisible(); await expect(thread.getByText(/\$0\.03/)).toBeVisible();
+  await expect(thread.getByRole('img', { name: 'Run route: Make the change' })).toBeVisible();
+  await expect(thread.getByRole('textbox', { name: 'Reply' })).toHaveCount(0, { timeout: 1000 });
+  const row = page.getByRole('region', { name: 'Messages' }).getByRole('link', { name: /Add CSV export/ });
+  await expect(row).toContainText('Manual · Implement a change'); await expect(row).toContainText('Running'); await expect(row).toHaveAttribute('aria-current', 'true');
+  await expect(nav.getByRole('link', { name: 'Inbox, Factory is working' })).toBeVisible(); await expect(nav.locator('.header-inbox-spinner')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: '.test-artifacts/inbox-running.png' });
+});
+
+test('queued, needs-reply and needs-workflow messages say what they wait for; reply and Retry work; phones show list or thread', async ({ page }) => {
+  const state = await fakeInbox(page);
+  state.summary = { attention: 2, active: true };
+  state.items = [item(3, 'Publish docs', 'needs_workflow'), item(2, 'Fix login redirect', 'needs_reply'), item(1, 'Release 0.17', 'queued', { place: 2, workflowName: 'Release' })];
+  state.threads.set(3, { ...state.items[0], request: 'Publish the docs site.', runId: null, waitingFor: null,
+    events: [event(1, 'factory', 'no_workflow', 'No workflow publishes documentation.', { closest: [{ id: workflowId, name: 'Release' }] }, 0.02)] });
+  state.threads.set(2, { ...state.items[1], request: 'Fix the login redirect.', runId: null, waitingFor: null, events: [event(1, 'factory', 'question', 'Which branch should I use?', {}, 0.02)] });
+  state.threads.set(1, { ...state.items[2], request: 'Release 0.17.', runId: null, waitingFor: { id: runId, workflowName: 'Implement a change' },
+    events: [event(1, 'factory', 'selected', 'Chose "Release" on master.', { allow: ['publish'] }), event(2, 'factory', 'queued', 'Waiting for the current run to end. Starts automatically.')] });
+  for (const width of [1600, 390]) {
+    await page.setViewportSize({ width, height: 900 }); await page.goto('/inbox');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    if (width === 390) { await page.getByRole('button', { name: 'Menu' }).click(); }
+    await expect(nav.getByRole('link', { name: 'Inbox, 2 need you, Factory is working' })).toBeVisible();
+    if (width === 390) await page.getByRole('button', { name: 'Menu' }).click();
+    const list = page.getByRole('region', { name: 'Messages' });
+    await expect(list.getByRole('link', { name: /Release 0\.17/ })).toContainText('Queued · 2nd');
+    await expect(list.getByRole('link', { name: /Publish docs/ })).toContainText('Needs workflow');
+    await list.getByRole('link', { name: /Release 0\.17/ }).click();
+    const thread = page.getByRole('region', { name: 'Message' });
+    await expect(thread.getByText('Queued behind Implement a change (run 55555555). Starts automatically when it ends.')).toBeVisible();
+    await expect(thread.getByText('Allowed: publish')).toBeVisible(); await expect(thread.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    if (width === 390) { await expect(list).toBeHidden(); await thread.getByRole('link', { name: 'All messages' }).click(); await expect(list).toBeVisible(); }
+    else await expect(list).toBeVisible();
+    await list.getByRole('link', { name: /Publish docs/ }).click();
+    await expect(thread.getByText('No workflow publishes documentation.')).toBeVisible(); await expect(thread.getByRole('button', { name: 'Release' })).toBeVisible();
+    await thread.getByRole('button', { name: 'Retry' }).click(); await expect.poll(() => state.retries).toBeGreaterThan(0);
+    if (width === 390) await thread.getByRole('link', { name: 'All messages' }).click();
+    await list.getByRole('link', { name: /Fix login redirect/ }).click();
+    await expect(thread.getByText('Which branch should I use?')).toBeVisible(); await expect(thread.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await thread.getByRole('textbox', { name: 'Reply' }).fill('Use master.'); await thread.getByRole('button', { name: 'Send' }).click();
+    await expect.poll(() => state.replies.at(-1)).toBe('Use master.');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width === 1600) await page.screenshot({ path: '.test-artifacts/inbox-states.png' });
+  }
+});

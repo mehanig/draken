@@ -8,11 +8,21 @@ import { linkClick } from './navigation';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
 import { Factory } from './pages/Factory';
+import { Inbox } from './pages/Inbox';
+import { inboxSummary } from './api';
+import type { InboxSummary } from '../../src/inbox/types';
 
 function AppContent() {
   const { isAuthenticated, isLoading, authEnabled, username, logout } = useAuth();
   const [path, setPath] = useState(window.location.pathname), [callIntent, setCallIntent] = useState<number | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false), [summary, setSummary] = useState<InboxSummary | null>(null);
+  // The Inbox button shows messages that need the user and whether Factory is working on any; refreshed on navigation and every 10 s.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const controller = new AbortController(), check = () => inboxSummary(controller.signal).then(setSummary).catch(() => {});
+    void check(); const timer = setInterval(check, 10000);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [isAuthenticated, path]);
   const header = useRef<HTMLElement | null>(null), menuButton = useRef<HTMLButtonElement | null>(null);
   const guard = useRef<(() => boolean) | null>(null), currentPath = useRef(path);
   const setGuard = useCallback((value: (() => boolean) | null) => { guard.current = value; }, []);
@@ -47,6 +57,9 @@ function AppContent() {
     <header className="header" ref={header}><a className="brand" href="/" onClick={event => linkClick(event, navigate, '/')} aria-label="Draken sync history"><img src="/favicon.png" alt="" /><div><strong>Draken</strong><span>Session sync</span></div></a>
       <button ref={menuButton} type="button" className="icon-button header-menu-button" aria-label="Menu" aria-expanded={menuOpen} aria-controls="header-navigation" onClick={() => setMenuOpen(open => !open)}>{menuOpen ? <X size={22} /> : <Menu size={22} />}</button>
       <nav id="header-navigation" aria-label="Main" className={`header-right${menuOpen ? ' is-open' : ''}`}>
+        <a href="/inbox" onClick={event => linkClick(event, navigate, '/inbox')} aria-current={/^\/inbox(?:\/|$)/.test(path) ? 'page' : undefined}
+          aria-label={`Inbox${summary?.attention ? `, ${summary.attention} need you` : ''}${summary?.active ? ', Factory is working' : ''}`}>Inbox
+          {summary?.active && <span className="spinner header-inbox-spinner" aria-hidden="true" />}{!!summary?.attention && <span className="header-inbox-count" aria-hidden="true">{summary.attention}</span>}</a>
         <a href="/history" onClick={event => linkClick(event, navigate, '/history')} aria-current={/^\/history(?:\/|$)/.test(path) ? 'page' : undefined}>Search history</a>
         <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory(?:\/runs)?\/?$/.test(path) ? 'page' : undefined}>Factory</a>
         <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings\/?$/.test(path) ? 'page' : undefined}>Settings</a>
@@ -56,9 +69,12 @@ function AppContent() {
     {id && Number.isSafeInteger(id) ? <Sync key={id} id={id} chat={Boolean(match?.[2])} callIntent={callIntent === id} consumeIntent={() => setCallIntent(null)} navigate={navigate} setGuard={setGuard} />
       : /^\/history(?:\/H[a-f0-9]{24})?\/?$/.test(path) ? <History key={path} navigate={navigate} reference={path.split('/')[2]} />
       : /^\/factory(?:\/runs)?\/?$/.test(path) ? <Factory tab={/^\/factory\/runs/.test(path) ? 'runs' : 'workflows'} navigate={navigate} />
+      : /^\/inbox(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Inbox selected={inboxSelection(path)} navigate={navigate} />
       : /^\/settings\/?$/.test(path) ? <Settings />
       : path === '/' ? <Home navigate={navigate} /> : <main className="sync-home"><h1>Page not found</h1><a href="/" onClick={event => linkClick(event, navigate, '/')}>All syncs</a></main>}
   </div>;
 }
+
+const inboxSelection = (path: string) => { const part = path.split('/')[2]; return !part ? null : part === 'new' ? 'new' as const : Number(part); };
 
 export default function App() { return <AuthProvider><AppContent /></AuthProvider>; }
