@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.1
+
+- Workflows understand pi skills. A skill call in history reaches the models as `Used skill "X"` instead of the skill's full instructions (which also no longer push the user's own request out of the excerpt). Blocks list the skills their steps used (`draken_skills` in the workflow file, shown on the block in Factory); a newly matched task's skill is added to its block without a model call.
+- Runs use them: each skill is found the way pi finds it (global, package and project skills), its folder is copied read-only to `/workspace/skills/<name>` in the run container, and the block that uses it gets it in pi's skill format. A skill not installed for pi on the machine stops the run before it starts.
+- No data migration. Saved text and pointers are unchanged; history chunks that contain a skill call are summarized again once. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.16.0
 
 - Each saved workflow is learned as a graph of blocks (inspect, change, check, deliver…) from its past tasks and saved as a Graphviz DOT file in `~/.draken/workflows/`. One main arrow per block is the normal complete run; optional arrows cover going back, shortcuts and delivery steps only some runs request. Each arrow keeps how many past tasks took it. A block can call another saved workflow.
