@@ -190,6 +190,36 @@ test('blocks a run took from a called workflow sit in a frame named after it', a
       .map(n => [...n.querySelectorAll('text')].map(t => t.textContent).join(' '));
   });
   expect(inFrame).toEqual(['Push the branch', 'Open the PR']);
-  await expect(page.getByText('from a called workflow')).toBeVisible();
+  await expect(page.getByText('another workflow', { exact: true })).toBeVisible();
   await page.locator('.run-graph').screenshot({ path: '.test-artifacts/run-graph-call.png' });
+});
+
+test('a called workflow the run never entered is one box; full screen shows the whole graph and closes', async ({ page }) => {
+  const runId = '7'.repeat(8) + '-0000-4000-8000-000000000007';
+  const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
+  const edge = (from: string, to: string, kind = 'main') => ({ from, to, kind, when: '', support: 1 });
+  // Implement → tests → done; optional delivery through a called Release workflow (3 blocks, one of them calling Deploy) that this run never entered.
+  const graph = { start: 'change', tasks: 1, mainPath: ['change', 'test'], blocks: [block('change', 'Make the change'), block('test', 'Run tests'),
+    block('release__tag', 'Tag'), block('release__publish', 'Publish'), block('release__deploy__up', 'Start the server')],
+    edges: [edge('change', 'test'), edge('test', 'done'), edge('test', 'release__tag', 'optional'), edge('release__tag', 'release__publish'), edge('release__publish', 'release__deploy__up'), edge('release__deploy__up', 'done')] };
+  const listed = { id: runId, ref: 'main', commit: 'c'.repeat(40), status: 'completed', detail: 'Done', createdAt: new Date().toISOString(), workflowId: proposal.id, workflowName: 'Implement', modelCalls: 4, stages: [], patchBytes: 0 };
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
+  await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.3, graph,
+    calls: [{ prefix: 'release__', name: 'Prepare and qualify a release' }, { prefix: 'release__deploy__', name: 'Deploy locally' }], blocks: [
+    { id: 'change', label: 'Make the change', status: 'success', nextId: 'test', next: 'Run tests', why: '', summary: 'Changed.' },
+    { id: 'test', label: 'Run tests', status: 'success', nextId: 'done', next: 'Done', why: '', summary: 'Passed.' }] } }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();
+  const drawing = page.getByRole('img', { name: /Run route/ });
+  const nodes = await drawing.evaluate(svg => [...svg.querySelectorAll('g.node')].map(n => [...n.querySelectorAll('text')].map(t => t.textContent).join(' ')));
+  expect(nodes.sort()).toEqual(['Done', 'Make the change', 'Run tests', 'Start', '→ Prepare and qualify a release'], 'the release and the deploy inside it are one box');
+  await expect(drawing.locator('g.cluster')).toHaveCount(0);
+  const wrap = page.locator('.run-graph .graph-canvas-wrap');
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect(wrap).toHaveClass(/is-full/); await expect(wrap.getByText('taken, in order')).toBeVisible();
+  const size = await wrap.getByRole('img', { name: /Run route/ }).boundingBox(); expect(size!.width).toBeGreaterThan(1000);
+  await page.getByRole('button', { name: 'Exit full screen' }).click(); await expect(wrap).not.toHaveClass(/is-full/);
+  await page.getByRole('button', { name: 'Full screen' }).click(); await expect(wrap).toHaveClass(/is-full/);
+  await page.keyboard.press('Escape'); await expect(wrap).not.toHaveClass(/is-full/);
 });

@@ -26,7 +26,8 @@ export function reply(id: number, text: string): void {
 }
 export function retry(id: number): void {
   if (!RETRY.includes(existing(id).status)) throw new HttpError(409, 'Retry is only for messages that could not start.');
-  pickUp(id);
+  // Retry is the user's own request to try again; recorded in the thread, selection does not ask whether to retry.
+  addEvent(id, 'user', 'reply', 'Try again.'); pickUp(id);
 }
 /** The message with its thread. While queued, the run it waits for is read from the run folders. */
 export async function readThread(id: number): Promise<InboxThread> {

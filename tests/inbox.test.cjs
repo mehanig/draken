@@ -101,7 +101,8 @@ test('work that cannot start says why: no workflow, a workflow still being prepa
  let thread=await inbox.readThread(none);assert.equal(thread.events[0].kind,'no_workflow');assert.equal(thread.events[0].data.closest[0].id,workflowId());assert.match(thread.events[0].data.closest[0].name,/./);
  db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();start();inbox.retry(none);
  await settled(none,'needs_workflow');
- thread=await inbox.readThread(none);assert.match(thread.events.at(-1).text,/still being prepared/);assert.equal(inbox.summary().attention,1);
+ thread=await inbox.readThread(none);assert.match(thread.events.at(-1).text,/still being prepared/);
+ assert.deepEqual(thread.events.at(-2),{...thread.events.at(-2),author:'user',kind:'reply',text:'Try again.'},'Retry is recorded as the user asking again');assert.equal(calls().filter(c=>c.task==='select_workflow_run').at(-1).current_user_request,'Try again.');assert.equal(inbox.summary().attention,1);
  // A workflow whose calls go in a circle is not Ready: Factory names the circle and selection says it cannot run.
  const {readFactory}=require('../dist/factory/service'),row=db.prepare("SELECT id,graph_json FROM workflow_graphs WHERE status='completed' ORDER BY id DESC LIMIT 1").get(),looped=JSON.parse(row.graph_json);
  looped.blocks[0].call=workflowId();db.prepare('UPDATE workflow_graphs SET graph_json=? WHERE id=?').run(JSON.stringify(looped),row.id);

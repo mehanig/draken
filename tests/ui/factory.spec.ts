@@ -219,5 +219,9 @@ test('a block that runs another workflow names it and opens it; calls that go in
   await expect(drawing.locator('text', { hasText: '→ Create a pull request for prepared…' })).toBeAttached();
   await drawing.locator('a[href="#workflow-' + pr + '"], a').filter({ hasText: 'Submit as a pull request' }).first().click();
   await expect(page).toHaveURL(new RegExp(`#workflow-${pr}$`));
+  // The workflow graph opens full screen too.
+  await page.locator(`#workflow-${pr}`).getByRole('button', { name: 'Full screen' }).click();
+  await expect(page.locator(`#workflow-${pr} .graph-canvas-wrap`)).toHaveClass(/is-full/);
+  await page.getByRole('button', { name: 'Exit full screen' }).click(); await expect(page.locator(`#workflow-${pr} .graph-canvas-wrap`)).not.toHaveClass(/is-full/);
   await expect(page.locator(`#workflow-${pr} details.factory-workflow`)).toHaveAttribute('open', '');
 });

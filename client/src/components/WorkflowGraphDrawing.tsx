@@ -34,12 +34,13 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
   const [error, setError] = useState(''), [requested, setRequested] = useState(false), [all, setAll] = useState(false);
   const hidden = saved.value.edges.filter(rare).length;
   return <figure className="workflow-graph-drawing">
-    <div className="workflow-graph-legend small muted" aria-hidden="true">
+    <GraphCanvas dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
+      failure="The graph could not be drawn. Its blocks are listed under Steps and guidance.">
+      <div className="workflow-graph-legend small muted" aria-hidden="true">
       <span><i className="legend-line" />main path</span><span><i className="legend-line optional" />optional</span><span><i className="legend-line unseen" />not seen in past tasks</span>
       <span><i className="legend-box outside" />outside action</span><span><i className="legend-box call" />runs another workflow (click to open)</span><span>n/N: past tasks that took the arrow</span>
-    </div>
-    <GraphCanvas dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
-      failure="The graph could not be drawn. Its blocks are listed under Steps and guidance." />
+      </div>
+    </GraphCanvas>
     {!!hidden && <button className="btn btn-secondary" type="button" aria-pressed={all} onClick={() => setAll(value => !value)}>{all ? 'Hide rare arrows' : `Show all arrows (${hidden} taken by at most one task)`}</button>}
     {error && <p role="alert">{error}</p>}
     {saved.problem && <p className="small" role="alert">Last update failed: {saved.problem}</p>}

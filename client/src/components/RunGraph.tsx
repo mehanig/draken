@@ -17,17 +17,24 @@ function runDot(run: RunDetail): string {
     `  start [shape=Mdiamond, label="Start", fillcolor="#111111", fontcolor="white"]`,
     `  done [shape=Msquare, label="Done", ${reached('done') ? 'fillcolor="#111111", fontcolor="white"' : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"'}]`];
   if (reached('stop')) lines.push('  stopped [shape=octagon, label="Stopped", fillcolor="#fbe0dc", color="#e33b2e", penwidth=2]');
+  // A called workflow the run never entered is one box; only workflows the run went into show their blocks.
+  const groups = [...run.calls].sort((a, b) => a.prefix.length - b.prefix.length);
+  const entered = (prefix: string) => run.blocks.some(b => b.id.startsWith(prefix)) || !!current?.startsWith(prefix);
+  const closed = groups.filter(g => !entered(g.prefix) && !groups.some(h => h !== g && g.prefix.startsWith(h.prefix) && !entered(h.prefix)));
+  const owner = (block: string) => closed.find(g => block.startsWith(g.prefix));
+  const node = (block: string) => { const g = owner(block); return g ? `c${groups.indexOf(g)}` : id(block); };
   const nodes = new Map<string, string>();
-  for (const block of graph.blocks) {
+  for (const group of closed) nodes.set(group.prefix, `c${groups.indexOf(group)} [label=${labelDot(`→ ${shortName(group.name)}`)}, tooltip=${quoteDot(`Runs “${group.name}”. Not entered in this run.`)}, style="filled,dashed", fillcolor="#e5e4de", fontcolor="#8a887f", color="#9136d8"]`);
+  for (const block of graph.blocks.filter(b => !owner(b.id))) {
     const visit = visits.get(block.id), now = current === block.id;
     const style = now ? 'fillcolor="#fff0b8", penwidth=2.6' : visit ? `fillcolor="${STATUS_FILL[visit.status] || '#f2f0e9'}", penwidth=2.2` : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"';
     const extra = [...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? ['running'] : [])];
     nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${style}]`);
   }
-  // Blocks that came from a called workflow sit in a frame named after it; nested calls nest.
-  const groups = [...run.calls].sort((a, b) => a.prefix.length - b.prefix.length);
-  const inside = (prefix: string) => groups.filter(g => g.prefix !== prefix && g.prefix.startsWith(prefix)
-    && !groups.some(h => h.prefix !== prefix && h.prefix !== g.prefix && h.prefix.startsWith(prefix) && g.prefix.startsWith(h.prefix)));
+  // Blocks of a called workflow the run went into sit in a frame named after it; nested calls nest.
+  const framed = groups.filter(g => entered(g.prefix));
+  const inside = (prefix: string) => framed.filter(g => g.prefix !== prefix && g.prefix.startsWith(prefix)
+    && !framed.some(h => h.prefix !== prefix && h.prefix !== g.prefix && h.prefix.startsWith(prefix) && g.prefix.startsWith(h.prefix)));
   const emit = (prefix: string, depth: number) => {
     const pad = '  '.repeat(depth + 1), children = inside(prefix);
     for (const [block, line] of nodes) if (block.startsWith(prefix) && !children.some(g => block.startsWith(g.prefix))) lines.push(pad + line);
@@ -41,10 +48,16 @@ function runDot(run: RunDetail): string {
   emit('', 0);
   const edges = [{ from: 'start', to: graph.start, kind: 'main' }, ...graph.edges];
   if (reached('stop')) for (const block of run.blocks.filter(b => b.nextId === 'stop')) edges.push({ from: block.id, to: 'stop', kind: 'stop' });
-  for (const edge of edges) {
+  // Arrows that merge into one when a workflow is folded keep the most telling look: taken, then main, then optional.
+  const rank = (edge: { from: string; to: string; kind: string }) => steps.has(`${edge.from}>${edge.to}`) ? 0 : edge.kind === 'main' ? 1 : 2;
+  const drawn = new Set<string>();
+  for (const edge of [...edges].sort((a, b) => rank(a) - rank(b))) {
+    const from = node(edge.from), to = node(edge.to), key = `${from}>${to}`;
+    if ((from === to && owner(edge.from)) || drawn.has(key)) continue;
+    drawn.add(key);
     const order = steps.get(`${edge.from}>${edge.to}`);
     const look = order ? `color="#9136d8", penwidth=3, fontcolor="#9136d8", xlabel=${quoteDot(order.join(', '))}` : `color="#b9b7af", ${edge.kind === 'main' ? 'penwidth=1.2' : 'style=dashed, penwidth=1'}`;
-    lines.push(`  ${id(edge.from)} -> ${id(edge.to)} [${look}${edge.kind === 'main' ? ', weight=10' : ', weight=1, constraint=false'}]`);
+    lines.push(`  ${from} -> ${to} [${look}${edge.kind === 'main' ? ', weight=10' : ', weight=1, constraint=false'}]`);
   }
   lines.push('}');
   return lines.join('\n');
@@ -54,9 +67,10 @@ export function RunGraph({ run }: { run: RunDetail }) {
   if (!run.graph) return null;
   const route = run.blocks.map(b => b.label).join(', then ') || 'not started';
   return <figure className="workflow-graph-drawing run-graph">
-    <div className="workflow-graph-legend small muted" aria-hidden="true">
-      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />from a called workflow</span>}
-    </div>
-    <GraphCanvas dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below." />
+    <GraphCanvas dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below.">
+      <div className="workflow-graph-legend small muted" aria-hidden="true">
+      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />another workflow</span>}
+      </div>
+    </GraphCanvas>
   </figure>;
 }
