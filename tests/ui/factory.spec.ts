@@ -179,7 +179,8 @@ test('a learned block graph shows the main path in order, optional arrows with e
     await page.getByRole('button', { name: 'Hide rare arrows' }).click();
     expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Restore backup <b>as text</b>.');
     expect(await drawing.locator('b').count()).toBe(0);
-    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Runs “Compare a restore with its manifest”. Compare rows <b>as text</b>.');
+    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Runs “Compare a restore with its manifest”. Click to open it. Compare rows <b>as text</b>.');
+    await expect(drawing.locator('text', { hasText: '→ Compare a restore with its manifest' })).toBeAttached();
     await expect(page.getByText('Learned from saved tasks · /home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot')).toBeVisible();
     // Text is folded away until asked for.
     const blocks = page.getByRole('region', { name: 'Workflow blocks' });
@@ -196,4 +197,27 @@ test('a learned block graph shows the main path in order, optional arrows with e
   expect(rebuilds).toBe(0);
   await page.getByRole('button', { name: 'Relearn blocks' }).click();
   await expect(page.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
+});
+
+test('a block that runs another workflow names it and opens it; calls that go in a circle are shown and stop runs', async ({ page }) => {
+  const block = (id: string, label: string, call?: string) => ({ id, label, instruction: `${label}.`, external: false, ...(call ? { call } : {}) });
+  const ready = (blocks: any[], calls: Record<string, string>, loop?: string[]) => ({ status: 'ready', path: '/w.dot', revision: 'r', outside: [], calls, change: '', updating: false, ...(loop ? { loop } : {}),
+    value: { start: blocks[0].id, tasks: 2, mainPath: blocks.map(b => b.id), blocks, edges: blocks.map((b, i) => ({ from: b.id, to: blocks[i + 1]?.id || 'done', kind: 'main', when: '', support: 2 })) } });
+  const named = (id: string, purpose: string, graph: any) => ({ ...proposal, id, graph, decision: { ...proposal.decision, assessment: { ...proposal.decision.assessment, workflow: { ...proposal.decision.assessment.workflow, purpose } } } });
+  const implement = 'd'.repeat(64), pr = 'e'.repeat(64);
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [
+    named(implement, 'Implement and validate a requested change', ready([block('change', 'Make the change'), block('submit', 'Submit as a pull request', pr)], { [pr]: 'Create a pull request for prepared changes' },
+      ['Implement and validate a requested change', 'Create a pull request for prepared changes', 'Implement and validate a requested change'])),
+    named(pr, 'Create a pull request for prepared changes', ready([block('push', 'Push the branch'), block('open', 'Open the PR')], {})) ] } }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory');
+  const first = page.locator(`#workflow-${implement}`);
+  await first.locator('.factory-workflow-summary').click();
+  await expect(first.locator('.factory-workflow-status')).toHaveText('Can’t run');
+  await expect(first.getByRole('alert')).toHaveText('Calls go in a circle: Implement and validate a requested change → Create a pull request for prepared changes → Implement and validate a requested change. Runs cannot start until one of these workflows is relearned without calling the other.');
+  await expect(first.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
+  const drawing = first.getByRole('img', { name: /Workflow graph/ });
+  await expect(drawing.locator('text', { hasText: '→ Create a pull request for prepared…' })).toBeAttached();
+  await drawing.locator('a[href="#workflow-' + pr + '"], a').filter({ hasText: 'Submit as a pull request' }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#workflow-${pr}$`));
+  await expect(page.locator(`#workflow-${pr} details.factory-workflow`)).toHaveAttribute('open', '');
 });

@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {placedSkills,graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
+const {placedSkills,graphTasks,taskBatches,validateGrouping,countGraph,mergeCounts,withSupport,validateGraph,validatePlacement,newEvidence,validateAmendment,inlineCalls,callsReach,findCallLoop,renderGraphDot,parseGraphDot}=require('../dist/workflow-learning');
 const evidence=[
  {goal:'Fix parser',context:'',complete:true,gaps:[],facts:[],secondary:[],stages:[{id:'S1',action:'Inspect parser'},{id:'S2',action:'Edit parser'},{id:'S3',action:'Run tests'},{id:'S4',action:'Edit parser again'},{id:'S5',action:'Run tests'}]},
  {goal:'Fix lexer',context:'',complete:false,gaps:['Start not recorded'],facts:[],secondary:[],stages:[{id:'S1',action:'Edit lexer'},{id:'S2',action:'Run tests'},{id:'S3',action:'Open PR'}]},
@@ -101,6 +101,17 @@ test('a call block runs the called workflow inline and continues along its own a
  assert.ok(inlineCalls(retry,()=>callee).edges.some(e=>e.from==='check__audit'&&e.to==='check__verify'&&e.when==='Verification is flaky'),'retrying a call goes back to the called workflow\'s start');
  const self={...callee,blocks:[...callee.blocks.slice(0,1),{...block('audit'),call:'v'}]};
  assert.throws(()=>inlineCalls(caller,()=>self),/calls itself/);
+});
+test('calls that lead back are found: a workflow may not call one that already leads to it, and a circle is named',()=>{
+ // Implement calls PR and Deploy; PR calls Advance; Advance calls Implement. Release calls PR. Deploy calls nothing.
+ const calls={implement:['pr','deploy'],pr:['advance'],advance:['implement'],release:['pr'],deploy:[]},of=id=>calls[id]||[];
+ assert.equal(callsReach('pr','implement',of),true,'PR leads back to Implement through Advance, so Implement may not call PR');
+ assert.equal(callsReach('deploy','implement',of),false,'Deploy may be called');assert.equal(callsReach('deploy','release',of),false);
+ assert.deepEqual(findCallLoop('implement',of),['implement','pr','advance','implement']);
+ assert.deepEqual(findCallLoop('release',of),['pr','advance','implement','pr'],'a workflow that calls into a circle cannot run either');
+ assert.equal(findCallLoop('deploy',of),null);
+ const diamond={a:['b','c'],b:['d'],c:['d'],d:[]};assert.equal(findCallLoop('a',id=>diamond[id]),null,'two calls reaching the same workflow are not a circle');
+ assert.deepEqual(findCallLoop('self',id=>id==='self'?['self']:[]),['self','self']);
 });
 test('large task lists are split into requests of whole tasks with at most the step limit',()=>{
  const many=graphTasks(Array.from({length:137},(_,i)=>({...evidence[0],stages:Array.from({length:i%15+1},(_,j)=>({id:'S'+j,action:'Step'}))})));

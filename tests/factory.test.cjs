@@ -253,6 +253,16 @@ test('the Runs list shows every run of the repository newest first by workflow n
  const detail=await readRun(ids[0]);assert.equal(detail.workflowName,purpose);assert.deepEqual(detail.allow,['publish']);assert.equal(detail.costUsd,0.42);
  assert.deepEqual(detail.blocks.map(b=>[b.label,b.status,b.next]),[['Check the version','success','Publish notes'],['Publish notes','fail','Stop and report'],['Check the version','success','Done']],'blocks in the order they ran');
  assert.deepEqual(detail.blocks.map(b=>[b.id,b.nextId]),[['check','publish'],['publish','stop'],['check','done']]);assert.deepEqual(detail.graph.blocks.map(b=>b.id),['check','publish'],'the graph the run used comes with it');
- assert.equal((await readRun(ids[1])).graph,null,'runs from before graphs have none');
+ assert.equal((await readRun(ids[1])).graph,null,'runs from before graphs have none');assert.deepEqual(detail.calls,[]);
+ // The run keeps the files it used: its own workflow calls another, which calls a third. Their blocks are named in the run.
+ const {renderGraphDot}=require('../dist/workflow-learning'),b=(id,extra={})=>({id,label:id,instruction:id,external:false,...extra}),e=(from,to)=>({from,to,kind:'main',when:'',support:1});
+ const g=(blocks,start)=>({start,tasks:1,mainPath:blocks.map(x=>x.id),blocks,edges:blocks.map((x,i)=>e(x.id,blocks[i+1]?.id||'done'))});
+ const calledB='b'.repeat(64),calledC='c'.repeat(64);
+ fs.writeFileSync(path.join(run,'workflow.dot'),renderGraphDot(g([b('check'),b('deliver',{call:calledB})],'check'),{label:'Own',workflowId:id}));
+ fs.writeFileSync(path.join(run,'workflow-bbbbbbbb.dot'),renderGraphDot(g([b('pr'),b('ship',{call:calledC})],'pr'),{label:'Second',workflowId:calledB}));
+ fs.writeFileSync(path.join(run,'workflow-cccccccc.dot'),renderGraphDot(g([b('tag')],'tag'),{label:'Third',workflowId:calledC}));
+ assert.deepEqual((await readRun(ids[0])).calls,[{prefix:'deliver__',name:'Unknown workflow'},{prefix:'deliver__ship__',name:'Unknown workflow'}]);
+ fs.writeFileSync(path.join(run,'workflow.dot'),renderGraphDot(g([b('check'),b('deliver',{call:id})],'check'),{label:'Own',workflowId:id}));
+ assert.deepEqual((await readRun(ids[0])).calls.map(c=>c.name),[purpose],'called workflows are named by their purpose');
  await assert.rejects(readRun('../../escape'),/Invalid/);await assert.rejects(readRun(`${'0'.repeat(6)}30-0000-4000-8000-000000000000`),/not found/);
 });

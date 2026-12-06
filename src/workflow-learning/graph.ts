@@ -235,6 +235,29 @@ export function validateAmendment(raw: string, graph: WorkflowGraph, unplaced: r
   return { blocks, edges, assign, mainPath: checkGraph(graph.start, blocks, edges), reason: value.reason };
 }
 
+/** Whether a workflow's calls lead, directly or through other workflows, to the target. */
+export function callsReach(from: string, target: string, callsOf: (workflowId: string) => readonly string[], seen = new Set<string>()): boolean {
+  if (from === target) return true;
+  if (seen.has(from)) return false;
+  seen.add(from);
+  return callsOf(from).some(next => callsReach(next, target, callsOf, seen));
+}
+/** The first chain of calls from a workflow that comes back to a workflow already on it, e.g. [A, B, A]; null when there is none. */
+export function findCallLoop(id: string, callsOf: (workflowId: string) => readonly string[]): string[] | null {
+  const done = new Set<string>();
+  const walk = (chain: string[]): string[] | null => {
+    for (const next of callsOf(chain[chain.length - 1])) {
+      if (chain.includes(next)) return [...chain.slice(chain.indexOf(next)), next];
+      if (done.has(next)) continue;
+      const found = walk([...chain, next]);
+      if (found) return found;
+    }
+    done.add(chain[chain.length - 1]);
+    return null;
+  };
+  return walk([id]);
+}
+
 /** Replace call blocks with the called workflow's blocks, in the same session. Called arrows to done continue
  * along the call block's arrows. Cycles and missing workflows stop the run before it starts. */
 export function inlineCalls(graph: WorkflowGraph, resolve: (workflowId: string) => WorkflowGraph, stack: readonly string[] = []): WorkflowGraph {

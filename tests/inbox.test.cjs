@@ -102,6 +102,11 @@ test('work that cannot start says why: no workflow, a workflow still being prepa
  db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();start();inbox.retry(none);
  await settled(none,'needs_workflow');
  thread=await inbox.readThread(none);assert.match(thread.events.at(-1).text,/still being prepared/);assert.equal(inbox.summary().attention,1);
+ // A workflow whose calls go in a circle is not Ready: Factory names the circle and selection says it cannot run.
+ const {readFactory}=require('../dist/factory/service'),row=db.prepare("SELECT id,graph_json FROM workflow_graphs WHERE status='completed' ORDER BY id DESC LIMIT 1").get(),looped=JSON.parse(row.graph_json);
+ looped.blocks[0].call=workflowId();db.prepare('UPDATE workflow_graphs SET graph_json=? WHERE id=?').run(JSON.stringify(looped),row.id);
+ const graph=(await readFactory(undefined,new AbortController().signal)).proposals[0].graph;assert.equal(graph.loop.length,2);assert.equal(graph.loop[0],graph.loop[1]);
+ const circle=send('Fix parser','Fix the parser on main.');await settled(circle,'needs_workflow');assert.match((await inbox.readThread(circle)).events.at(-1).text,/calls go in a circle/);
  const before=calls().length;workspace.readWorkspaces=async()=>({available:true,agentAvailable:false,repository:path.join(root,'repo'),maxCalls:16,runs:[]});
  const setup=send();await settled(setup,'cannot_start');assert.match((await inbox.readThread(setup)).events[0].text,/Pi agent/);
  const stranger=inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'someone-else',title:'X',request:'Y'});assert.equal(status(stranger),'cannot_start');

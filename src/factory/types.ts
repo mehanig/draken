@@ -11,7 +11,9 @@ export type SavedEnrichment = { status: 'pending' | 'running' | 'failed' | 'read
 /** A learned block graph as Factory shows it; the DOT file at path is the workflow. */
 export type SavedGraph = { status: 'running' | 'failed' } | { status: 'ready'; value: WorkflowGraph; path: string; revision: string;
   /** Outside-effect blocks a run can allow, including those of called workflows. */
-  outside: { id: string; label: string }[]; calls: Record<string, string>; change: string; updating: boolean; problem?: string };
+  outside: { id: string; label: string }[]; calls: Record<string, string>; change: string; updating: boolean; problem?: string;
+  /** Names along a chain of calls that comes back to itself (A, B, A). Such a workflow cannot run. */
+  loop?: string[] };
 interface FactoryProposal {
   enrichment?: SavedEnrichment;
   graph?: SavedGraph;

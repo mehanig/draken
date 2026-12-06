@@ -7,7 +7,7 @@ import { digest } from '../sync/normalize';
 import { defaultModels } from '../sync/models';
 import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
-  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, inlineCalls, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
+  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, inlineCalls, callsReach, findCallLoop, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
 import { savedTaskInput, workflowTaskKeys } from './display-store';
 import type { FactoryPage, SavedGraph } from './types';
 
@@ -27,6 +27,13 @@ function learnable(): Proposal[] {
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
 }
 const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
+/** The workflows a saved graph calls. */
+function callsOf(id: string): string[] {
+  const row = latest(id);
+  return row ? (JSON.parse(row.graph_json!) as WorkflowGraph).blocks.filter(block => block.call).map(block => block.call!) : [];
+}
+/** The first chain of calls from a workflow that comes back to a workflow already on it, e.g. [A, B, A]; null when there is none. */
+const callLoop = (id: string) => findCallLoop(id, callsOf);
 const rebuildRequest = (id: string) => getDb().prepare('SELECT requested_at FROM workflow_graph_requests WHERE workflow_id=?').get(id) as { requested_at: string } | undefined;
 
 /** Tasks matched to this workflow after its graph was saved: comparison receipts that reused its identity. */
@@ -134,7 +141,8 @@ function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, mode
     const included = new Set(extra), receipts = receiptsFor(proposal, included);
     const evidence = [...proposal.evidence, ...extraInputs];
     const workflow = workflowOf(proposal)!, tasks = graphTasks(evidence), subject = { purpose: workflow.purpose, method: workflow.method };
-    const others = learnable().filter(p => p.id !== proposal.id && p.location.path === proposal.location.path && latest(p.id));
+    // A workflow may call only workflows that do not already lead back to it; otherwise neither could run.
+    const others = learnable().filter(p => p.id !== proposal.id && p.location.path === proposal.location.path && latest(p.id) && !callsReach(p.id, proposal.id, callsOf));
     const calls = new Map(others.map((p, i) => [`W${i + 1}`, p.id]));
     const grouping = validateGrouping(await call({ task: 'group_workflow_blocks', stage: 'workflow_graph', workflow: subject, tasks,
       saved_workflows: others.map((p, i) => ({ ref: `W${i + 1}`, purpose: workflowOf(p)!.purpose, appliesWhen: workflowOf(p)!.appliesWhen })) }, GRAPH_GROUP_PROMPT), tasks, calls);
@@ -228,7 +236,8 @@ export function savedGraph(id: string): SavedGraph | undefined {
   if (!row) return !attempt || attempt.status === 'cancelled' ? (rebuilding ? { status: 'running' } : undefined) : { status: busy ? 'running' : 'failed' };
   const value: WorkflowGraph = JSON.parse(row.graph_json!);
   let outside: { id: string; label: string }[];
-  try { outside = inlineCalls(value, callee => JSON.parse(latest(callee)!.graph_json!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
+  const loop = callLoop(id);
+  try { if (loop) throw Error(); outside = inlineCalls(value, callee => JSON.parse(latest(callee)!.graph_json!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   const purpose = (workflowId: string) => {
     const saved = db.prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
@@ -236,6 +245,7 @@ export function savedGraph(id: string): SavedGraph | undefined {
   };
   const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, purpose(b.call!)]));
   return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
+    ...(loop ? { loop: loop.map(purpose) } : {}),
     ...(attempt?.status === 'failed' && attempt.kind !== 'learn' ? { problem: attempt.error || 'The last update failed' } : {}) };
 }
 

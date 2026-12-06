@@ -10,6 +10,7 @@ import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
 import { loadRunGraph } from './graph-store';
+import { parseGraphDot } from '../workflow-learning';
 
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[] }
@@ -98,7 +99,18 @@ export async function readRun(id: string): Promise<RunDetail> {
   const blocks = files.map(f => read<{ block: string; label: string; status: string; next: string; why: string; summary: string }>(path.join(agent, f))!)
     .map(b => ({ id: b.block, label: b.label, status: b.status, nextId: b.next, next: label(b.next), why: b.why, summary: b.summary }));
   const cost = read<{ costUsd?: number }>(path.join(agent, 'status.json'))?.costUsd;
-  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, blocks };
+  // The run keeps the workflow files it used; their call blocks name the workflows whose blocks were put in their place.
+  const calls: RunDetail['calls'] = [];
+  const callsIn = (file: string, prefix: string, depth: number) => {
+    if (depth > 8 || !fs.existsSync(file)) return;
+    let parsed; try { parsed = parseGraphDot(fs.readFileSync(file, 'utf8')); } catch { return; }
+    for (const block of parsed.blocks.filter(b => b.call)) {
+      calls.push({ prefix: `${prefix}${block.id}__`, name: workflowName(block.call) });
+      callsIn(path.join(root(), id, `workflow-${block.call!.slice(0, 8)}.dot`), `${prefix}${block.id}__`, depth + 1);
+    }
+  };
+  if (graph) callsIn(path.join(root(), id, 'workflow.dot'), '', 0);
+  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks };
 }
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');

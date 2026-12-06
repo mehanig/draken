@@ -97,3 +97,4 @@
 .legend-box.done { background: #dfeee4; }
 .legend-box.failed { background: #fbe0dc; }
 .legend-box.unused { background: #e5e4de; border-color: #a9a79f; }
+.legend-box.frame { background: transparent; border: 1px dashed #9136d8; }
