@@ -1,0 +1,62 @@
+import { getDb } from '../db/schema';
+import { connectorName } from '../connectors';
+import { recordedCost } from '../sync/cost';
+import type { IncomingMessage } from '../connectors/types';
+import type { ModelCallMetric } from '../types';
+
+/** The model and its accounting for the call an entry records. */
+export type Usage = Pick<ModelCallMetric, 'model' | 'accounting'>;
+import type { InboxEvent, InboxItem, InboxPage, InboxStatus, InboxSummary } from './types';
+
+export interface MessageRow { id: number; connector: string; source_ref: string; sender: string; title: string; request: string; status: InboxStatus;
+  workflow_id: string | null; workflow_name: string | null; run_id: string | null; created_at: string; updated_at: string }
+interface EventRow { id: number; message_id: number; author: 'user' | 'factory'; kind: InboxEvent['kind']; text: string; data_json: string; usage_json: string | null; created_at: string }
+
+/** Statuses in which Factory is working on the message; replies and Retry wait. */
+export const ACTIVE: InboxStatus[] = ['selecting', 'queued', 'running'];
+const ATTENTION: InboxStatus[] = ['needs_reply', 'needs_workflow', 'cannot_start', 'interrupted'];
+const now = () => new Date().toISOString();
+
+export function insertMessage(message: IncomingMessage): { id: number; created: boolean } {
+  const db = getDb(), at = now();
+  const result = db.prepare(`INSERT INTO inbox_messages(connector,source_ref,sender,title,request,status,created_at,updated_at)
+    VALUES (?,?,?,?,?,'new',?,?) ON CONFLICT(connector,source_ref) DO NOTHING`).run(message.connector, message.sourceRef, message.sender, message.title, message.request, at, at);
+  if (result.changes) return { id: Number(result.lastInsertRowid), created: true };
+  return { id: (db.prepare('SELECT id FROM inbox_messages WHERE connector=? AND source_ref=?').get(message.connector, message.sourceRef) as { id: number }).id, created: false };
+}
+export const readMessage = (id: number) => getDb().prepare('SELECT * FROM inbox_messages WHERE id=?').get(id) as MessageRow | undefined;
+export function setStatus(id: number, status: InboxStatus, extra: { workflow_id?: string; workflow_name?: string; run_id?: string } = {}): void {
+  getDb().prepare(`UPDATE inbox_messages SET status=?,updated_at=?,workflow_id=COALESCE(?,workflow_id),workflow_name=COALESCE(?,workflow_name),run_id=COALESCE(?,run_id) WHERE id=?`)
+    .run(status, now(), extra.workflow_id ?? null, extra.workflow_name ?? null, extra.run_id ?? null, id);
+}
+export function addEvent(messageId: number, author: 'user' | 'factory', kind: InboxEvent['kind'], text: string, data: InboxEvent['data'] = {}, usage?: Usage): void {
+  getDb().prepare('INSERT INTO inbox_events(message_id,author,kind,text,data_json,usage_json,created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(messageId, author, kind, text, JSON.stringify(data), usage ? JSON.stringify(usage) : null, now());
+}
+export function readEvents(messageId: number): InboxEvent[] {
+  return (getDb().prepare('SELECT * FROM inbox_events WHERE message_id=? ORDER BY id').all(messageId) as EventRow[]).map(row => ({
+    id: row.id, author: row.author, kind: row.kind, text: row.text, data: JSON.parse(row.data_json), createdAt: row.created_at,
+    costUsd: row.usage_json ? recordedCost(JSON.parse(row.usage_json)).usd : null }));
+}
+/** Queued messages in the order they will start. */
+export const queued = () => (getDb().prepare("SELECT id FROM inbox_messages WHERE status='queued' ORDER BY updated_at,id").all() as { id: number }[]).map(r => r.id);
+export const messagesIn = (statuses: InboxStatus[]) => getDb().prepare(`SELECT * FROM inbox_messages WHERE status IN (${statuses.map(() => '?').join()})`).all(...statuses) as MessageRow[];
+
+export function item(row: MessageRow, order = queued()): InboxItem {
+  const place = order.indexOf(row.id);
+  return { id: row.id, connector: { id: row.connector, name: connectorName(row.connector) }, sender: row.sender, title: row.title, status: row.status,
+    workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1 };
+}
+/** Latest activity first, 20 at a time. One query for the page and one for the queue order; no run folders. */
+export function listMessages(before?: string): InboxPage {
+  const [at, id] = before ? [before.slice(0, before.lastIndexOf('_')), Number(before.slice(before.lastIndexOf('_') + 1))] : ['', 0];
+  const rows = getDb().prepare(`SELECT * FROM inbox_messages ${before ? 'WHERE updated_at<? OR (updated_at=? AND id<?)' : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
+    .all(...(before ? [at, at, id] : [])) as MessageRow[];
+  const order = queued(), page = rows.slice(0, 20);
+  return { items: page.map(row => item(row, order)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
+}
+export function summary(): InboxSummary {
+  const row = getDb().prepare(`SELECT SUM(status IN (${ATTENTION.map(() => '?').join()})) attention, SUM(status IN (${ACTIVE.map(() => '?').join()})) active FROM inbox_messages`)
+    .get(...ATTENTION, ...ACTIVE) as { attention: number | null; active: number | null };
+  return { attention: row.attention || 0, active: !!row.active };
+}

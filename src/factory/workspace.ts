@@ -14,6 +14,9 @@ import { loadRunGraph } from './graph-store';
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[] }
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
+const stopListeners = new Set<() => void>();
+/** Called after any run ends (after its own onFinished), so waiting work can start. */
+export function onRunStopped(listener: () => void): () => void { stopListeners.add(listener); return () => { stopListeners.delete(listener); }; }
 let starting = false, stopping = false;
 const root = () => path.join(getDataDir(), 'factory-workspaces');
 const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
@@ -159,6 +162,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     });
     jobs.set(request.id, { stopped, cancel: () => { cancelled = true; child.kill('SIGTERM'); } });
     if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(() => console.error('Workspace result could not be reported.'));
+    void stopped.then(() => { if (!stopping) for (const listener of stopListeners) listener(); });
     return view(request);
   } finally { release?.(); starting = false; }
 }
