@@ -24,7 +24,7 @@ Input: the current graph (start, blocks, edges); unplaced = steps that fit no ex
 Return ONLY JSON {"add_blocks":[{"id":"snake_case","label":"short label","instruction":"what an agent does in this block","external":false}],"assign":{"<unplaced step id>":"<block id>"},"add_edges":[{"from":"<block id>","to":"<block id or done>","kind":"optional","when":"when to take it"}],"reason":"what changed and why"}.
 Rules: do not change or remove existing blocks or edges. Add a block only for unplaced steps that no existing block covers, and assign every unplaced step to an existing or added block. Edges from existing blocks are optional. Each added block has exactly one main edge (with "when":"") and may have optional ones; it must be reachable from start and able to reach done. Add an edge for a transition only when several tasks made it or the procedure clearly needs it; a move seen once is usually noise, and add_edges may be empty. Do not add edges for stopping, giving up or reporting a failure: every block can already stop the run and report why. Block ids match [a-z][a-z0-9_]*, are new and are not start or done.`;
 
-export interface GraphTask { id: string; complete: boolean; gaps: string[]; goal: string; steps: { id: string; action: string }[] }
+export interface GraphTask { id: string; complete: boolean; goal: string; steps: { id: string; action: string }[] }
 /** call is the saved workflow ID this block runs; it is resolved when a run starts. */
 export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string }
 export interface GraphGrouping { blocks: GraphBlock[]; assign: Record<string, string> }
@@ -103,7 +103,7 @@ export function checkGraph(start: string, blocks: readonly GraphBlock[], edges: 
 
 /** Saved task records become numbered tasks and steps; nothing is read from original sessions. */
 export function graphTasks(evidence: readonly ContractMatchInput[], first = 1): GraphTask[] {
-  return evidence.map((task, i) => ({ id: `T${i + first}`, complete: task.complete, gaps: task.gaps, goal: task.goal,
+  return evidence.map((task, i) => ({ id: `T${i + first}`, complete: task.complete, goal: task.goal,
     steps: task.stages.map((stage, j) => ({ id: `T${i + first}.S${j + 1}`, action: stage.action })) }));
 }
 
