@@ -1,7 +1,7 @@
 export type InboxStatus = 'new' | 'selecting' | 'needs_reply' | 'needs_workflow' | 'cannot_start' | 'declined' | 'queued' | 'running'
   | 'completed' | 'blocked' | 'failed' | 'cancelled' | 'interrupted';
 export interface InboxItem {
-  id: number; connector: { id: string; name: string }; sender: string; title: string; status: InboxStatus;
+  id: number; connector: { id: string; name: string }; sender: string; title: string | null; preview: string; status: InboxStatus;
   workflowName: string | null; createdAt: string; updatedAt: string;
   /** Place in the queue (1 = next), only while queued. */
   place: number | null;

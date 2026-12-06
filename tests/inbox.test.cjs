@@ -122,3 +122,23 @@ test('after a restart a cut-off selection waits for Retry, finished runs are rec
  assert.equal(status(cut),'interrupted');assert.match((await inbox.readThread(cut)).events[0].text,/Press Retry/);
  assert.equal(status(done),'completed');await settled(fresh,'running');assert.equal(calls().length,before+1,'only the new message is paid for');
 });
+test('connector and manual API accept missing titles without adding a title to selection input',async()=>{
+ select({kind:'clarify',message:'Which branch?'});
+ const request='Implement the requested export.';
+ const id=inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'admin',request});
+ await settled(id,'needs_reply');
+ assert.equal(calls().at(-1).current_user_request,request);
+ assert.equal(inbox.listMessages().items.find(item=>item.id===id).title,null);
+ assert.equal(inbox.listMessages().items.find(item=>item.id===id).preview,request);
+ const call=await api();
+ for(const title of [undefined,'','   ']) {
+  const result=await call('/connectors/inbox-manual/messages',{requestId:randomUUID(),title,request});
+  assert.equal(result.status,201);
+  const {id:created}=await result.json();await settled(created,'needs_reply');
+  const thread=await (await call('/inbox/'+created)).json();
+  assert.equal(thread.title,null);assert.equal(thread.request,request);
+  assert.equal(calls().at(-1).current_user_request,request);
+ }
+ assert.equal((await call('/connectors/inbox-manual/messages',{requestId:randomUUID(),request:''})).status,400);
+ assert.equal((await call('/connectors/inbox-manual/messages',{requestId:randomUUID(),title:'x'.repeat(201),request})).status,400);
+});

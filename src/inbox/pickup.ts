@@ -27,7 +27,7 @@ function missingPrerequisite(sender: string): string | null {
 
 /** The thread as selection input: the latest user text is the request; everything before it is the discussion. */
 function selectionInput(message: MessageRow) {
-  const entries = [{ role: 'user', text: `${message.title}\n\n${message.request}` },
+  const entries = [{ role: 'user', text: message.title ? `${message.title}\n\n${message.request}` : message.request },
     ...readEvents(message.id).map(e => ({ role: e.author === 'user' ? 'user' : 'assistant', text: e.text }))];
   const last = entries.map(e => e.role).lastIndexOf('user');
   return { request: entries[last].text, discussion: entries.filter((_, i) => i !== last).slice(-12).map(e => ({ role: e.role, text: cleanText(e.text, 4000) })) };

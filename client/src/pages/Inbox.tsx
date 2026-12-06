@@ -50,7 +50,7 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
       {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">No messages yet.</p>}
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
-          <span className="inbox-row-title">{item.title}</span>
+          <span className="inbox-row-title">{item.title || item.preview}</span>
           <span className="inbox-row-meta muted small"><ConnectorIcon id={item.connector.id} />{item.connector.name}{item.workflowName ? ` · ${item.workflowName}` : ''}</span>
           <span className="inbox-row-foot"><Status item={item} /><time className="muted small" dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
         </a></li>)}</ol>
@@ -69,13 +69,13 @@ function NewMessage({ onSent }: { onSent: (id: number) => void }) {
   const [id] = useState(requestId), [title, setTitle] = useState(''), [body, setBody] = useState(''), [sending, setSending] = useState(false), [error, setError] = useState('');
   return <form className="inbox-form" onSubmit={async event => {
     event.preventDefault(); setSending(true);
-    try { onSent((await sendManualMessage(id, title, body)).id); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send.'); setSending(false); }
+    try { onSent((await sendManualMessage(id, title.trim() || undefined, body)).id); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send.'); setSending(false); }
   }}>
     <h2>New message</h2>
-    <label>Title<input className="input" value={title} maxLength={200} required onChange={event => setTitle(event.target.value)} /></label>
+    <label>Title (optional)<input className="input" value={title} maxLength={200} onChange={event => setTitle(event.target.value)} /></label>
     <label>Request<textarea rows={8} value={body} required onChange={event => setBody(event.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
-    <button className="btn btn-primary" type="submit" disabled={sending || !title.trim() || !body.trim()}>{sending ? 'Sending…' : 'Send'}</button>
+    <button className="btn btn-primary" type="submit" disabled={sending || !body.trim()}>{sending ? 'Sending…' : 'Send'}</button>
   </form>;
 }
 
@@ -97,7 +97,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   if (!thread) return error ? <p role="alert">{error}</p> : <p role="status" className="muted">Loading…</p>;
   return <article className="inbox-thread">
     <header className="inbox-thread-head">
-      <div className="factory-line"><h2>{thread.title}</h2><Status item={thread} /></div>
+      <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
       <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
     <p className="inbox-request">{thread.request}</p>

@@ -90,3 +90,31 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
     if (width === 1600) await page.screenshot({ path: '.test-artifacts/inbox-states.png' });
   }
 });
+
+
+for (const width of [1600, 390]) test(`a title-free message can be sent and read at ${width}px`, async ({ page }) => {
+  const state = await fakeInbox(page);
+  const request = 'Implement CSV export without a subject.';
+  await page.route('**/api/connectors/inbox-manual/messages', route => {
+    const body = route.request().postDataJSON();
+    expect(body).not.toHaveProperty('title');
+    expect(body.request).toBe(request);
+    const message = { ...item(1, '', 'needs_reply'), title: null, preview: request };
+    state.items = [message];
+    state.threads.set(1, { ...message, request, events: [], runId: null, waitingFor: null });
+    return route.fulfill({ status: 201, json: { id: 1 } });
+  });
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/inbox/new');
+  await expect(page.getByLabel('Title (optional)')).not.toHaveAttribute('required');
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+  await page.getByLabel('Request', { exact: true }).fill(request);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page).toHaveURL(/\/inbox\/1$/);
+  const thread = page.getByRole('region', { name: 'Message', exact: true });
+  await expect(thread.getByRole('heading', { name: 'Message', exact: true })).toBeVisible();
+  await expect(thread.getByText(request, { exact: true })).toBeVisible();
+  if (width === 390) await thread.getByRole('link', { name: 'All messages' }).click();
+  await expect(page.getByRole('region', { name: 'Messages', exact: true }).getByRole('link', { name: new RegExp(request) })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
