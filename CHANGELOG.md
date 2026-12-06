@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.4
+
+- Opening a run on Factory's Runs tab draws the graph that run used with its route: arrows taken in order, visited blocks by result (and how often), a Stopped node when the agent stopped and reported, the current block while running, and unused parts greyed out. Runs from before graphs show no drawing.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.16.3
 
 - Factory has two tabs: **Workflows** and **Runs**. Runs lists every run of the repository newest first by workflow name; opening one shows its result, model calls and cost, allowed outside actions, inputs, and what each block did in order, with Open workflow, View log and Cancel. A workflow card shows its latest run with a link to all runs. Execution settings are on the Runs tab.
