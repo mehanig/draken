@@ -33,6 +33,7 @@ One Node.js server (Express)
     |
     +-- starts ------> Factory run: one Pi session on the host,
     |                  tools in a rootless Docker container (section 13)
+    |                  from the Factory page, chat/voice or an Inbox message (section 14)
     |
     +-- manages -----> native ChatGPT voice helper
                        The only voice engine; see section 7
@@ -407,7 +408,9 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | How workflows are learned from history (prompts, checks, graphs, DOT files) | [`src/workflow-learning/`](src/workflow-learning/) (standalone, no Draken imports); host side in [`src/factory/learning.ts`](src/factory/learning.ts), [`episode-store.ts`](src/factory/episode-store.ts), [`graph-store.ts`](src/factory/graph-store.ts) |
 | Workflow enrichment (inputs, guidance) | [`src/factory-enrichment/`](src/factory-enrichment/), [`src/factory/enrichment.ts`](src/factory/enrichment.ts) |
 | Factory page, graph drawing and Run form | [`client/src/pages/Factory.tsx`](client/src/pages/Factory.tsx), [`WorkflowGraphDrawing.tsx`](client/src/components/WorkflowGraphDrawing.tsx), [`FactoryWorkspace.tsx`](client/src/components/FactoryWorkspace.tsx) |
-| Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts) |
+| Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts); choosing the workflow (chat and Inbox) [`select-workflow.ts`](src/factory/select-workflow.ts) |
+| Inbox: messages, pickup, queue and threads | [`src/inbox/`](src/inbox/), page [`client/src/pages/Inbox.tsx`](client/src/pages/Inbox.tsx), shared run view [`RunView.tsx`](client/src/components/RunView.tsx) |
+| Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (first: `inboxManual`, the New message form) |
 | The run itself: container, block-by-block agent session, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`scripts/factory-workspace/agent.cjs`](scripts/factory-workspace/agent.cjs), [`tool.cjs`](scripts/factory-workspace/tool.cjs) |
 | Call appearance or the public landing page | [`client/src/persona/`](client/src/persona/) or [`site/`](site/), respectively |
 
@@ -458,6 +461,20 @@ Run ───────────────────────── 
 - **Graphs stay stable.** New tasks matched to a workflow are placed into its existing blocks; the graph changes only when they show something new, as a new revision with its reason. **Relearn blocks** rebuilds a graph from its saved tasks.
 - **Skills.** A pi skill call in history reaches the models as the fact of the call. Blocks list the skills their steps used. A run copies each needed skill into the container: project skills from the repository (`.pi/`, `.claude/`, `.agents/`, `.codex/` skill folders) always; other skills only if pi has them installed, otherwise the run does not start and says which skill is missing.
 - **A run** starts from a committed revision in a rootless Docker container, never your checkout. The host walks the graph: the agent gets one block at a time, can take only the graph's arrows or stop and report why, and outside actions (push, publish, deploy) are offered only when the run allows them. Each block is recorded as a run stage. Networking is normal Docker networking, so a run can reach the network with the credentials you configure.
+
+## 14. Inbox and connectors
+
+```text
+connector (inboxManual: New message form) ──receive()──> Inbox message
+Inbox ──select workflow (same as chat)──> question | declined | needs workflow | can't start | queued
+queued ──when no run is active──> Factory run ──result──> the message's thread
+```
+
+- **Connectors only deliver.** Each lives in `src/connectors/`, calls `receive()` and records its name on the message. The same connector item never makes a second message.
+- **Every message is picked up automatically.** Adding a connector is the user's decision to let its messages start work. Selection can still ask, decline, or say that no workflow fits or Factory is not set up; each has its own status.
+- **One run at a time.** Chosen work waits in order and starts automatically when any run ends. The run gets a sign-in token for the sender at launch.
+- **The thread is the record:** questions and replies, the chosen workflow and its cost, the run (the same view as the Runs tab) and its result. The list and topbar count read the database only.
+- **After a restart** a cut-off selection waits for Retry (paid work is not replayed), ended runs are recorded and the queue continues.
 
 ## Further reading
 

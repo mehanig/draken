@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, User } from 'lucide-react';
+import { cancelInbox, inbox, inboxThread, replyInbox, retryInbox, sendManualMessage } from '../api';
+import { RunView } from '../components/RunView';
+import { requestId } from '../request-id';
+import type { InboxEvent, InboxItem, InboxStatus, InboxThread } from '../../../src/inbox/types';
+import '../styles/factory.css';
+import '../styles/inbox.css';
+
+const ACTIVE: InboxStatus[] = ['new', 'selecting', 'queued', 'running'];
+const RETRY: InboxStatus[] = ['needs_workflow', 'cannot_start', 'interrupted', 'failed'];
+const LABEL: Record<InboxStatus, string> = { new: 'New', selecting: 'Choosing workflow', needs_reply: 'Needs reply', needs_workflow: 'Needs workflow',
+  cannot_start: 'Can’t start', declined: 'Declined', queued: 'Queued', running: 'Running', completed: 'Completed', blocked: 'Blocked', failed: 'Failed',
+  cancelled: 'Cancelled', interrupted: 'Interrupted' };
+const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
+  completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" /> : <InboxIcon size={14} aria-hidden="true" />;
+
+function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
+  return <span className={`factory-run-status factory-run-${TONE[item.status] || 'cancelled'} inbox-status`}>
+    {item.status === 'selecting' && <span className="spinner inbox-spinner" aria-hidden="true" />}
+    {LABEL[item.status]}{item.status === 'queued' && item.place ? ` · ${ordinal(item.place)}` : ''}</span>;
+}
+
+/** Work requests from connectors, each with what Factory decided and did. The list on the left, the open message on the right. */
+export function Inbox({ selected, navigate }: { selected: number | 'new' | null; navigate: (to: string) => void }) {
+  const [items, setItems] = useState<InboxItem[]>([]), [next, setNext] = useState<string | null>(null);
+  const [error, setError] = useState(''), [loading, setLoading] = useState(true);
+  const request = useRef<AbortController | null>(null);
+  const load = useCallback(async (before?: string) => {
+    request.current?.abort(); const controller = new AbortController(); request.current = controller;
+    try {
+      const page = await inbox(before, controller.signal);
+      if (controller.signal.aborted) return;
+      setItems(previous => before ? [...previous, ...page.items] : page.items); setNext(page.next); setError('');
+    } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The Inbox is unavailable.'); }
+    finally { if (!controller.signal.aborted) setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); return () => request.current?.abort(); }, [load]);
+  const working = items.some(item => ACTIVE.includes(item.status));
+  useEffect(() => { if (!working) return; const timer = setInterval(() => void load(), 3000); return () => clearInterval(timer); }, [working, load]);
+  const go = (to: string) => (event: React.MouseEvent) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(to); };
+  return <main className={`inbox-page${selected === null ? '' : ' has-selection'}`} aria-label="Inbox">
+    <section className="inbox-list" aria-label="Messages">
+      <div className="factory-heading inbox-heading"><h1>Inbox</h1>
+        <a className="btn btn-primary" href="/inbox/new" onClick={go('/inbox/new')}><Plus size={16} aria-hidden="true" />New message</a></div>
+      {error && <p role="alert">{error}</p>}
+      {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">No messages yet.</p>}
+      <ol>{items.map(item => <li key={item.id}>
+        <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
+          <span className="inbox-row-title">{item.title}</span>
+          <span className="inbox-row-meta muted small"><ConnectorIcon id={item.connector.id} />{item.connector.name}{item.workflowName ? ` · ${item.workflowName}` : ''}</span>
+          <span className="inbox-row-foot"><Status item={item} /><time className="muted small" dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
+        </a></li>)}</ol>
+      {next && <button className="btn btn-secondary" type="button" onClick={() => void load(next)}>Load older messages</button>}
+    </section>
+    <section className="inbox-detail" aria-label={selected === 'new' ? 'New message' : 'Message'}>
+      {selected !== null && <a className="inbox-back" href="/inbox" onClick={go('/inbox')}><ArrowLeft size={16} aria-hidden="true" />All messages</a>}
+      {selected === 'new' ? <NewMessage onSent={id => { void load(); navigate(`/inbox/${id}`); }} />
+        : selected !== null ? <Thread key={selected} id={selected} onChange={() => void load()} navigate={navigate} />
+        : <p className="muted inbox-empty">Select a message.</p>}
+    </section>
+  </main>;
+}
+
+function NewMessage({ onSent }: { onSent: (id: number) => void }) {
+  const [id] = useState(requestId), [title, setTitle] = useState(''), [body, setBody] = useState(''), [sending, setSending] = useState(false), [error, setError] = useState('');
+  return <form className="inbox-form" onSubmit={async event => {
+    event.preventDefault(); setSending(true);
+    try { onSent((await sendManualMessage(id, title, body)).id); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send.'); setSending(false); }
+  }}>
+    <h2>New message</h2>
+    <label>Title<input className="input" value={title} maxLength={200} required onChange={event => setTitle(event.target.value)} /></label>
+    <label>Request<textarea rows={8} value={body} required onChange={event => setBody(event.target.value)} /></label>
+    {error && <p role="alert">{error}</p>}
+    <button className="btn btn-primary" type="submit" disabled={sending || !title.trim() || !body.trim()}>{sending ? 'Sending…' : 'Send'}</button>
+  </form>;
+}
+
+function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; navigate: (to: string) => void }) {
+  const [thread, setThread] = useState<InboxThread | null>(null), [error, setError] = useState(''), [reply, setReply] = useState(''), [busy, setBusy] = useState(false);
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    try { const value = await inboxThread(id, signal); if (!signal?.aborted) { setThread(value); setError(''); } }
+    catch (cause) { if (!signal?.aborted) setError(cause instanceof Error ? cause.message : 'The message is unavailable.'); }
+  }, [id]);
+  useEffect(() => { const controller = new AbortController(); void refresh(controller.signal); return () => controller.abort(); }, [refresh]);
+  const active = !!thread && ACTIVE.includes(thread.status);
+  useEffect(() => { if (!active) return; const timer = setInterval(() => void refresh(), 3000); return () => clearInterval(timer); }, [active, refresh]);
+  const act = (operation: () => Promise<void>) => async () => {
+    setBusy(true);
+    try { await operation(); await refresh(); onChange(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'That did not work.'); }
+    finally { setBusy(false); }
+  };
+  const openWorkflow = (workflow: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${workflow}`; }, 0); };
+  if (!thread) return error ? <p role="alert">{error}</p> : <p role="status" className="muted">Loading…</p>;
+  return <article className="inbox-thread">
+    <header className="inbox-thread-head">
+      <div className="factory-line"><h2>{thread.title}</h2><Status item={thread} /></div>
+      <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
+    </header>
+    <p className="inbox-request">{thread.request}</p>
+    <ol className="inbox-events">{thread.events.map(event => <Entry key={event.id} event={event} openWorkflow={openWorkflow} />)}</ol>
+    {thread.status === 'queued' && thread.waitingFor && <p className="inbox-waiting small" role="status">
+      Queued behind <strong>{thread.waitingFor.workflowName}</strong> (run {thread.waitingFor.id.slice(0, 8)}). Starts automatically when it ends.</p>}
+    {error && <p role="alert">{error}</p>}
+    <div className="factory-run-actions">
+      {RETRY.includes(thread.status) && <button className="btn btn-primary" type="button" disabled={busy} onClick={act(() => retryInbox(id))}>Retry</button>}
+      {['selecting', 'queued'].includes(thread.status) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={act(() => cancelInbox(id))}>Cancel</button>}
+    </div>
+    {!active && <form className="inbox-reply" onSubmit={event => { event.preventDefault(); void act(async () => { await replyInbox(id, reply); setReply(''); })(); }}>
+      <textarea rows={3} aria-label="Reply" placeholder="Reply" value={reply} onChange={event => setReply(event.target.value)} />
+      <button className="btn btn-primary" type="submit" disabled={busy || !reply.trim()}>Send</button>
+    </form>}
+  </article>;
+}
+
+function Entry({ event, openWorkflow }: { event: InboxEvent; openWorkflow: (id: string) => void }) {
+  const data = event.data, user = event.author === 'user';
+  return <li className={`inbox-event is-${event.kind}${user ? ' is-user' : ''}`}>
+    <span className="inbox-event-icon" aria-label={user ? 'You' : 'Factory'}>{user ? <User size={16} /> : <Factory size={16} />}</span>
+    <div className="inbox-event-body">
+      <p className="inbox-event-text">{event.text}</p>
+      {event.kind === 'selected' && <>
+        <p className="muted small">{data.allow?.length ? `Allowed: ${data.allow.join(', ')}` : 'No outside actions allowed'}</p>
+        {data.inputs && !!Object.keys(data.inputs).length && <dl className="factory-run-inputs">{Object.entries(data.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
+      </>}
+      {event.kind === 'no_workflow' && (data.closest?.length || data.workflowId) && <p className="small">{data.workflowId ? <button className="text-button" type="button" onClick={() => openWorkflow(data.workflowId!)}>Open workflow</button>
+        : <>Closest: {data.closest!.map((workflow, i) => <span key={workflow.id}>{i ? '; ' : ''}<button className="text-button" type="button" onClick={() => openWorkflow(workflow.id)}>{workflow.name}</button></span>)}</>}</p>}
+      {event.kind === 'started' && data.runId && <RunView id={data.runId} openWorkflow={openWorkflow} />}
+      <p className="muted small">{when(event.createdAt)}{event.costUsd !== null ? ` · $${event.costUsd.toFixed(2)}` : ''}</p>
+    </div>
+  </li>;
+}

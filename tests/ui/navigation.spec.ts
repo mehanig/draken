@@ -2,12 +2,12 @@ import { test, expect } from '@playwright/test';
 
 const factoryPage = { proposals: [], nextCursor: null, unavailable: 0, learning: 'enabled', preparationErrors: 0 };
 
-test('desktop navigation includes Factory and marks the current page', async ({ page }) => {
+test('desktop navigation includes Inbox and Factory and marks the current page', async ({ page }) => {
   await page.route('**/api/factory', route => route.fulfill({ json: factoryPage }));
   await page.goto('/settings');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
-  await expect(nav.getByRole('link')).toHaveText(['Search history', 'Factory', 'Settings']);
+  await expect(nav.getByRole('link')).toHaveText(['Inbox', 'Search history', 'Factory', 'Settings']);
   await nav.getByRole('link', { name: 'Factory', exact: true }).click();
   await expect(page).toHaveURL(/\/factory$/);
   await expect(nav.getByRole('link', { name: 'Factory', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -25,7 +25,7 @@ for (const width of [320, 390, 760]) test(`mobile navigation opens, dismisses an
   await expect(menu).toHaveAttribute('aria-expanded', 'false'); await expect(nav).toBeHidden();
   await menu.focus(); await page.keyboard.press('Enter');
   await expect(nav).toBeVisible(); await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Tab'); await expect(nav.getByRole('link', { name: 'Search history' })).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(nav.getByRole('link', { name: 'Inbox' })).toBeFocused();
   await page.keyboard.press('Escape'); await expect(nav).toBeHidden(); await expect(menu).toBeFocused();
   await menu.click(); await page.getByRole('heading', { name: 'Factory', exact: true }).click(); await expect(nav).toBeHidden();
   await menu.click(); await nav.getByRole('link', { name: 'Settings' }).click();

@@ -65,6 +65,8 @@ p { line-height: 1.7; }
   text-decoration: none; font-size: 11px; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; transition: background-color .12s, transform .12s, box-shadow .12s; }
 .header-right > a:hover { background: var(--yellow); transform: translate(-2px, -2px); box-shadow: 3px 3px 0 var(--ink); }
 .header-right > a[aria-current="page"] { background: var(--yellow); box-shadow: 3px 3px 0 var(--ink); }
+.header-inbox-count { margin-left: 8px; min-width: 20px; padding: 1px 6px; border: 2px solid var(--line); background: var(--red); color: #fff; font-size: 11px; font-weight: 900; text-align: center; }
+.header-inbox-spinner { width: 12px; height: 12px; margin-left: 8px; }
 .header-username { overflow-wrap: anywhere; max-width: 160px; }
 .settings-page { width: min(100%, var(--page-width)); margin: 32px auto; padding: 0 24px 72px; }
 .sync-home.history-page { width: min(100%, var(--page-width)); padding-inline: 24px; }
