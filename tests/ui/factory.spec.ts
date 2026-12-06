@@ -152,3 +152,48 @@ test('refresh reports saved-data loading failures without leaving stale rows on 
   await expect(page.getByRole('alert')).toHaveText('Saved workflow data could not be loaded');
   await expect(page.getByText('Verify a database backup', { exact: true })).toHaveCount(0);
 });
+
+test('a learned block graph shows the main path in order, optional arrows with evidence, and blocks off the main path', async ({ page }) => {
+  const block = (id: string, label: string, external = false) => ({ id, label, instruction: `${label} <b>as text</b>.`, external });
+  const graph = { start: 'restore', tasks: 3, mainPath: ['restore', 'compare'],
+    blocks: [block('restore', 'Restore backup'), { ...block('compare', 'Compare rows'), call: 'c'.repeat(64) }, block('notify', 'Notify owners', true)],
+    edges: [{ from: 'restore', to: 'compare', kind: 'main', when: '', support: 3 }, { from: 'compare', to: 'done', kind: 'main', when: '', support: 2 },
+      { from: 'compare', to: 'restore', kind: 'optional', when: 'Rows differ', support: 1 }, { from: 'compare', to: 'notify', kind: 'optional', when: 'Owners asked to be told', support: 0 },
+      { from: 'notify', to: 'done', kind: 'main', when: '', support: 0 }] };
+  let rebuilds = 0;
+  await page.route(`**/api/factory/${proposal.id}/graph/rebuild`, route => { rebuilds++; return route.fulfill({ status: 204 }); });
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot',
+    revision: 'r1', outside: [{ id: 'notify', label: 'Notify owners' }], calls: { ['c'.repeat(64)]: 'Compare a restore with its manifest' }, change: 'Learned from saved tasks', updating: false } }] } }));
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 }); await page.goto('/factory');
+    await page.locator('.factory-workflow-summary').click();
+    // The drawing is the main view: Graphviz draws every block, the evidence on arrows, and the instruction as a tooltip.
+    const drawing = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
+    await expect(drawing).toBeVisible();
+    for (const text of ['Start', 'Restore backup', 'Compare rows', 'Notify owners', 'Done', '3/3']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    // Optional arrows taken by at most one task are hidden until asked for.
+    await expect(drawing.locator('text', { hasText: '1/3' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show all arrows (2 taken by at most one task)' }).click();
+    const full = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
+    await expect(full.locator('text', { hasText: '1/3' }).first()).toBeAttached(); await expect(full.locator('text', { hasText: 'not seen' }).first()).toBeAttached();
+    await page.getByRole('button', { name: 'Hide rare arrows' }).click();
+    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Restore backup <b>as text</b>.');
+    expect(await drawing.locator('b').count()).toBe(0);
+    expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Runs “Compare a restore with its manifest”. Compare rows <b>as text</b>.');
+    await expect(page.getByText('Learned from saved tasks · /home/u/.draken/workflows/backup-repo/verify-a-database-backup.dot')).toBeVisible();
+    // Text is folded away until asked for.
+    const blocks = page.getByRole('region', { name: 'Workflow blocks' });
+    await expect(blocks).toBeHidden(); await page.getByText('Steps and guidance', { exact: true }).click();
+    await expect(blocks.locator(':scope > ol > li > strong')).toHaveText(['Restore backup', 'Compare rows']);
+    await expect(blocks.getByText('Or Restore backup: Rows differ · seen in 1 of 3 tasks')).toBeVisible();
+    await expect(blocks.getByText('Or Notify owners: Owners asked to be told · not seen in past tasks')).toBeVisible();
+    await expect(blocks.getByText('Reached only through optional arrows:')).toBeVisible();
+    await expect(blocks.getByText('Notify owners · outside effect')).toBeVisible();
+    await expect(blocks.getByText('Then Done · not seen in past tasks')).toBeVisible();
+    await expect(blocks.getByText('Runs the saved workflow “Compare a restore with its manifest”.', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  expect(rebuilds).toBe(0);
+  await page.getByRole('button', { name: 'Relearn blocks' }).click();
+  await expect(page.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
+});

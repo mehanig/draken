@@ -181,6 +181,10 @@ test('saved workspace results and logs remain readable without revisiting origin
  await assert.rejects(startWorkspace({requestId:'22345678-1234-4234-8234-123456789abc',ref:'HEAD',workflowId:id,inputs:{}},'fixture-token'),/enrichment is not ready/);
  assert.equal(fs.existsSync(path.join(dir,'factory-workspaces')),false);
  const enrichment=await require('../dist/factory/enrichment').prepareEnrichment(id,{table:'background_runs',id:0},'fixture',async()=>JSON.stringify(require('./fixtures/workflow-enrichment.cjs')(discovery).guidance),signal()),task=require('../dist/factory-enrichment').workflowRequest(enrichment,{}).task;
+ await assert.rejects(startWorkspace({requestId:'32345678-1234-4234-8234-123456789abc',ref:'HEAD',workflowId:id,inputs:{}},'fixture-token'),/blocks are not learned yet/);
+ const graph=require('./fixtures/workflow-graph.cjs').single(),dot=require('../dist/workflow-learning').renderGraphDot(graph,{label:'Fixture',workflowId:id}),graphFile=path.join(dir,'fixture.dot');fs.writeFileSync(graphFile,dot);
+ db.prepare("INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,status,graph_json,counts_json,path,revision,created_at) VALUES (?,'learn','r','m',0,'completed',?,?,?,?,?)")
+  .run(id,JSON.stringify(graph),JSON.stringify({tasks:1,transitions:[],starts:{complete:{},incomplete:{}},ends:{complete:{},incomplete:{}}}),graphFile,digest(dot),new Date().toISOString());
  const requestId='12345678-1234-4234-8234-123456789abc',run=path.join(dir,'factory-workspaces',requestId);fs.mkdirSync(path.join(run,'work'),{recursive:true});
  fs.writeFileSync(path.join(run,'request.json'),JSON.stringify({id:requestId,ref:'HEAD',propose:false,workflowId:id,revision:discovery.revision,task,inputs:{},location:discovery.locationKey,createdAt:new Date().toISOString()}));
  fs.writeFileSync(path.join(run,'work/result.json'),JSON.stringify({status:'completed',modelCalls:2,sessionId:'fixture'}));fs.writeFileSync(path.join(run,'work/events.jsonl'),JSON.stringify({type:'stage-result',name:'Test',code:0,stdout:'Verified fixture output'})+'\n');

@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test';
 const enrichment = { status: 'ready', value: { guidance: { inputs: [{ name: 'version', label: 'Release version', description: 'Published version to verify', required: true }], steps: [{ step: 1, approach: 'Inspect published contents', checks: ['Verify package version'] }], review: ['Review release checks'], completion: ['Confirm published version'], risks: [] }, requirements: ['Do not publish'] } };
-const proposal = { id: 'a'.repeat(64), enrichment, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
+const graphValue = { start: 'check', tasks: 2, mainPath: ['check', 'publish'], blocks: [{ id: 'check', label: 'Check the version', instruction: 'Compare the registry version.', external: false }, { id: 'publish', label: 'Publish notes', instruction: 'Publish release notes.', external: true }],
+  edges: [{ from: 'check', to: 'publish', kind: 'main', when: '', support: 2 }, { from: 'publish', to: 'done', kind: 'main', when: '', support: 1 }] };
+const graph = { status: 'ready', value: graphValue, path: '/home/u/.draken/workflows/parser/verify.dot', revision: 'r1', outside: [{ id: 'publish', label: 'Publish notes' }], calls: {}, change: 'Learned from saved tasks', updating: false };
+const proposal = { id: 'a'.repeat(64), enrichment, graph, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
 const state = () => ({ maxCalls: null as number | null, available: true, agentAvailable: true, repository: '/parser', runs: [] as any[] });
 
 test('workflow inputs replace the prompt box; refresh only reads saved results', async ({ page }) => {
@@ -8,7 +11,7 @@ test('workflow inputs replace the prompt box; refresh only reads saved results',
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal, { ...proposal, id: 'b'.repeat(64), location: { ...proposal.location, key: 'other', path: '/other/parser' } }], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: data });
-    posts++; const body = route.request().postDataJSON(); expect(body.workflowId).toBe(proposal.id); expect(body.inputs).toEqual({ version: '0.10.1' }); expect(body.task).toBeUndefined();
+    posts++; const body = route.request().postDataJSON(); expect(body.workflowId).toBe(proposal.id); expect(body.inputs).toEqual({ version: '0.10.1' }); expect(body.allow).toEqual(['publish']); expect(body.task).toBeUndefined();
     data.runs = [{ id: body.requestId, ref: body.ref, workflowId: proposal.id, inputs: body.inputs, commit: 'c'.repeat(40), status: 'completed', detail: 'Checks passed', createdAt: new Date().toISOString(), modelCalls: 6, sessionId: 'one-session', stages: [{ name: 'Checks', status: 'passed' }], patchBytes: 100 }];
     return route.fulfill({ status: 202, json: data.runs[0] });
   });
@@ -18,7 +21,9 @@ test('workflow inputs replace the prompt box; refresh only reads saved results',
   await expect(page.locator('textarea')).toHaveCount(0); await expect(page.getByRole('heading', { name: 'Run workflow', exact: true })).toHaveCount(0); await expect(page.getByText(/Up to 16 execution calls/)).toHaveCount(0); expect(posts).toBe(0);
   await panel.getByLabel('Release version', { exact: true }).fill('0.10.1');
   await page.locator('.factory-workflow-summary').first().click();await page.locator('.factory-workflow-summary').first().click();
-  await expect(panel.getByLabel('Release version', { exact: true })).toHaveValue('0.10.1');await panel.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(panel.getByLabel('Release version', { exact: true })).toHaveValue('0.10.1');
+  await expect(panel.getByRole('group', { name: 'Allow outside actions' }).getByLabel('Publish notes')).not.toBeChecked(); await panel.getByLabel('Publish notes').check();
+  await panel.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(panel.getByText('Release version: 0.10.1', { exact: true })).toBeVisible(); await panel.locator('summary').click(); await expect(panel.getByText('6 model calls · Session one-session')).toBeVisible();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click(); await page.reload(); await page.locator('.factory-workflow-summary').first().click(); await expect(panel.getByText('Release version: 0.10.1', { exact: true })).toBeVisible(); expect(posts).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -60,7 +65,7 @@ test('prepare once, then reuse defined inputs for multiple runs without enrichme
   });
   await page.goto('/factory'); await page.locator('.factory-workflow-summary').click(); await expect(page.getByText('Awaiting enrichment — not ready to run.')).toBeVisible(); await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Refresh', exact: true }).click(); expect(preparations).toBe(0);
-  await page.getByRole('button', { name: 'Enrich workflow', exact: true }).click(); await expect(page.getByText('Review release checks')).toBeVisible();
+  await page.getByRole('button', { name: 'Enrich workflow', exact: true }).click(); await page.getByText('Steps and guidance', { exact: true }).click(); await expect(page.getByText('Review release checks')).toBeVisible();
   for (const version of ['0.10.1', '0.10.2']) {
     await page.reload(); await page.locator('.factory-workflow-summary').click(); await page.getByLabel('Release version', { exact: true }).fill(version); await page.getByRole('button', { name: 'Run', exact: true }).click(); await expect(page.getByText(`Release version: ${version}`, { exact: true })).toBeVisible();
   }
@@ -72,7 +77,7 @@ test('a workflow with no additional inputs runs directly and preserves cancellat
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [item], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: data });
-    posts++; const body = route.request().postDataJSON(); expect(body.inputs).toEqual({}); expect(body.task).toBeUndefined();
+    posts++; const body = route.request().postDataJSON(); expect(body.inputs).toEqual({}); expect(body.allow).toEqual([]); expect(body.task).toBeUndefined();
     data.runs = [{ id: body.requestId, workflowId: proposal.id, ref: 'HEAD', status: 'running', detail: '', createdAt: new Date().toISOString(), modelCalls: 0, stages: [], patchBytes: 0 }]; return route.fulfill({ status: 202, json: data.runs[0] });
   });
   await page.route('**/api/factory/workspaces/*/cancel', route => { data.runs[0].status = 'cancelled'; data.runs[0].detail = 'Run cancelled'; return route.fulfill({ status: 204 }); });

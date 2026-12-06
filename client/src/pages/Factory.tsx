@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { factory, prepareFactoryWorkflow } from '../api';
 import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
+import { WorkflowGraph } from '../components/WorkflowGraph';
+import { WorkflowGraphDrawing } from '../components/WorkflowGraphDrawing';
 import type { FactoryPage } from '../../../src/factory/types';
 import '../styles/factory.css';
 
@@ -93,21 +95,31 @@ export function Factory() {
             <span className="factory-workflow-status muted">{preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing' : proposal.enrichment?.status === 'ready' ? 'Ready' : proposal.enrichment?.status === 'failed' ? 'Preparation failed' : 'Needs preparation'}</span>
           </summary>
           {opened.current.has(proposal.id) && <div className="factory-workflow-body"><p className="muted">{workflow.appliesWhen}</p>
-          <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>
-          {proposal.task && <p className="muted small">{proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
-          {!!limitations.length && <><h3>Limitations</h3><ul>{limitations.map((text, i) => <li key={i}>{text}</li>)}</ul></>}
-          {proposal.enrichment?.status === 'ready' && proposal.enrichment.value ? <>
-            <h3>Execution guidance</h3><p className="muted small">Draken additions, separate from historical observations.</p>
-            <ol>{proposal.enrichment.value.guidance.steps.map(step => <li key={step.step}><p>{step.approach}</p><ul>{step.checks.map((check, i) => <li key={i}>{check}</li>)}</ul></li>)}</ol>
-            <h3>Review</h3><ul>{proposal.enrichment.value.guidance.review.map((item, i) => <li key={i}>{item}</li>)}</ul>
-            <h3>Completion</h3><ul>{proposal.enrichment.value.guidance.completion.map((item, i) => <li key={i}>{item}</li>)}</ul>
-            {!!proposal.enrichment.value.guidance.risks.length && <><h3>Execution risks</h3><ul>{proposal.enrichment.value.guidance.risks.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
-            <details><summary>Host requirements</summary><ul>{proposal.enrichment.value.requirements.map((item, i) => <li key={i}>{item}</li>)}</ul></details>
-          </> : <section aria-label="Workflow preparation"><p role="status">{preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing workflow…' : proposal.enrichment?.status === 'failed' ? 'Enrichment failed. The attempt is retained.' : 'Awaiting enrichment — not ready to run.'}</p>
+          {proposal.graph?.status === 'ready' ? <WorkflowGraphDrawing id={proposal.id} saved={proposal.graph} />
+            : proposal.graph && <p className="muted small" role="status">{proposal.graph.status === 'running' ? 'Learning blocks…' : 'Block graph could not be learned. Retry from preparation status.'}</p>}
+          {proposal.enrichment?.status !== 'ready' && <section aria-label="Workflow preparation"><p role="status">{preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing workflow…' : proposal.enrichment?.status === 'failed' ? 'Enrichment failed. The attempt is retained.' : 'Awaiting enrichment — not ready to run.'}</p>
             <button type="button" disabled={!!preparing || proposal.enrichment?.status === 'running'} onClick={() => void prepare(proposal.id, proposal.enrichment?.status === 'failed')}>{proposal.enrichment?.status === 'failed' ? 'Retry enrichment' : 'Enrich workflow'}</button>
             <p className="muted small">One preparation call. Saved guidance is reused across tasks.</p>
           </section>}
-          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path} inputs={proposal.enrichment?.value?.guidance.inputs} />
+          <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path}
+            inputs={proposal.graph?.status === 'ready' ? proposal.enrichment?.value?.guidance.inputs : undefined} outside={proposal.graph?.status === 'ready' ? proposal.graph.outside : []} />
+          {(() => {
+            const text = <>
+              <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>
+              {proposal.task && <p className="muted small">{proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
+              {!!limitations.length && <><h3>Limitations</h3><ul>{limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+              {proposal.graph?.status === 'ready' && <WorkflowGraph saved={proposal.graph} />}
+              {proposal.enrichment?.status === 'ready' && proposal.enrichment.value && <>
+                <h3>Execution guidance</h3><p className="muted small">Draken additions, separate from historical observations.</p>
+                <ol>{proposal.enrichment.value.guidance.steps.map(step => <li key={step.step}><p>{step.approach}</p><ul>{step.checks.map((check, i) => <li key={i}>{check}</li>)}</ul></li>)}</ol>
+                <h3>Review</h3><ul>{proposal.enrichment.value.guidance.review.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                <h3>Completion</h3><ul>{proposal.enrichment.value.guidance.completion.map((item, i) => <li key={i}>{item}</li>)}</ul>
+                {!!proposal.enrichment.value.guidance.risks.length && <><h3>Execution risks</h3><ul>{proposal.enrichment.value.guidance.risks.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
+                <details><summary>Host requirements</summary><ul>{proposal.enrichment.value.requirements.map((item, i) => <li key={i}>{item}</li>)}</ul></details>
+              </>}
+            </>;
+            return proposal.graph?.status === 'ready' ? <details className="factory-workflow-text"><summary>Steps and guidance</summary>{text}</details> : text;
+          })()}
           <details><summary>Evidence</summary>
             <p>{proposal.task?.reason || proposal.decision?.assessment.reason}</p>
             {proposal.task && <p>Requested scope: {proposal.task.request}</p>}

@@ -1,0 +1,245 @@
+import fs from 'fs';
+import path from 'path';
+import { getDb } from '../db/schema';
+import { getDataDir } from '../data-dir';
+import { HttpError } from '../errors';
+import { digest } from '../sync/normalize';
+import { defaultModels } from '../sync/models';
+import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
+import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
+  validateGraph, validatePlacement, newEvidence, validateAmendment, inlineCalls, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
+import { savedTaskInput, workflowTaskKeys } from './display-store';
+import type { FactoryPage, SavedGraph } from './types';
+
+type Proposal = FactoryPage['proposals'][number];
+type Ask = (payload: unknown, system: string) => Promise<string>;
+interface Row { id: number; workflow_id: string; kind: string; status: string; graph_json: string | null; path: string | null; revision: string | null;
+  counts_json: string | null; receipts_json: string; task_keys_json: string; reason: string | null; run_id: number }
+const recipe = digest(GRAPH_GROUP_PROMPT + GRAPH_DRAW_PROMPT + GRAPH_PLACE_PROMPT + GRAPH_AMEND_PROMPT);
+const workflowOf = (p: Proposal) => p.task?.workflow || p.decision?.assessment.workflow;
+/** One request handles at most this many steps; a single answer assigning about 1,100 steps timed out. */
+const STEPS_PER_REQUEST = 250;
+const stepsOf = (task: { stages: unknown[] }) => task.stages.length;
+
+/** Workflows Factory shows, from saved display records only. A workflow needs at least one recorded step to learn from. */
+function learnable(): Proposal[] {
+  const rows = getDb().prepare('SELECT display_json FROM active_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
+  return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
+}
+const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
+const rebuildRequest = (id: string) => getDb().prepare('SELECT requested_at FROM workflow_graph_requests WHERE workflow_id=?').get(id) as { requested_at: string } | undefined;
+
+/** Tasks matched to this workflow after its graph was saved: comparison receipts that reused its identity. */
+function newTasks(proposal: Proposal, row: Row): { receipts: string[]; keys: string[] } {
+  const known = new Set<string>(JSON.parse(row.task_keys_json)), seen = new Set<string>(JSON.parse(row.receipts_json));
+  const rows = getDb().prepare(`SELECT id,json_extract(source_dependencies_json,'$.parents') parents,json_extract(source_dependencies_json,'$.pair') pair FROM process_extractions
+    WHERE kind='comparison' AND status='completed' AND json_extract(output_json,'$.sameWorkflow')=1
+    AND json_extract(output_json,'$.assessment.reuse') IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify([proposal.id, ...(proposal.aliases || [])])) as { id: string; parents: string; pair: string }[];
+  const receipts = rows.filter(r => !seen.has(r.id)), keys: string[] = [];
+  for (const receipt of receipts) for (const i of JSON.parse(receipt.pair) as number[]) {
+    const key = JSON.stringify(JSON.parse(receipt.parents)[i]);
+    if (!known.has(key) && !keys.includes(key)) keys.push(key);
+  }
+  return { receipts: receipts.map(r => r.id), keys };
+}
+/** Match receipts whose tasks are all covered, so they are not placed again. */
+function receiptsFor(proposal: Proposal, included: ReadonlySet<string>): string[] {
+  const original = new Set(workflowTaskKeys(proposal.id));
+  const rows = getDb().prepare(`SELECT id,json_extract(source_dependencies_json,'$.parents') parents,json_extract(source_dependencies_json,'$.pair') pair FROM process_extractions
+    WHERE kind='comparison' AND status='completed' AND json_extract(output_json,'$.sameWorkflow')=1
+    AND json_extract(output_json,'$.assessment.reuse') IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify([proposal.id, ...(proposal.aliases || [])])) as { id: string; parents: string; pair: string }[];
+  return rows.filter(r => (JSON.parse(r.pair) as number[]).every(i => { const key = JSON.stringify(JSON.parse(r.parents)[i]); return original.has(key) || included.has(key); })).map(r => r.id);
+}
+type Work = { kind: 'learn' | 'rebuild'; key: string } | { kind: 'update'; key: string; row: Row; receipts: string[]; keys: string[] };
+function work(proposal: Proposal, model: string): Work | undefined {
+  const row = latest(proposal.id), rebuild = rebuildRequest(proposal.id);
+  if (!row || rebuild) {
+    const key = `${proposal.id}:${model}${rebuild ? `:rebuild:${rebuild.requested_at}` : ''}`;
+    return preparationOperationFailed('workflow-graph', key) ? undefined : { kind: row ? 'rebuild' : 'learn', key };
+  }
+  const found = newTasks(proposal, row), key = `${proposal.id}:${model}:update:${row.id}`;
+  return found.receipts.length && !preparationOperationFailed('workflow-graph', key) ? { kind: 'update', key, row, ...found } : undefined;
+}
+/** Reading never starts work; preparation checks this before deciding whether to run. */
+export function pendingWorkflowGraphs(): boolean {
+  const model = defaultModels().final;
+  return learnable().some(p => work(p, model));
+}
+
+const slug = (value: string, max: number) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max) || 'workflow';
+function writeFile(proposal: Proposal, dot: string, existing?: string): string {
+  // Named by the canonical repository path: older workflows can carry a legacy location key for the same repository.
+  const dir = path.join(getDataDir(), 'workflows', `${slug(proposal.location.name, 40)}-${digest(proposal.location.path || 'unknown').slice(0, 8)}`);
+  const file = existing || path.join(dir, `${slug(workflowOf(proposal)!.purpose, 60)}-${proposal.id.slice(0, 8)}.dot`), temp = `${file}.${process.pid}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(temp, dot, { mode: 0o600 }); fs.renameSync(temp, file);
+  return file;
+}
+function saveRow(attempt: number, graph: WorkflowGraph, counts: GraphCounts, file: string, revision: string, keys: string[], receipts: string[], reason: string) {
+  const db = getDb();
+  db.prepare("UPDATE workflow_graphs SET status='completed',graph_json=?,counts_json=?,path=?,revision=?,task_keys_json=?,receipts_json=?,reason=?,completed_at=? WHERE id=?")
+    .run(JSON.stringify(graph), JSON.stringify(counts), file, revision, JSON.stringify(keys), JSON.stringify(receipts), reason, new Date().toISOString(), attempt);
+  // Older graph failures of this workflow are replaced by this graph; Retry has nothing left to re-run for them.
+  db.prepare("UPDATE preparation_errors SET retry_state=3 WHERE scope='workflow-graph' AND retry_state=0 AND entity_id=(SELECT workflow_id FROM workflow_graphs WHERE id=?)").run(attempt);
+}
+
+/** A hand edit becomes a new revision when the file is next used; an invalid file stops that use with the reason. */
+function reconcile(row: Row): Row {
+  let text: string;
+  try { text = fs.readFileSync(row.path!, 'utf8'); } catch { throw new HttpError(409, `Workflow file is missing: ${row.path}. Rebuild the workflow's blocks in Factory.`); }
+  if (digest(text) === row.revision) return row;
+  let parsed;
+  try { parsed = parseGraphDot(text); } catch (error) { throw new HttpError(409, `Workflow file ${row.path} cannot be used: ${(error as Error).message}`); }
+  if (parsed.workflowId !== row.workflow_id) throw new HttpError(409, `Workflow file ${row.path} names a different workflow.`);
+  const db = getDb(), graph = withSupport(parsed, JSON.parse(row.counts_json!));
+  const id = Number(db.prepare(`INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,status,graph_json,counts_json,path,revision,task_keys_json,receipts_json,reason,created_at,completed_at)
+    VALUES (?,'edit',?,'',0,'completed',?,?,?,?,?,?,'Edited by hand',?,?)`).run(row.workflow_id, row.revision, JSON.stringify(graph), row.counts_json, row.path, digest(text),
+    row.task_keys_json, row.receipts_json, new Date().toISOString(), new Date().toISOString()).lastInsertRowid);
+  return db.prepare('SELECT * FROM workflow_graphs WHERE id=?').get(id) as Row;
+}
+
+type Owner = { table: 'background_runs' | 'sync_runs'; id: number };
+async function attempt<T>(proposal: Proposal, kind: string, owner: Owner, model: string, signal: AbortSignal, body: (call: (payload: object, system: string) => Promise<string>, id: number) => Promise<T>, ask: Ask): Promise<T> {
+  const db = getDb(), id = Number(db.prepare("INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,run_table,status,created_at) VALUES (?,?,?,?,?,?,'running',?)")
+    .run(proposal.id, kind, recipe, model, owner.id, owner.table, new Date().toISOString()).lastInsertRowid);
+  const raws: string[] = [];
+  const call = async (payload: object, system: string) => {
+    const raw = await ask(payload, system); raws.push(raw);
+    db.prepare('UPDATE workflow_graphs SET raw_outputs_json=? WHERE id=?').run(JSON.stringify(raws), id);
+    signal.throwIfAborted(); return raw;
+  };
+  try { return await body(call, id); }
+  catch (error) {
+    db.prepare('UPDATE workflow_graphs SET status=?,error=?,completed_at=? WHERE id=?')
+      .run(signal.aborted || (owner.table === 'background_runs' && isPreparationLimit(error)) ? 'cancelled' : 'failed', error instanceof Error ? error.message.slice(0, 2000) : 'Graph learning failed', new Date().toISOString(), id);
+    throw error;
+  }
+}
+
+/** Two calls from saved task records: group steps into blocks (other saved workflows may be called), then draw arrows with counts.
+ * A rebuild uses every saved task of the workflow: its original evidence, tasks placed since, and matches still waiting. */
+function learn(proposal: Proposal, kind: 'learn' | 'rebuild', owner: Owner, model: string, ask: Ask, signal: AbortSignal) {
+  const original = workflowTaskKeys(proposal.id), prior = kind === 'rebuild' ? latest(proposal.id) : undefined;
+  const known = [...(prior ? JSON.parse(prior.task_keys_json) as string[] : []), ...(prior ? newTasks(proposal, prior).keys : [])].filter((key, i, all) => !original.includes(key) && all.indexOf(key) === i);
+  return attempt(proposal, kind, owner, model, signal, async (call, id) => {
+    // Grouping sees the original tasks and the most recent others, up to one request's steps. Tasks left out are
+    // matched tasks; their receipts stay unrecorded, so the next update places them into these blocks in batches.
+    const extra: string[] = [], extraInputs: ReturnType<typeof savedTaskInput>[] = [];
+    let steps = proposal.evidence.reduce((n, task) => n + stepsOf(task), 0);
+    for (const key of [...known].reverse()) {
+      const input = savedTaskInput(JSON.parse(key));
+      if (steps + stepsOf(input) > STEPS_PER_REQUEST) break;
+      steps += stepsOf(input); extra.unshift(key); extraInputs.unshift(input);
+    }
+    const included = new Set(extra), receipts = receiptsFor(proposal, included);
+    const evidence = [...proposal.evidence, ...extraInputs];
+    const workflow = workflowOf(proposal)!, tasks = graphTasks(evidence), subject = { purpose: workflow.purpose, method: workflow.method };
+    const others = learnable().filter(p => p.id !== proposal.id && p.location.path === proposal.location.path && latest(p.id));
+    const calls = new Map(others.map((p, i) => [`W${i + 1}`, p.id]));
+    const grouping = validateGrouping(await call({ task: 'group_workflow_blocks', stage: 'workflow_graph', workflow: subject, tasks,
+      saved_workflows: others.map((p, i) => ({ ref: `W${i + 1}`, purpose: workflowOf(p)!.purpose, appliesWhen: workflowOf(p)!.appliesWhen })) }, GRAPH_GROUP_PROMPT), tasks, calls);
+    const counts = countGraph(tasks, grouping.assign);
+    getDb().prepare('UPDATE workflow_graphs SET counts_json=? WHERE id=?').run(JSON.stringify(counts), id);
+    const graph = validateGraph(await call({ task: 'draw_workflow_graph', stage: 'workflow_graph', workflow: subject, blocks: grouping.blocks, counts }, GRAPH_DRAW_PROMPT), grouping, counts);
+    const dot = renderGraphDot(graph, { label: workflow.purpose, workflowId: proposal.id }), previous = latest(proposal.id);
+    const file = writeFile(proposal, dot, previous?.path || undefined);
+    const left = known.length - extra.length;
+    saveRow(id, graph, counts, file, digest(dot), [...original, ...extra], receipts,
+      kind === 'learn' ? 'Learned from saved tasks' : `Rebuilt from ${original.length + extra.length} saved tasks${left ? `; ${left} more will be placed into these blocks next` : ''}`);
+    getDb().prepare('DELETE FROM workflow_graph_requests WHERE workflow_id=?').run(proposal.id);
+  }, ask);
+}
+
+/** New tasks go into the existing blocks. Nothing new keeps the file and revision; otherwise the smallest change is saved. */
+function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, run: number, model: string, ask: Ask, signal: AbortSignal) {
+  // A hand edit is saved first, so the update that builds on it is the newest revision.
+  const row = reconcile(found.row);
+  return attempt(proposal, 'update', { table: 'background_runs', id: run }, model, signal, async (call, id) => {
+    const graph: WorkflowGraph = JSON.parse(row.graph_json!), prior: GraphCounts = JSON.parse(row.counts_json!);
+    const tasks = graphTasks(found.keys.map(key => savedTaskInput(JSON.parse(key))), prior.tasks + 1);
+    const keys = [...JSON.parse(row.task_keys_json) as string[], ...found.keys], receipts = [...JSON.parse(row.receipts_json) as string[], ...found.receipts];
+    if (!tasks.some(task => task.steps.length)) {
+      saveRow(id, graph, prior, row.path!, row.revision!, keys, receipts, 'No change: the new matches add no new tasks with steps');
+      return;
+    }
+    const placed: Record<string, string> = {};
+    for (const batch of taskBatches(tasks, STEPS_PER_REQUEST))
+      Object.assign(placed, validatePlacement(await call({ task: 'place_workflow_tasks', stage: 'workflow_graph', blocks: graph.blocks, tasks: batch }, GRAPH_PLACE_PROMPT), graph, batch));
+    const evidence = newEvidence(graph, tasks, placed);
+    if (evidence.empty) {
+      const counts = mergeCounts(prior, evidence.counts);
+      saveRow(id, withSupport(graph, counts), counts, row.path!, row.revision!, keys, receipts, 'No change: new tasks fit the existing blocks and arrows');
+      return;
+    }
+    const amended = validateAmendment(await call({ task: 'amend_workflow_graph', stage: 'workflow_graph',
+      graph: { start: graph.start, blocks: graph.blocks, edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
+      unplaced: evidence.unplaced, transitions: evidence.transitions, endings: evidence.endings }, GRAPH_AMEND_PROMPT), graph, evidence.unplaced.map(step => step.id));
+    const counts = mergeCounts(prior, countGraph(tasks, { ...placed, ...amended.assign })), next = withSupport({ start: graph.start, ...amended }, counts);
+    const dot = renderGraphDot(next, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id });
+    saveRow(id, next, counts, writeFile(proposal, dot, row.path!), digest(dot), keys, receipts, amended.reason);
+  }, ask);
+}
+
+/** Background preparation learns, rebuilds or updates graphs. Failures are recorded and skipped until Retry. */
+export async function prepareWorkflowGraphs(run: number, model: string, ask: Ask, signal: AbortSignal): Promise<void> {
+  for (const proposal of learnable()) {
+    signal.throwIfAborted();
+    const next = work(proposal, model);
+    if (!next) continue;
+    await preparationOperation(run, 'workflow-graph', next.key, signal,
+      () => next.kind === 'update' ? update(proposal, next, run, model, ask, signal) : learn(proposal, next.kind, { table: 'background_runs', id: run }, model, ask, signal), proposal.id);
+  }
+}
+
+/** A workflow created from a conversation learns its blocks in the same turn, under that turn's allowance. */
+export async function prepareWorkflowGraph(id: string, owner: Owner, model: string, ask: Ask, signal: AbortSignal): Promise<void> {
+  const proposal = learnable().find(p => p.id === id);
+  if (!proposal || latest(id)) return;
+  // A failure waits for Retry like any preparation failure; background preparation does not repeat it on its own.
+  try { await learn(proposal, 'learn', owner, model, ask, signal); }
+  catch (error) { if (!signal.aborted) recordPreparationError(undefined, 'workflow-graph', `${id}:${model}`, error, id); throw error; }
+}
+
+export function requestGraphRebuild(id: string): void {
+  if (!/^[a-f0-9]{64}$/.test(id) || !learnable().some(p => p.id === id)) throw new HttpError(404, 'Workflow not found.');
+  // Asking again after a failed rebuild is a new request, so it runs again.
+  getDb().prepare('INSERT INTO workflow_graph_requests(workflow_id,requested_at) VALUES (?,?) ON CONFLICT(workflow_id) DO UPDATE SET requested_at=excluded.requested_at').run(id, new Date().toISOString());
+}
+
+/** What Factory shows: the saved graph and the outside actions a run can allow, from the database only. */
+export function savedGraph(id: string): SavedGraph | undefined {
+  const db = getDb(), row = latest(id);
+  const attempt = db.prepare(`SELECT g.status,g.kind,g.error,CASE g.run_table WHEN 'sync_runs' THEN s.status ELSE b.status END owner FROM workflow_graphs g
+    LEFT JOIN background_runs b ON g.run_table='background_runs' AND b.id=g.run_id LEFT JOIN sync_runs s ON g.run_table='sync_runs' AND s.id=g.run_id
+    WHERE g.workflow_id=? ORDER BY g.id DESC LIMIT 1`).get(id) as { status: string; kind: string; error: string | null; owner: string | null } | undefined;
+  const request = rebuildRequest(id), busy = attempt?.status === 'running' && attempt.owner === 'running';
+  const rebuilding = !!request && !preparationOperationFailed('workflow-graph', `${id}:${defaultModels().final}:rebuild:${request.requested_at}`);
+  if (!row) return !attempt || attempt.status === 'cancelled' ? (rebuilding ? { status: 'running' } : undefined) : { status: busy ? 'running' : 'failed' };
+  const value: WorkflowGraph = JSON.parse(row.graph_json!);
+  let outside: { id: string; label: string }[];
+  try { outside = inlineCalls(value, callee => JSON.parse(latest(callee)!.graph_json!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
+  catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
+  const purpose = (workflowId: string) => {
+    const saved = db.prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
+    return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
+  };
+  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, purpose(b.call!)]));
+  return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
+    ...(attempt?.status === 'failed' && attempt.kind !== 'learn' ? { problem: attempt.error || 'The last update failed' } : {}) };
+}
+
+/** Run start: the current file (hand edits checked and saved as a revision) with called workflows resolved, plus the file texts to keep with the run. */
+export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: string; files: { workflowId: string; text: string }[] } {
+  const files: { workflowId: string; text: string }[] = [];
+  const load = (workflowId: string): WorkflowGraph => {
+    const saved = latest(workflowId);
+    if (!saved) throw new HttpError(409, workflowId === id ? 'Workflow blocks are not learned yet. Wait for preparation, or use Retry if it failed.' : 'A workflow this one calls has no learned blocks yet.');
+    const row = reconcile(saved);
+    if (!files.some(f => f.workflowId === workflowId)) files.push({ workflowId, text: fs.readFileSync(row.path!, 'utf8') });
+    return JSON.parse(row.graph_json!);
+  };
+  const own = load(id);
+  let graph: WorkflowGraph;
+  try { graph = inlineCalls(own, load, [id]); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(409, (error as Error).message); }
+  return { graph, revision: latest(id)!.revision!, files };
+}

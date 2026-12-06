@@ -9,6 +9,8 @@ export { TASK_RECONSTRUCTION_PROMPT, reconstructTask, assembledTaskInput, recons
 export type { TaskFragment } from './reconstruction';
 export { TASK_REVIEW_PROMPT, reviewTaskReconstruction } from './reconstruction-review';
 export { CONSOLIDATION_PROMPT, consolidatedWorkflows } from './consolidation';
+export { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport, validateGraph, validatePlacement, newEvidence, validateAmendment, inlineCalls, renderGraphDot, parseGraphDot } from './graph';
+export type { WorkflowGraph, GraphCounts } from './graph';
 
 export const PROCEDURE_RECIPE = 'procedure-observations-v1';
 export const PROCEDURE_PROMPT = `Extract procedural observations from the supplied small sample of engineering history. This is research for a workflow identifier, NOT a request to execute work or design an ideal process.

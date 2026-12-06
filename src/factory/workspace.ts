@@ -9,9 +9,10 @@ import { savedEnrichment } from './enrichment';
 import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
+import { loadRunGraph } from './graph-store';
 
 import type { WorkspaceRun, WorkspacePage } from './workspace-types';
-interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null }
+interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[] }
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
 let starting = false, stopping = false;
 const root = () => path.join(getDataDir(), 'factory-workspaces');
@@ -86,8 +87,9 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
 }
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
-  const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown } | null;
-  if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
+  const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown; allow?: unknown } | null;
+  if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs', 'allow'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
+  if (input.allow !== undefined && (!Array.isArray(input.allow) || input.allow.some(id => typeof id !== 'string') || new Set(input.allow).size !== input.allow.length)) throw new HttpError(400, 'Allowed outside actions must be a list of block IDs.');
   if (starting || stopping) throw new HttpError(409, 'Workspace execution is busy.');
   if (typeof input.workflowId !== 'string' || !/^[a-f0-9]{64}$/.test(input.workflowId)) throw new HttpError(400, 'Select a workflow.');
   starting = true; let release: (() => void) | undefined;
@@ -102,18 +104,23 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     let execution;
     try { execution = workflowRequest(enrichment, input.inputs); } catch (error) { throw new HttpError(400, (error as Error).message); }
     const plan = sessionPlan(discovery, execution.task, discovery.locationKey, enrichment, settings.maxCalls);
+    const runGraph = loadRunGraph(proposal.id), allow = [...(input.allow as string[] | undefined) || []].sort();
+    const outside = new Set(runGraph.graph.blocks.filter(block => block.external).map(block => block.id));
+    if (allow.some(id => !outside.has(id))) throw new HttpError(400, 'Allowed outside actions must be outside-effect blocks of this workflow.');
     const existing = requests(), prior = existing.find(r => r.id === input.requestId);
     if (prior) {
-      if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls) throw new HttpError(409, 'Run request ID already used.');
+      if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls || (prior.graphRevision !== undefined && prior.graphRevision !== runGraph.revision) || JSON.stringify(prior.allow || []) !== JSON.stringify(allow)) throw new HttpError(409, 'Run request ID already used.');
       return view(prior);
     }
     if (jobs.size || existing.some(r => ['running', 'interrupted'].includes(view(r).status))) throw new HttpError(409, 'A workspace is running or needs cleanup.');
     check();
     release = claimFactoryExecution(input.requestId);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
-    const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, repository: settings.location!.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls }; save(path.join(dir, 'request.json'), request);
+    const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, repository: settings.location!.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow }; save(path.join(dir, 'request.json'), request);
+    // The run keeps the exact workflow files it used; later edits or updates do not change its record.
+    for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
     const host = process.env.DRAKEN_HOST || '127.0.0.1', address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
-    save(path.join(dir, 'brief.json'), { plan, authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${process.env.DRAKEN_PORT || 40333}` } });
+    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${process.env.DRAKEN_PORT || 40333}` } });
     const log = fs.openSync(path.join(dir, 'run.log'), 'wx', 0o600);
     const child = spawn(process.execPath, [entry, settings.repository, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
       env: { ...process.env, DRAKEN_WORKSPACE_LOCATION_KEY: request.location, DRAKEN_FACTORY_TOKEN: token }, stdio: ['ignore', log, log] }); fs.closeSync(log);

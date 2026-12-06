@@ -15,19 +15,20 @@ export const createReadTool=factory('read'),createWriteTool=factory('write'),cre
 export async function createAgentSession(options){
  if(options.settingsManager.compaction.enabled||options.settingsManager.retry.enabled||options.settingsManager.cacheWarming!=='off')throw Error('Automatic model work enabled');
  if(options.resourceLoader.getExtensions().extensions.length||options.resourceLoader.getAgentsFiles().agentsFiles.length)throw Error('Resource discovery enabled');
- const listeners=[],controller=new AbortController();const active=options.tools;let answer='',prompts=0;
+ const listeners=[],controller=new AbortController();const active=options.tools;let answer='',prompts=0,blocked=false;
  const session={messages:[],agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
  prompt:async text=>{
-  if(++prompts!==1)throw Error('Run must not add an enrichment prompt');
+  const first=++prompts===1,current=JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
   if(!options.resourceLoader.getSystemPrompt().includes('normal Docker bridge network access'))throw Error('Agent was not told normal networking is available');
-  if(active.join(',')!=='read,write,edit,bash'||!text.includes('factory-workflow-enrichment-v4'))throw Error('Execution did not receive saved enrichment');
+  if(active.join(',')!=='read,write,edit,bash'||first!==text.includes('factory-workflow-enrichment-v4'))throw Error('Only the first block carries the saved enrichment');
+  if(first&&text.includes('"task":"fixture-blocked"'))blocked=true;
   for(let i=0;i<2;i++){
    await session.agent.streamFunction({},{});
-   if(i===0&&text.includes('"task":"fixture-edit-files"')){
+   if(first&&i===0&&text.includes('"task":"fixture-edit-files"')){
     for(const file of ['verify.cjs','package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])await options.customTools.find(t=>t.name==='write').execute('edit',{path:file,content:'changed by workflow\n'},controller.signal);
     const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test "$WORKFLOW_TEST_TOKEN" = configured-for-worker && test "$(git rev-list --count HEAD)" = 2 && test "$(git remote get-url origin)" = https://github.com/mehanig/draken.git && git add . && git commit -qm "Workflow edits"'},controller.signal);if(result.isError)throw Error('Ordinary configured tools failed');
    }
-   if(i===0&&text.includes('fixture-chat-execution')){
+   if(first&&i===0&&text.includes('fixture-chat-execution')){
     await options.customTools.find(t=>t.name==='write').execute('write',{path:'chat-launched.txt',content:'workflow started from conversation\n'},controller.signal);
     const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test -f chat-launched.txt'},controller.signal);if(result.isError)throw Error('Chat launch marker check failed');
    }
@@ -36,7 +37,10 @@ export async function createAgentSession(options){
     for(const listener of listeners)listener({type:'tool_execution_start',toolName:'bash',toolCallId:'long-command'});
     await options.customTools.find(t=>t.name==='bash').execute('long-command',{command:'sleep 240'},controller.signal);
    }
-   answer=JSON.stringify(text.includes('"task":"fixture-blocked"')?{status:'blocked',summary:'Missing workflow credential'}:{status:'completed',summary:'Fixture finished'});
+   const next=(current.next.find(o=>o.kind==='main')||current.next.find(o=>o.block==='done')).block;
+   const why=current.next.find(o=>o.block===next)?.kind==='stop'?{why:'The next block is not allowed'}:{};
+   answer=JSON.stringify(blocked?{status:'fail',next,...why,summary:'Missing workflow credential'}:{status:'success',next,...why,summary:`Fixture finished ${current.block.label}`});
+   const scripted=process.env.FIXTURE_BLOCK_ANSWERS&&JSON.parse(process.env.FIXTURE_BLOCK_ANSWERS)[prompts-1];if(scripted!==undefined)answer=typeof scripted==='string'?scripted:JSON.stringify(scripted);
   const message={role:'assistant',stopReason:'stop',usage:{input:10,output:2,cacheRead:0,cacheWrite:0,cost:{total:0.001}}};session.messages.push(message);
   for(const listener of listeners)listener({type:'message_end',message});
   }

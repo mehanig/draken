@@ -14,7 +14,7 @@ PR creation, pushing, merging, reviewing, publishing, deploying, checking CI and
 
 For example, a run requesting a review-ready PR must not be silently reduced to a local patch. A run requesting local preview must not be expanded into publication. Preserve the requested endpoint in both directions.
 
-A workflow may express supported conditional steps in ordinary instructions: implement and validate; if local deployment is requested, back up, deploy and verify; otherwise stop after validation. Keep one saved workflow, its existing input definitions and one Pi session—no variant objects, branch schema, special UI or additional executor. Enrichment uses an ordinary required `delivery_scope` input when needed, and the agent follows only the applicable, authorized steps. Different delivery choices alone need not create separate workflows; genuinely different jobs or entry conditions still do. Existing fixed-endpoint definitions are not silently widened; consolidating them remains an explicit preparation operation.
+A saved workflow is a **graph of blocks learned from past tasks** (section 4). Every block is a model step in the same Pi session; the graph fixes the breakdown and the order. Each block has one main arrow (the next block in a normal complete run) and optional arrows for going back, shortcuts and delivery steps only some runs request. Keep one saved workflow per procedure and one Pi session—no variant objects or per-delivery copies. Delivery choices are run inputs; the agent follows only the applicable, authorized blocks. Different delivery choices alone need not create separate workflows; genuinely different jobs or entry conditions still do. Existing fixed-endpoint definitions are not silently widened; consolidating them remains an explicit preparation operation.
 
 ## 2. Required lifecycle
 
@@ -22,7 +22,8 @@ A workflow may express supported conditional steps in ordinary instructions: imp
 Permitted history
   → discover repository-specific workflow and its endpoint
   → enrich during preparation
-  → persist enriched workflow and its concrete input definitions
+  → learn the workflow's block graph during preparation; save it as a DOT file
+  → persist enriched workflow, its graph pointer and its concrete input definitions
   → display saved workflow in Factory
   → user selects it and supplies inputs/ref in Factory, or explicitly requests a start in chat/voice
   → ONE host-side Pi session executes the complete workflow through Docker tools
@@ -49,13 +50,13 @@ Permitted history
 |---|---|---|
 | Discovery | Historical procedure, applicability, source support, qualifications and endpoint | Inventing successful outcomes or execution permission |
 | Enrichment | Reusable steps, inputs, checks, review, repair and completion evidence | Per-action executable bindings or invented credentials |
-| Pi execution session | Inspecting current state, choosing commands, completing all applicable steps, checking outcomes and reporting blockers | Changing its authorized scope or claiming success without evidence |
-| Host | Workspace/process lifecycle, tools, configured credentials, source permissions, accounting, cancellation and records | Reimplementing workflow actions or forcing every workflow through a code-patch/check sequence |
+| Pi execution session | Inspecting current state, choosing commands, completing each block, choosing the next block among the graph's arrows, checking outcomes and reporting blockers | Changing its authorized scope, leaving the graph or claiming success without evidence |
+| Host | Workspace/process lifecycle, tools, configured credentials, source permissions, accounting, cancellation, records, and walking the workflow graph (sending one block at a time and accepting only the graph's arrows) | Reimplementing workflow actions, running commands on the agent's behalf or forcing every workflow through a code-patch/check sequence |
 | Factory UI | Saved workflows, required inputs, execution settings, Run, progress, results and actionable failures | A second workflow planner or per-action execution architecture |
 
 ### One session, ordinary tools
 
-One persistent Pi session owns the entire execution, including inspection, implementation, testing, review, repair and delivery steps. Do not introduce one session per step, subagents or parallel agents as a workaround. Preparation is separate from that execution session.
+One persistent Pi session owns the entire execution, including inspection, implementation, testing, review, repair and delivery blocks. The host sends the blocks one at a time into that same session. Do not introduce one session per block, subagents or parallel agents as a workaround. Preparation is separate from that execution session.
 
 Pi runs on the host; its file and shell tools operate inside the Docker workspace. No host-tool fallback. Ordinary `git`, `gh`, `npm`, `curl` and language clients should be usable when installed in the chosen environment. Do not add custom PR/publish/deploy tools merely to wrap commands the agent can already run.
 
@@ -77,7 +78,18 @@ Missing authentication must be reported specifically, such as “GitHub credenti
 
 Provide the authorized repository identity, remote, base/ref and sufficient Git context for the workflow. Excluding host secrets must not accidentally make a valid branch, push or PR impossible. Do not assume an isolated tree snapshot is sufficient for every Git operation.
 
-## 4. Completion and verification
+## 4. Workflow graphs
+
+Design detail and trial results: [`proposals/workflow-graphs.md`](proposals/workflow-graphs.md).
+
+- **Format.** One DOT file per workflow in the strict subset of StrongDM's Attractor specification (one `digraph`, bare node IDs, `Mdiamond` start, `Msquare` end). Blocks share one `thread_id`. Draken attributes start with `draken_`: optional arrows (`draken_optional`, `draken_when`), outside effects (`draken_external`) and evidence (`draken_support`, the number of past tasks that took an arrow). The main arrow has the higher `weight`.
+- **Learning a new workflow** takes two final-model calls during preparation, from saved task records only. (1) Group the tasks' ordered steps into 4–9 blocks, without ordering them. (2) Draken counts how many tasks went from block to block; the model then draws the arrows with those counts in front of it. The main path from start is one normal complete run that reaches Done without repeating a block; going back, retrying and skipping ahead are optional arrows. Optional arrows are for moves several tasks made or a normal run clearly needs, not one-off moves, and never for stopping or reporting a failure: every block can already stop the run. A cut-off task's last block is not evidence of an ending. Counts are evidence and never remove arrows.
+- **Checks before saving.** Every step placed in a block, one main arrow per block, the main path reaches Done without repeating a block, every block reachable from start and able to reach Done. A graph that fails is a recorded preparation failure, like any invalid output.
+- **Keeping it stable.** Running never changes the graph. New tasks for an existing workflow are placed into its existing blocks; if every move is already an arrow, nothing changes. Otherwise the learner returns the smallest change (a new arrow or block) as a new revision with its reason. Learning from scratch happens only for a new workflow or an explicit rebuild.
+- **Storage.** Files live in `~/.draken/workflows/<repository>/<workflow>.dot`. The database keeps the pointer, revision (SHA-256) and the display data Factory shows; Factory never opens the files. A run copies the file it uses into its run folder. Hand edits are allowed and are checked at run start, where they become a new revision.
+- **Running by graph.** The host sends one block with its instruction, the run inputs and the allowed next blocks. The agent ends the block with its status, its chosen next block and, for an optional arrow, why. Any block can also stop the run as blocked with a reason, without an arrow for it. A choice outside these or an answer that isn't valid JSON stops the run at that block without a paid re-ask. Returning to the same block more than 3 times ends the run as blocked. Optional arrows into outside-effect blocks are offered only when the run's inputs request that delivery. Block results are the agent's report, recorded per block; they are not independent verification.
+
+## 5. Completion and verification
 
 - Completion means reaching the selected workflow's endpoint, not merely ending the agent turn, collecting a patch or passing unrelated repository tests.
 - Record actual commands/results and relevant evidence: for example, branch/commit identity, PR URL and state, published package version, deployment result or observed live behavior. These are examples of evidence, not a fixed catalog of supported actions.
@@ -87,7 +99,7 @@ Provide the authorized repository identity, remote, base/ref and sufficient Git 
 - Report completed, blocked, failed and cancelled outcomes accurately. Preserve reasons and partial results; do not turn an unmet endpoint into success because baseline checks passed.
 - After an uncertain external action, inspect its state before repeating it. Do not silently rerun failed workflows or duplicate external side effects.
 
-## 5. Existing responsibilities that remain
+## 6. Existing responsibilities that remain
 
 Preserve source consent and revocation checks and verification of original evidence when preparing new evidence-derived work—not when displaying already saved workflows. Preserve accounting including failed paid attempts and unknown usage, explicit cancellation, run identity, retained patches/results, and ownership checks when cleanup is uncertain. Keep the host checkout unchanged and tools inside the container. Retain the current explicit runtime/resource limits rather than quietly changing them during unrelated work.
 
@@ -95,13 +107,15 @@ Keep discovery and enrichment modules independent of host services. Integrate th
 
 These responsibilities are general execution support. They are not grounds to invent network restrictions, action catalogs or blanket delivery prohibitions.
 
-## 6. Implementation alignment
+## 7. Implementation alignment
 
 The generic-workflow cleanup removes the publication prohibition, protected-file classifier, snapshot filename/submodule/LFS bans, checks-only execution mode and mandatory baseline/fresh-verification sequence. It preserves reachable Git history, accepts an explicitly configured remote and Docker environment file, records blocked outcomes, and includes the execution scripts in the package file list. These changes were merged in PR #55 for 0.12.0; they are not present in 0.11.0.
 
+Workflow graphs (section 4) are implemented: learning, keeping current with new tasks, hand edits, running by graph and calls between workflows. Fixture tests cover the mechanics; a real-model run through a learned graph to a delivery endpoint still has to be demonstrated separately.
+
 Ordinary Docker networking and preparation-time saved enrichment remain. SDK selection is still separately qualified and automatic restart reconciliation is unfinished. Workflow tools and credentials must actually be configured, and real endpoint proof must be reported separately from fixture tests. No implementation or test can establish that every possible workflow will succeed; the design must not impose action-specific prohibitions or require new code for ordinary workflow steps.
 
-## 7. Required implementation review
+## 8. Required implementation review
 
 Before coding, state which requirement the change serves and inspect the whole affected path: preparation prompt → saved contract → run configuration → agent instructions → tools/environment → validation → UI/result. Look for contradictory restrictions in every layer, not only the latest failing line.
 
@@ -114,7 +128,7 @@ For each proposed new module or restriction, answer:
 
 If the answer reveals a design change, ask before implementing it. Do not write an implementation choice into the plan afterward as if it were an agreed requirement. Keep historical reports separate; update the current plan only for actual decisions.
 
-## 8. Acceptance evidence
+## 9. Acceptance evidence
 
 | Case | Required result |
 |---|---|
@@ -126,6 +140,8 @@ If the answer reveals a design change, ask before implementing it. Do not write 
 | Different feature, same procedure | The same saved workflow and enrichment accept different desired behavior and acceptance criteria without rewriting the procedure or expanding its endpoint. Qualify prompts on real history as well as controlled examples |
 | Revised examples / saved identity | A compatible comparison reuses the supplied saved identity and retains its own evidence and accounting without another workflow or enrichment |
 | Repeated run / page refresh | Run reuses saved enrichment; refresh starts no work. No accidental duplicate execution |
+| Workflow graph learned | Two calls from saved task records; passes the graph checks; saved as a DOT file with evidence counts; Factory shows it without opening the file or starting work |
+| New tasks for an established workflow | Placed into existing blocks; an unchanged graph keeps its revision; a change is the smallest one, with its reason |
 | Failed, cancelled or uncertain execution | Retains usage, evidence and partial work, reports the real state, and does not replay external actions blindly |
 
 Unit tests, simulated SDK tests and Docker smoke tests establish their specific mechanics, not model-driven task completion. Before calling an endpoint supported end to end, demonstrate it with a real agent run against an explicitly authorized test target. Use disposable/test repositories or publication targets where appropriate; do not publish a real package just to satisfy a test without authorization. Report what was actually tested and what remains untested. Check callers and unused code, and remove obsolete paths rather than keeping parallel implementations.
