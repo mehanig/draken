@@ -76,6 +76,7 @@ export function summaryPreparationSettings(): SummaryPreparationSettings {
   const enabled = summaryPreparationEnabled();
   const last = getDb().prepare("SELECT total_entries,completed_at FROM background_runs WHERE status='completed' AND stage!='Completed with errors' AND input_key NOT LIKE 'workflow-enrichment:%' AND input_key NOT LIKE 'workflow-consolidation:%' ORDER BY id DESC LIMIT 1").get() as Pick<Receipt, 'total_entries' | 'completed_at'> | undefined;
   return { enabled, status: !enabled ? 'off' : !indexingEnabled() || !idle() || active?.controller.signal.aborted ? 'paused' : active?.working ? 'running' : 'waiting',
+    workflow_commits_analyzed: (getDb().prepare('SELECT COUNT(*) n FROM repository_commits').get() as { n: number }).n,
     prepared_entries: last?.total_entries || 0, last_completed_at: last?.completed_at || null, error: '', error_count: preparationErrorCount(), retry_pending: preparationRetryPending(), operation: active?.operation };
 }
 

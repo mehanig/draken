@@ -58,3 +58,24 @@ test('Home shows accumulated local history without automatic sync links, summari
   unavailable = true; await expect(page.getByRole('status').filter({ hasText: 'Automatic preparation status is temporarily unavailable' })).toBeVisible({ timeout: 8000 });
   expect(mutations).toBe(0); expect(await page.evaluate(() => (window as any).__captures)).toBe(0);
 });
+
+test('Settings shows analyzed workflow-rebuilding commits even when preparation is off', async ({ page }) => {
+  let count = 0, mutations = 0;
+  page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(req.method())) mutations++; });
+  await page.route('**/api/settings/auto-index', route => route.fulfill({ json: {
+    enabled: false, summary_enabled: false, phase: 'off', pending_records: 0, pending_entries: 0,
+    check_seconds: 60, batch_records: 64, last_completed_at: null, error: '',
+    summary: { enabled: false, status: 'off', prepared_entries: 987, workflow_commits_analyzed: count, last_completed_at: null, error: '' },
+  } }));
+  await page.goto('/settings');
+  const settings = page.getByRole('main', { name: 'Settings', exact: true });
+  await expect(settings.getByText('Commits analyzed for workflow rebuilding: 0', { exact: true })).toBeVisible();
+  count = 42;
+  await expect(settings.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible({ timeout: 8000 });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(settings.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(mutations).toBe(0);
+});
