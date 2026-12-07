@@ -39,7 +39,8 @@ export async function nativePeer(page: Page, denied = false) {
       const r = w.__remote;
       const send = (type: string) => r.channel?.readyState === 'open' && r.channel.send(JSON.stringify({ type, turn: { role: 'assistant' } }));
       clearTimeout(r.timer); send('turn.created'); r.volume.gain.value = 0.15;
-      r.timer = setTimeout(() => { r.volume.gain.value = 0; send('turn.done'); }, 3000);
+      // A reply speaks for 3 s unless a test sets __replyMs (for checks that must happen while Draken is still speaking).
+      r.timer = setTimeout(() => { r.volume.gain.value = 0; send('turn.done'); }, w.__replyMs ?? 3000);
     };
     w.__disposeNative = async () => {
       const r = w.__remote;

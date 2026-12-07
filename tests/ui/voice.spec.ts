@@ -83,6 +83,8 @@ test('ChatGPT-only call: local test peer audio, dragon, controls, sources, histo
   await expect(page.locator('.dp-stage button, .dp-stage figcaption')).toHaveCount(0);
   await page.getByRole('button', { name: 'Mute', exact: true }).click(); expect(await tracksStopped(page)).toBe(true);
   await page.getByRole('button', { name: 'Unmute', exact: true }).click(); expect(await tracksStopped(page)).toBe(false);
+  // The first reply speaks until the test stops it, so the checks below happen while Draken is speaking, however slow the machine.
+  await page.evaluate(() => { (window as any).__replyMs = 120000; });
   await typeQuestion(page, `What does source ${testRef} report about the export tests?`);
   await expect(dialog(page).getByRole('status', { name: 'Call state' })).toHaveText('Draken is speaking');
   await expect(page.locator('.voice-answer')).toContainText('Deployment remains unverified');
@@ -96,6 +98,7 @@ test('ChatGPT-only call: local test peer audio, dragon, controls, sources, histo
   await expect(page.locator('.voice-source pre')).toContainText(/tests/i);
   await page.getByRole('button', { name: 'Stop reply', exact: true }).click();
   await expect(dialog(page).getByRole('status', { name: 'Call state' })).toHaveText('Your turn');
+  await page.evaluate(() => { (window as any).__replyMs = 3000; });
   await typeQuestion(page, 'What remains unverified?');
   await expect(dialog(page).getByRole('status', { name: 'Call state' })).toHaveText('Draken is speaking');
   await expect(dialog(page).getByRole('status', { name: 'Call state' })).toHaveText('Your turn');

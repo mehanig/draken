@@ -75,3 +75,26 @@ test('snapshot does not ban committed filenames, submodules or LFS declarations'
   const result=await snapshot(f.dir,'HEAD',new AbortController().signal);assert.equal(result.commit,f.git('rev-parse','HEAD').trim());assert.ok(result.pack.length>0);
  }finally{f.clean();}}
 });
+test('cancelling a run ends it as cancelled and cleans up, even with signal-exit loaded as the pi SDK loads it',async()=>{
+ const f=fixture(),root=fs.mkdtempSync(path.join(os.tmpdir(),'factory-cancel-'));try{
+  fs.mkdirSync(path.join(f.dir,'.draken'));fs.writeFileSync(path.join(f.dir,'.draken/environment.json'),JSON.stringify({schema:1,image,setup:[],checks:[]}));f.commit();
+  // A Docker that records its calls and hangs on the first image check, so the run is cancelled mid-way.
+  const log=path.join(root,'docker.log'),docker=path.join(root,'docker');
+  fs.writeFileSync(docker,`#!${process.execPath}\nrequire('fs').appendFileSync(${JSON.stringify(log)},process.argv.slice(2).join(' ')+'\\n');if(process.argv.includes('inspect'))setTimeout(()=>{},60000);`,{mode:0o700});
+  const sdk=path.join(root,'sdk');fs.mkdirSync(path.join(sdk,'dist'),{recursive:true});fs.writeFileSync(path.join(sdk,'package.json'),JSON.stringify({name:'@earendil-works/pi-coding-agent',version:'1.4.0',type:'module'}));
+  fs.copyFileSync('tests/fixtures/factory-agent-sdk.mjs',path.join(sdk,'dist/index.js'));
+  const {workflowLocation}=require('../dist/factory/location'),{sessionPlan}=require('../dist/factory-enrichment'),location=workflowLocation(f.dir).key;
+  const workflow={id:'fixture',revision:'1',locationKey:location,purpose:'Fixture',appliesWhen:'Testing cancel',method:['Work'],limitations:['Synthetic']};
+  const graph={start:'work',tasks:1,mainPath:['work'],blocks:[{id:'work',label:'Work',instruction:'Do the work.',external:false}],edges:[{from:'work',to:'done',kind:'main',when:'',support:1}]};
+  const brief=path.join(root,'brief.json'),output=path.join(root,'out');
+  fs.writeFileSync(brief,JSON.stringify({plan:sessionPlan(workflow,'fixture-cancel',location,require('./fixtures/workflow-enrichment.cjs')(workflow),2),graph,allow:[],authorization:{kind:'operator'}}));
+  const child=require('node:child_process').spawn(process.execPath,[path.resolve('scripts/factory-workspace.cjs'),f.dir,'HEAD',output,brief],{stdio:'ignore',env:{...process.env,
+   DRAKEN_DOCKER_BIN:docker,DRAKEN_DOCKER_HOST:'unix:///fixture',DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_FACTORY_PI_SDK:path.join(sdk,'dist/index.js'),DRAKEN_PI_FINAL_MODEL:'fixture/test',
+   NODE_OPTIONS:`--require ${path.resolve('tests/fixtures/fake-pi-signal-exit.cjs')}`}});
+  const closed=new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
+  for(let i=0;!(fs.existsSync(log)&&fs.readFileSync(log,'utf8').includes('inspect'));i++){assert.ok(i<300,'the run reached Docker');await new Promise(r=>setTimeout(r,50));}
+  child.kill('SIGTERM');const {code,signal}=await closed;
+  assert.equal(signal,null,'the process is not killed by the signal');assert.equal(code,1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output,'result.json'),'utf8')).status,'cancelled','the run records it was cancelled');
+ }finally{f.clean();fs.rmSync(root,{recursive:true,force:true});}
+});
