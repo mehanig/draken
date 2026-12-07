@@ -176,6 +176,8 @@ export function initProcessSchema(db: Database.Database): void {
     commit_id TEXT NOT NULL, fact TEXT NOT NULL, block_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
     created_at TEXT NOT NULL, closed_at TEXT);
   CREATE INDEX IF NOT EXISTS workflow_changes_open ON workflow_changes(workflow_id,status);
+  -- Workflow revisions already checked against the repository's facts; a new revision is checked once against all of them.
+  CREATE TABLE IF NOT EXISTS workflow_fact_checks (workflow_id TEXT NOT NULL, revision TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (workflow_id, revision));
   -- A workflow revision the repository no longer follows at all; it cannot run until a later revision.
   CREATE TABLE IF NOT EXISTS workflow_out_of_date (workflow_id TEXT PRIMARY KEY, revision TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);`);
   if ((db.prepare('PRAGMA foreign_key_list(workflow_enrichments)').all() as { table: string }[]).some(fk => fk.table === 'process_extractions')) db.transaction(() => {

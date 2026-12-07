@@ -611,3 +611,33 @@ test('a repository that no longer does the procedure marks the workflow out of d
  const p=(await factory()).proposals[0];assert.equal(p.graph.outOfDate,'The repository is archived.');assert.equal(p.graph.pendingChanges,undefined);
  assert.match(p.graph.change,/^Out of date after repository changes/);
 });
+test('a relearned workflow is checked again against known facts, so an old step a commit removed does not come back unnoticed',async()=>{
+ const {commit}=gitRepo();history();await scanSessions();await warm();const db=getDb(),proposal=(await factory()).proposals[0];
+ const rule=commit('Release notes are generated now',{'AGENTS.md':'GitHub generates release notes.\n'},5);
+ const fixed={kind:'update',reason:'GitHub writes release notes now.',start:'work',blocks:[{id:'work',label:'Do the work',instruction:'Carry out the workflow steps; GitHub writes the release notes.',external:false}],edges:[{from:'work',to:'done',kind:'main',when:''}],guidance_steps:[]};
+ const flagged={changes:[{fact:'F1',step:'S1',reason:'The step writes release notes by hand.'}]};
+ controls({taskOutputs:{read_commit_facts:{1:{commits:[{commit:rule,facts:['AGENTS.md no longer asks for hand-written release notes.']}]}},match_repository_fact:{1:flagged,2:flagged},update_workflow_from_repository:{1:fixed,2:fixed}}});
+ controller=new AbortController();await warm();controller=new AbortController();await warm();
+ assert.match((await factory()).proposals[0].graph.value.blocks[0].instruction,/GitHub writes/);
+ // Relearn blocks learns from the same old tasks: the old instruction is back, in a new revision. It is checked against the known fact again.
+ require('../dist/factory/graph-store').requestGraphRebuild(proposal.id);controller=new AbortController();await warm();
+ assert.equal((await factory()).proposals[0].graph.value.blocks[0].instruction,'Carry out the workflow steps.');
+ const second=calls().filter(c=>c.task==='match_repository_fact')[1];assert.deepEqual(second.facts,[{ref:'F1',fact:'AGENTS.md no longer asks for hand-written release notes.'}],'all known facts against the new revision');
+ assert.equal((await factory()).proposals[0].graph.pendingChanges.length,1);assert.equal(require('../dist/factory/repository-changes').pendingFactMatches(),false,'waiting for its correction, it is not matched again');
+ controller=new AbortController();await warm();assert.match((await factory()).proposals[0].graph.value.blocks[0].instruction,/GitHub writes/);
+ assert.equal(calls().filter(c=>c.task==='match_repository_fact').length,2);
+ assert.equal(calls().filter(c=>c.task==='read_commit_facts').length,1,'the commit itself is read once');
+});
+test('a failed commit read waits for Retry: new commits do not make it a new paid attempt, and no empty preparation runs start',async()=>{
+ const {commit}=gitRepo();history();await scanSessions();await warm();const db=getDb();
+ commit('Change the build',{'package.json':'{"scripts":{"build":"tsc"}}\n'},5);controls({taskOutputs:{read_commit_facts:{1:'not json'}}});
+ controller=new AbortController();await warm();assert.equal(calls().filter(c=>c.task==='read_commit_facts').length,1);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM preparation_errors WHERE scope='repository-commits'").get().n,1);
+ const runs=db.prepare('SELECT COUNT(*) n FROM background_runs').get().n;
+ commit('Another change',{'package.json':'{"scripts":{"build":"tsc -b"}}\n'},6);controller=new AbortController();await warm();
+ assert.equal(calls().filter(c=>c.task==='read_commit_facts').length,1,'not repeated by itself');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM background_runs').get().n,runs,'nothing to do, so no run starts');
+ controls({taskOutputs:{read_commit_facts:{2:{commits:[]}}}});require('../dist/sync/preparation-errors').retryPreparationErrors();
+ controller=new AbortController();await warm();assert.equal(calls().filter(c=>c.task==='read_commit_facts').length,2,'Retry reads them');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM repository_commits').get().n,2);
+});

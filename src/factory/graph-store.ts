@@ -83,6 +83,10 @@ function work(proposal: Proposal, model: string): Work | undefined {
   return changes.length && !preparationOperationFailed('workflow-graph', changeKey) ? { kind: 'repository', key: changeKey, row, changes } : undefined;
 }
 /** Reading never starts work; preparation checks this before deciding whether to run. */
+/** A workflow revision whose steps reflect the repository's known facts: checked against them, or corrected from them. */
+export function markChecked(workflowId: string, revision: string): void {
+  getDb().prepare('INSERT OR IGNORE INTO workflow_fact_checks(workflow_id,revision,at) VALUES (?,?,?)').run(workflowId, revision, new Date().toISOString());
+}
 /** Each shown workflow's current graph with its repository and when that revision was saved. */
 export function currentGraphs(): { workflowId: string; repository: string; purpose: string; revision: string; savedAt: string; graph: WorkflowGraph }[] {
   return learnable().flatMap(p => {
@@ -249,6 +253,7 @@ function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'reposi
     if (answer.kind !== 'update') {
       db.transaction(() => {
         saveRow(id, graph, counts, row.path!, row.revision!, keys, receipts, `${answer.kind === 'no_change' ? 'No change' : 'Out of date'} after repository changes: ${answer.reason}`);
+        markChecked(proposal.id, row.revision!);
         if (answer.kind === 'out_of_date') db.prepare('INSERT INTO workflow_out_of_date(workflow_id,revision,reason,at) VALUES (?,?,?,?) ON CONFLICT(workflow_id) DO UPDATE SET revision=excluded.revision,reason=excluded.reason,at=excluded.at')
           .run(proposal.id, row.revision, answer.reason, new Date().toISOString());
         close();
@@ -260,7 +265,7 @@ function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'reposi
     const saveGuidance = enrichment && answer.guidanceSteps.length ? reviseGuidance(discovery, enrichment, answer.guidanceSteps, owner) : undefined;
     const next = withSupport(answer.graph, counts), dot = renderGraphDot(next, { label: workflow.purpose, workflowId: proposal.id });
     const file = writeFile(proposal, dot, row.path!);
-    db.transaction(() => { saveRow(id, next, counts, file, digest(dot), keys, receipts, `After repository changes: ${answer.reason}`); saveGuidance?.(); close(); })();
+    db.transaction(() => { saveRow(id, next, counts, file, digest(dot), keys, receipts, `After repository changes: ${answer.reason}`); saveGuidance?.(); markChecked(proposal.id, digest(dot)); close(); })();
   }, ask);
 }
 
@@ -305,10 +310,9 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const loop = callLoop(id);
   try { if (loop) throw Error(); outside = inlineCalls(value, callee => graphOf(latest(callee)!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
-  const purpose = workflowPurpose;
-  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, purpose(b.call!)]));
+  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, workflowPurpose(b.call!)]));
   return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
-    ...(loop ? { loop: loop.map(purpose) } : {}),
+    ...(loop ? { loop: loop.map(workflowPurpose) } : {}),
     ...(() => {
       const stale = db.prepare('SELECT reason FROM workflow_out_of_date WHERE workflow_id=? AND revision=?').get(id, row.revision) as { reason: string } | undefined;
       const pending = openChanges(id).map(c => ({ fact: c.fact, reason: c.reason }));
