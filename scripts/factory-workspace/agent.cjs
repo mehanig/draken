@@ -43,20 +43,14 @@ function skillBlock(name,skill){
  const body=fs.readFileSync(skill.filePath,'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'');
  return `<skill name="${name}" location="/workspace/skills/${name}/${skill.file}">\nReferences are relative to /workspace/skills/${name}.\n\n${body.trim()}\n</skill>`;
 }
-/** Image types pi's read tool passes to the model; anything else is read as text. */
-function imageType(b){
- if(b[0]===0x89&&b.subarray(1,4).toString('latin1')==='PNG')return 'image/png';
- if(b[0]===0xff&&b[1]===0xd8&&b[2]===0xff)return 'image/jpeg';
- if(/^GIF8[79]a/.test(b.subarray(0,6).toString('latin1')))return 'image/gif';
- if(b.subarray(0,4).toString('latin1')==='RIFF'&&b.subarray(8,12).toString('latin1')==='WEBP')return 'image/webp';
- return null;
-}
+/** Pi's read tool sends these to the model as images. */
+const IMAGE_TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp'};
 function createTools(sdk,invoke,authorize,signal){
  let queue=Promise.resolve();
  const factories={read:sdk.createReadTool,write:sdk.createWriteTool,edit:sdk.createEditTool,bash:sdk.createBashTool};
  return Object.entries(factories).map(([name,factory])=>{
   const definition=factory('/workspace/repo');
-  return {...definition,description:name==='read'?'Read UTF-8 text files or images (PNG, JPEG, GIF, WebP) inside the container workspace. Maximum file size is 1 MB.':definition.description,execute(id,params,toolSignal,onUpdate){
+  return {...definition,execute(id,params,toolSignal,onUpdate){
    const run=queue.then(async()=>{
     signal.throwIfAborted();toolSignal?.throwIfAborted();await authorize();
     const call=(op,args)=>{signal.throwIfAborted();toolSignal?.throwIfAborted();return invoke({op,...args},toolSignal||signal);};
@@ -65,9 +59,8 @@ function createTools(sdk,invoke,authorize,signal){
      await authorize();signal.throwIfAborted();
      return {content:[{type:'text',text:result.output+'\nExit code: '+result.code}],details:{exitCode:result.code},isError:result.code!==0};
     }
-    // One container read serves both the image check and the content.
-    const read=new Map(),bytesOf=async p=>{if(!read.has(p))read.set(p,Buffer.from((await call('read',{path:p})).base64,'base64'));return read.get(p);};
-    const operations={readFile:async p=>{const bytes=await bytesOf(p);if(imageType(bytes))return bytes;if(bytes.includes(0))throw Error('Text files or images only');new TextDecoder('utf-8',{fatal:true}).decode(bytes);return bytes;},access:async p=>{await call('access',{path:p});},detectImageMimeType:async p=>imageType(await bytesOf(p)),
+    const operations={readFile:async p=>Buffer.from((await call('read',{path:p})).base64,'base64'),access:async p=>{await call('access',{path:p});},
+     detectImageMimeType:async p=>IMAGE_TYPES[path.extname(p).slice(1).toLowerCase()]||null,
      writeFile:async(p,text)=>{await call('write',{path:p,text});},mkdir:async p=>{await call('mkdir',{path:p});}};
     const result=await factory('/workspace/repo',{operations}).execute(id,params,toolSignal,onUpdate);
     await authorize();signal.throwIfAborted();return result;

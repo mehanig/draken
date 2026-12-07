@@ -21,14 +21,12 @@ test('all four tools delegate operations, serialize mutations, and refuse revoke
  assert.equal(maximum,1);assert.ok(calls.some(c=>c.op==='write'));const bash=tools.find(t=>t.name==='bash');const result=await bash.execute('2',{command:'pwd'},controller.signal);assert.equal(result.isError,true);assert.equal(calls.at(-1).command,'pwd');
  const count=calls.length;allowed=false;await assert.rejects(bash.execute('3',{command:'touch HOST'},controller.signal),/Revoked/);assert.equal(calls.length,count);controller.abort();await assert.rejects(bash.execute('4',{command:'pwd'},controller.signal));assert.equal(calls.length,count);
 });
-test('read passes screenshots to the model as images with one container read, and still refuses other binary files',async()=>{
- const sdk=await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),signal=new AbortController().signal,reads=[];
- const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,13]),files={'shot.png':png,'notes.md':Buffer.from('text'),'data.bin':Buffer.from([1,0,2])};
- const read=createTools(sdk,async r=>{reads.push(r.path);return {base64:files[r.path].toString('base64')};},async()=>{},signal).find(t=>t.name==='read');
- assert.match(read.description,/images/);
- assert.deepEqual(await read.execute('1',{path:'shot.png'},signal),{image:'image/png',bytes:png});assert.deepEqual(reads,['shot.png']);
+test('read sends images to the model by file type and reads other files as they are',async()=>{
+ const sdk=await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),signal=new AbortController().signal;
+ const png=Buffer.from([0x89,0x50,0x4e,0x47]),files={'shot.png':png,'notes.md':Buffer.from('text')};
+ const read=createTools(sdk,async r=>({base64:files[r.path].toString('base64')}),async()=>{},signal).find(t=>t.name==='read');
+ assert.deepEqual(await read.execute('1',{path:'shot.png'},signal),{image:'image/png',bytes:png});
  assert.equal((await read.execute('2',{path:'notes.md'},signal)).toString(),'text');
- await assert.rejects(read.execute('3',{path:'data.bin'},signal),/Text files or images only/);
 });
 async function sdkFixture(fn){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-sdk-')),prior={...process.env};fs.mkdirSync(path.join(dir,'dist'));fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({type:'module',name:'@earendil-works/pi-coding-agent',version:'1.4.0'}));fs.copyFileSync('tests/fixtures/factory-agent-sdk.mjs',path.join(dir,'dist/index.js'));
