@@ -15,9 +15,12 @@ function displayDot(saved: Ready, all: boolean): string {
     '  start [shape=Mdiamond, label="Start", fillcolor="#111111", fontcolor="white", tooltip="Start"]',
     '  done [shape=Msquare, label="Done", fillcolor="#111111", fontcolor="white", tooltip="Done"]'];
   for (const block of graph.blocks) {
-    const called = block.call ? saved.calls[block.call] || 'a saved workflow' : '', tip = block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.instruction;
-    const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`)];
-    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}]`);
+    // Changed since the latest run: marked until a run uses this version.
+    const added = saved.notRun?.added.includes(block.id), before = saved.notRun?.updated.find(u => u.id === block.id)?.before, mark = added ? 'new' : before !== undefined ? 'updated' : '';
+    const called = block.call ? saved.calls[block.call] || 'a saved workflow' : '';
+    const tip = (block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.instruction) + (before !== undefined ? ` (Before: ${before})` : '');
+    const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`), ...(mark ? [mark] : [])];
+    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
   }
   lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="#111111", weight=10]`);
   for (const edge of graph.edges.filter(edge => all || !rare(edge))) {
@@ -36,9 +39,15 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
   return <figure className="workflow-graph-drawing">
     <GraphCanvas dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
       failure="The graph could not be drawn. Its blocks are listed under Steps and guidance.">
+      <div className="workflow-graph-notes">
       <div className="workflow-graph-legend small muted" aria-hidden="true">
       <span><i className="legend-line" />main path</span><span><i className="legend-line optional" />optional</span><span><i className="legend-line unseen" />not seen in past tasks</span>
       <span><i className="legend-box outside" />outside action</span><span><i className="legend-box call" />runs another workflow (click to open)</span><span>n/N: past tasks that took the arrow</span>
+      {saved.notRun && <span><i className="legend-box changed" />new or updated, not run yet</span>}
+      </div>
+      {saved.notRun && <p className="small workflow-graph-not-run" role="status">{saved.notRun.sinceRun ? 'Changed since its last run' : 'Changed and not run yet'}: {[
+        saved.notRun.added.length ? `${saved.notRun.added.length} new` : '', saved.notRun.updated.length ? `${saved.notRun.updated.length} updated` : '',
+        saved.notRun.removed.length ? `removed: ${saved.notRun.removed.join(', ')}` : ''].filter(Boolean).join(' · ')}.</p>}
       </div>
     </GraphCanvas>
     {!!hidden && <button className="btn btn-secondary" type="button" aria-pressed={all} onClick={() => setAll(value => !value)}>{all ? 'Hide rare arrows' : `Show all arrows (${hidden} taken by at most one task)`}</button>}

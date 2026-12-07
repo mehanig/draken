@@ -9,7 +9,7 @@ import { savedEnrichment } from './enrichment';
 import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
-import { loadRunGraph } from './graph-store';
+import { loadRunGraph, recordRunRevision } from './graph-store';
 import { parseGraphDot } from '../workflow-learning';
 
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
@@ -171,6 +171,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
     const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, repository: settings.location!.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
     if (continued) fs.writeFileSync(path.join(dir, 'continue.patch'), continued.patch, { mode: 0o600, flag: 'wx' });
+    recordRunRevision(proposal.id, runGraph.revision);
     // The run keeps the exact workflow files it used; later edits or updates do not change its record.
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
     const host = process.env.DRAKEN_HOST || '127.0.0.1', address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;

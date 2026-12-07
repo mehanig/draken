@@ -106,3 +106,7 @@
 .graph-canvas-wrap.is-full .workflow-graph-canvas svg { width: 100%; height: 100%; max-width: none; }
 .factory-pending-changes { border: 2px solid var(--line); background: var(--warning-surface); padding: 8px 14px; margin: 12px 0; }
 .factory-pending-changes p, .factory-pending-changes ul { margin: 4px 0; }
+.legend-box.changed { background: #fff0b8; border-width: 2px; }
+.workflow-graph-not-run { margin: 0 0 8px; }
+.workflow-graph-notes { flex: 1; min-width: 0; }
+.workflow-graph-notes .workflow-graph-legend { margin-bottom: 4px; }

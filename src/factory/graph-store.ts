@@ -11,7 +11,7 @@ import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_
 import { savedTaskInput, workflowTaskKeys } from './display-store';
 import { discoveryFromProposal } from './discovery';
 import { savedEnrichment, reviseGuidance } from './enrichment';
-import type { FactoryPage, SavedGraph } from './types';
+import type { FactoryPage, NotRun, SavedGraph } from './types';
 
 type Proposal = FactoryPage['proposals'][number];
 type Ask = (payload: unknown, system: string) => Promise<string>;
@@ -83,6 +83,23 @@ function work(proposal: Proposal, model: string): Work | undefined {
   return changes.length && !preparationOperationFailed('workflow-graph', changeKey) ? { kind: 'repository', key: changeKey, row, changes } : undefined;
 }
 /** Reading never starts work; preparation checks this before deciding whether to run. */
+/** A run started with this graph revision: its changed blocks are no longer marked as not run. */
+export function recordRunRevision(workflowId: string, revision: string): void {
+  getDb().prepare('INSERT INTO workflow_run_revisions(workflow_id,revision,at) VALUES (?,?,?) ON CONFLICT(workflow_id) DO UPDATE SET revision=excluded.revision,at=excluded.at').run(workflowId, revision, new Date().toISOString());
+}
+/** Blocks added, changed or removed since the version the latest run used, or, when no run used a tracked version, since the previous version. */
+function notRun(id: string, current: Row): NotRun | undefined {
+  const db = getDb(), ran = (db.prepare('SELECT revision FROM workflow_run_revisions WHERE workflow_id=?').get(id) as { revision: string } | undefined)?.revision;
+  if (ran === current.revision) return undefined;
+  const base = (ran ? db.prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' AND revision=? ORDER BY id DESC LIMIT 1").get(id, ran)
+    : db.prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' AND revision<>? AND id<? ORDER BY id DESC LIMIT 1").get(id, current.revision, current.id)) as Row | undefined;
+  if (!base) return undefined;
+  const before = graphOf(base), now = graphOf(current), old = new Map(before.blocks.map(b => [b.id, b]));
+  const added = now.blocks.filter(b => !old.has(b.id)).map(b => b.id);
+  const updated = now.blocks.filter(b => old.has(b.id) && (old.get(b.id)!.instruction !== b.instruction || old.get(b.id)!.label !== b.label)).map(b => ({ id: b.id, before: old.get(b.id)!.instruction }));
+  const removed = before.blocks.filter(b => !now.blocks.some(n => n.id === b.id)).map(b => b.label);
+  return added.length || updated.length || removed.length ? { sinceRun: !!ran, added, updated, removed } : undefined;
+}
 /** A workflow revision whose steps reflect the repository's known facts: checked against them, or corrected from them. */
 export function markChecked(workflowId: string, revision: string): void {
   getDb().prepare('INSERT OR IGNORE INTO workflow_fact_checks(workflow_id,revision,at) VALUES (?,?,?)').run(workflowId, revision, new Date().toISOString());
@@ -316,7 +333,8 @@ export function savedGraph(id: string): SavedGraph | undefined {
     ...(() => {
       const stale = db.prepare('SELECT reason FROM workflow_out_of_date WHERE workflow_id=? AND revision=?').get(id, row.revision) as { reason: string } | undefined;
       const pending = openChanges(id).map(c => ({ fact: c.fact, reason: c.reason }));
-      return { ...(stale ? { outOfDate: stale.reason } : {}), ...(pending.length ? { pendingChanges: pending } : {}) };
+      const changed = notRun(id, row);
+      return { ...(stale ? { outOfDate: stale.reason } : {}), ...(pending.length ? { pendingChanges: pending } : {}), ...(changed ? { notRun: changed } : {}) };
     })(),
     ...(attempt?.status === 'failed' && attempt.kind !== 'learn' ? { problem: attempt.error || 'The last update failed' } : {}) };
 }
