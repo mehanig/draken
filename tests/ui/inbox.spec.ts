@@ -43,7 +43,9 @@ test('a new Manual message shows Factory picking it up: the chosen workflow, the
   const thread = page.getByRole('region', { name: 'Message' });
   await expect(thread.getByRole('heading', { name: 'Add CSV export' })).toBeVisible();
   await expect(thread.getByText('Manual · admin ·')).toBeVisible();
-  await expect(thread.getByText(/Chose "Implement a change" on master/)).toBeVisible(); await expect(thread.locator('.inbox-event.is-selected').getByText('No outside actions allowed')).toBeVisible();
+  await expect(thread.getByText(/Chose "Implement a change" on master/)).toBeVisible(); await expect(thread.locator('.inbox-event.is-selected').getByText('No outside actions allowed')).toHaveCount(0);
+  await expect(thread.getByText(/No outside actions allowed/)).toHaveCount(1);
+  await expect(thread.locator('.factory-run-inspector').getByText(/No outside actions allowed/)).toBeVisible();
   await expect(thread.getByText('CSV export of History', { exact: true })).toBeVisible(); await expect(thread.getByText(/\$0\.03/)).toBeVisible();
   await expect(thread.getByRole('img', { name: 'Run route: Make the change' })).toBeVisible();
   await expect(thread.getByRole('textbox', { name: 'Reply' })).toHaveCount(0, { timeout: 1000 });
@@ -118,3 +120,41 @@ for (const width of [1600, 390]) test(`a title-free message can be sent and read
   await expect(page.getByRole('region', { name: 'Messages', exact: true }).getByRole('link', { name: new RegExp(request) })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+
+for (const width of [1600, 390]) for (const allow of [[], ['push', 'create PR']]) {
+  test(`outside actions move from selection to run at ${width}px (${allow.length ? 'allowed' : 'none'})`, async ({ page }) => {
+    const state = await fakeInbox(page);
+    const message = item(1, 'Update export', 'queued');
+    const selected = event(1, 'factory', 'selected', 'Chose "Implement a change" on master.', { allow });
+    const threadData = { ...message, request: 'Update export.', runId: null as string | null, waitingFor: null,
+      events: [selected] };
+    state.items = [message]; state.threads.set(1, threadData);
+    await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: {
+      id: runId, status: 'running', detail: '', workflowId, modelCalls: 0, costUsd: 0, allow,
+      stages: [], blocks: [], patchBytes: 0, graph, calls: [],
+    } }));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/inbox/1');
+    const thread = page.locator('.inbox-thread');
+    const text = allow.length ? `Allowed: ${allow.join(', ')}` : 'No outside actions allowed';
+    await expect(thread.locator('.is-selected').getByText(text, { exact: true })).toBeVisible();
+    await expect(thread.getByText(text, { exact: true })).toHaveCount(1);
+    await expect(thread.locator('.factory-run-inspector')).toHaveCount(0);
+
+    // The existing thread polls the saved events; no workflow is actually executed.
+    threadData.status = 'running'; threadData.runId = runId;
+    threadData.events.push(event(2, 'factory', 'started', 'Started run.', { runId }));
+    await expect(thread.locator('.factory-run-inspector').getByText(text, { exact: false })).toBeVisible({ timeout: 10000 });
+    await expect(thread.locator('.is-selected').getByText(text, { exact: false })).toHaveCount(0);
+    await expect(thread.getByText(text, { exact: false })).toHaveCount(1);
+
+    // A queued follow-up must retain its permissions even with an older run in the thread.
+    threadData.status = 'queued';
+    threadData.events.push(event(3, 'factory', 'selected', 'Chose the follow-up workflow.', { allow }));
+    await expect(thread.locator('.is-selected').last().getByText(text, { exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(thread.locator('.is-selected').first().getByText(text, { exact: false })).toHaveCount(0);
+    await expect(thread.getByText(text, { exact: false })).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

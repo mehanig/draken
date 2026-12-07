@@ -95,13 +95,14 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   };
   const openWorkflow = (workflow: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${workflow}`; }, 0); };
   if (!thread) return error ? <p role="alert">{error}</p> : <p role="status" className="muted">Loading…</p>;
+  const lastStartedIndex = thread.events.map(event => event.kind).lastIndexOf('started');
   return <article className="inbox-thread">
     <header className="inbox-thread-head">
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
       <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
     <p className="inbox-request">{thread.request}</p>
-    <ol className="inbox-events">{thread.events.map(event => <Entry key={event.id} event={event} openWorkflow={openWorkflow} />)}</ol>
+    <ol className="inbox-events">{thread.events.map((event, index) => <Entry key={event.id} event={event} showOutsideActions={index > lastStartedIndex} openWorkflow={openWorkflow} />)}</ol>
     {thread.status === 'queued' && thread.waitingFor && <p className="inbox-waiting small" role="status">
       Queued behind <strong>{thread.waitingFor.workflowName}</strong> (run {thread.waitingFor.id.slice(0, 8)}). Starts automatically when it ends.</p>}
     {error && <p role="alert">{error}</p>}
@@ -116,14 +117,14 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   </article>;
 }
 
-function Entry({ event, openWorkflow }: { event: InboxEvent; openWorkflow: (id: string) => void }) {
+function Entry({ event, showOutsideActions, openWorkflow }: { event: InboxEvent; showOutsideActions: boolean; openWorkflow: (id: string) => void }) {
   const data = event.data, user = event.author === 'user';
   return <li className={`inbox-event is-${event.kind}${user ? ' is-user' : ''}`}>
     <span className="inbox-event-icon" aria-label={user ? 'You' : 'Factory'}>{user ? <User size={16} /> : <Factory size={16} />}</span>
     <div className="inbox-event-body">
       <p className="inbox-event-text">{event.text}</p>
       {event.kind === 'selected' && <>
-        <p className="muted small">{data.allow?.length ? `Allowed: ${data.allow.join(', ')}` : 'No outside actions allowed'}</p>
+        {showOutsideActions && <p className="muted small">{data.allow?.length ? `Allowed: ${data.allow.join(', ')}` : 'No outside actions allowed'}</p>}
         {data.inputs && !!Object.keys(data.inputs).length && <dl className="factory-run-inputs">{Object.entries(data.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
       </>}
       {event.kind === 'no_workflow' && (data.closest?.length || data.workflowId) && <p className="small">{data.workflowId ? <button className="text-button" type="button" onClick={() => openWorkflow(data.workflowId!)}>Open workflow</button>
