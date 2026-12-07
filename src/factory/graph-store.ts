@@ -7,8 +7,10 @@ import { digest } from '../sync/normalize';
 import { defaultModels } from '../sync/models';
 import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
-  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
+  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, GRAPH_REPOSITORY_PROMPT, validateRepositoryUpdate, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
 import { savedTaskInput, workflowTaskKeys } from './display-store';
+import { discoveryFromProposal } from './discovery';
+import { savedEnrichment, reviseGuidance } from './enrichment';
 import type { FactoryPage, SavedGraph } from './types';
 
 type Proposal = FactoryPage['proposals'][number];
@@ -25,6 +27,11 @@ const stepsOf = (task: { stages: unknown[] }) => task.stages.length;
 function learnable(): Proposal[] {
   const rows = getDb().prepare('SELECT display_json FROM active_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
+}
+/** A saved workflow's purpose, from its display record. */
+function workflowPurpose(workflowId: string): string {
+  const saved = getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
+  return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
 }
 /** A saved row's graph, as every reader uses it. */
 const graphOf = (row: Row): WorkflowGraph => withValidSkills(JSON.parse(row.graph_json!));
@@ -60,7 +67,10 @@ function receiptsFor(proposal: Proposal, included: ReadonlySet<string>): string[
     AND json_extract(output_json,'$.assessment.reuse') IN (SELECT value FROM json_each(?)) ORDER BY rowid`).all(JSON.stringify([proposal.id, ...(proposal.aliases || [])])) as { id: string; parents: string; pair: string }[];
   return rows.filter(r => (JSON.parse(r.pair) as number[]).every(i => { const key = JSON.stringify(JSON.parse(r.parents)[i]); return original.has(key) || included.has(key); })).map(r => r.id);
 }
-type Work = { kind: 'learn' | 'rebuild'; key: string } | { kind: 'update'; key: string; row: Row; receipts: string[]; keys: string[] };
+type Change = { id: number; commit_id: string; fact: string; block_id: string; reason: string };
+type Work = { kind: 'learn' | 'rebuild'; key: string } | { kind: 'update'; key: string; row: Row; receipts: string[]; keys: string[] } | { kind: 'repository'; key: string; row: Row; changes: Change[] };
+/** Repository facts confirmed to change this workflow, not yet applied. */
+const openChanges = (id: string) => getDb().prepare("SELECT id,commit_id,fact,block_id,reason FROM workflow_changes WHERE workflow_id=? AND status='open' ORDER BY id").all(id) as Change[];
 function work(proposal: Proposal, model: string): Work | undefined {
   const row = latest(proposal.id), rebuild = rebuildRequest(proposal.id);
   if (!row || rebuild) {
@@ -68,9 +78,25 @@ function work(proposal: Proposal, model: string): Work | undefined {
     return preparationOperationFailed('workflow-graph', key) ? undefined : { kind: row ? 'rebuild' : 'learn', key };
   }
   const found = newTasks(proposal, row), key = `${proposal.id}:${model}:update:${row.id}`;
-  return found.receipts.length && !preparationOperationFailed('workflow-graph', key) ? { kind: 'update', key, row, ...found } : undefined;
+  if (found.receipts.length && !preparationOperationFailed('workflow-graph', key)) return { kind: 'update', key, row, ...found };
+  const changes = openChanges(proposal.id), changeKey = `${proposal.id}:${model}:repository:${changes.at(-1)?.id}`;
+  return changes.length && !preparationOperationFailed('workflow-graph', changeKey) ? { kind: 'repository', key: changeKey, row, changes } : undefined;
 }
 /** Reading never starts work; preparation checks this before deciding whether to run. */
+/** A workflow revision whose steps reflect the repository's known facts: checked against them, or corrected from them. */
+export function markChecked(workflowId: string, revision: string): void {
+  getDb().prepare('INSERT OR IGNORE INTO workflow_fact_checks(workflow_id,revision,at) VALUES (?,?,?)').run(workflowId, revision, new Date().toISOString());
+}
+/** Each shown workflow's current graph with its repository and when that revision was saved. */
+export function currentGraphs(): { workflowId: string; repository: string; purpose: string; revision: string; savedAt: string; graph: WorkflowGraph }[] {
+  return learnable().flatMap(p => {
+    const row = latest(p.id);
+    if (!row || p.location.kind !== 'repository') return [];
+    // "No change" updates save new rows with the same revision; the revision dates from its first row.
+    const first = getDb().prepare("SELECT MIN(COALESCE(completed_at,created_at)) at FROM workflow_graphs WHERE workflow_id=? AND status='completed' AND revision=?").get(p.id, row.revision) as { at: string };
+    return [{ workflowId: p.id, repository: p.location.path, purpose: workflowOf(p)!.purpose, revision: row.revision!, savedAt: first.at, graph: graphOf(row) }];
+  });
+}
 export function pendingWorkflowGraphs(): boolean {
   const model = defaultModels().final;
   return learnable().some(p => work(p, model));
@@ -211,6 +237,38 @@ function update(proposal: Proposal, found: Extract<Work, { kind: 'update' }>, ru
   }, ask);
 }
 
+/** The repository changed how work is done (confirmed facts): one call corrects the graph and the guidance steps that name the changed thing,
+ * or answers that nothing changes, or that the repository no longer does this procedure (Out of date). */
+function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'repository' }>, run: number, model: string, ask: Ask, signal: AbortSignal) {
+  const row = reconcile(found.row), owner = { table: 'background_runs' as const, id: run };
+  return attempt(proposal, 'update', owner, model, signal, async (call, id) => {
+    const db = getDb(), graph = graphOf(row), counts: GraphCounts = JSON.parse(row.counts_json!), workflow = workflowOf(proposal)!;
+    const keys = JSON.parse(row.task_keys_json) as string[], receipts = JSON.parse(row.receipts_json) as string[];
+    const discovery = discoveryFromProposal(proposal), enrichment = savedEnrichment(discovery).value;
+    const answer = validateRepositoryUpdate(await call({ task: 'update_workflow_from_repository', stage: 'workflow_graph', workflow: { purpose: workflow.purpose, method: workflow.method },
+      graph: { start: graph.start, blocks: graph.blocks.map(({ call, ...block }) => call ? { ...block, runs: workflowPurpose(call) } : block), edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
+      guidance: enrichment ? { steps: enrichment.guidance.steps } : null,
+      changes: found.changes.map(c => ({ commit: c.commit_id.slice(0, 12), fact: c.fact, step: c.block_id, reason: c.reason })) }, GRAPH_REPOSITORY_PROMPT), graph, enrichment?.guidance.steps.length || 0);
+    const close = () => db.prepare(`UPDATE workflow_changes SET status='closed',closed_at=? WHERE id IN (${found.changes.map(() => '?').join()})`).run(new Date().toISOString(), ...found.changes.map(c => c.id));
+    if (answer.kind !== 'update') {
+      db.transaction(() => {
+        saveRow(id, graph, counts, row.path!, row.revision!, keys, receipts, `${answer.kind === 'no_change' ? 'No change' : 'Out of date'} after repository changes: ${answer.reason}`);
+        markChecked(proposal.id, row.revision!);
+        if (answer.kind === 'out_of_date') db.prepare('INSERT INTO workflow_out_of_date(workflow_id,revision,reason,at) VALUES (?,?,?,?) ON CONFLICT(workflow_id) DO UPDATE SET revision=excluded.revision,reason=excluded.reason,at=excluded.at')
+          .run(proposal.id, row.revision, answer.reason, new Date().toISOString());
+        close();
+      })();
+      return;
+    }
+    // Everything is checked before anything is saved.
+    checkNoCircle(proposal.id, answer.graph);
+    const saveGuidance = enrichment && answer.guidanceSteps.length ? reviseGuidance(discovery, enrichment, answer.guidanceSteps, owner) : undefined;
+    const next = withSupport(answer.graph, counts), dot = renderGraphDot(next, { label: workflow.purpose, workflowId: proposal.id });
+    const file = writeFile(proposal, dot, row.path!);
+    db.transaction(() => { saveRow(id, next, counts, file, digest(dot), keys, receipts, `After repository changes: ${answer.reason}`); saveGuidance?.(); markChecked(proposal.id, digest(dot)); close(); })();
+  }, ask);
+}
+
 /** Background preparation learns, rebuilds or updates graphs. Failures are recorded and skipped until Retry. */
 export async function prepareWorkflowGraphs(run: number, model: string, ask: Ask, signal: AbortSignal): Promise<void> {
   for (const proposal of learnable()) {
@@ -218,7 +276,8 @@ export async function prepareWorkflowGraphs(run: number, model: string, ask: Ask
     const next = work(proposal, model);
     if (!next) continue;
     await preparationOperation(run, 'workflow-graph', next.key, signal,
-      () => next.kind === 'update' ? update(proposal, next, run, model, ask, signal) : learn(proposal, next.kind, { table: 'background_runs', id: run }, model, ask, signal), proposal.id);
+      () => next.kind === 'update' ? update(proposal, next, run, model, ask, signal) : next.kind === 'repository' ? fromRepository(proposal, next, run, model, ask, signal)
+        : learn(proposal, next.kind, { table: 'background_runs', id: run }, model, ask, signal), proposal.id);
   }
 }
 
@@ -251,13 +310,14 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const loop = callLoop(id);
   try { if (loop) throw Error(); outside = inlineCalls(value, callee => graphOf(latest(callee)!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
-  const purpose = (workflowId: string) => {
-    const saved = db.prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
-    return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
-  };
-  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, purpose(b.call!)]));
+  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, workflowPurpose(b.call!)]));
   return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
-    ...(loop ? { loop: loop.map(purpose) } : {}),
+    ...(loop ? { loop: loop.map(workflowPurpose) } : {}),
+    ...(() => {
+      const stale = db.prepare('SELECT reason FROM workflow_out_of_date WHERE workflow_id=? AND revision=?').get(id, row.revision) as { reason: string } | undefined;
+      const pending = openChanges(id).map(c => ({ fact: c.fact, reason: c.reason }));
+      return { ...(stale ? { outOfDate: stale.reason } : {}), ...(pending.length ? { pendingChanges: pending } : {}) };
+    })(),
     ...(attempt?.status === 'failed' && attempt.kind !== 'learn' ? { problem: attempt.error || 'The last update failed' } : {}) };
 }
 

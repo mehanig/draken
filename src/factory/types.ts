@@ -13,7 +13,11 @@ export type SavedGraph = { status: 'running' | 'failed' } | { status: 'ready'; v
   /** Outside-effect blocks a run can allow, including those of called workflows. */
   outside: { id: string; label: string }[]; calls: Record<string, string>; change: string; updating: boolean; problem?: string;
   /** Names along a chain of calls that comes back to itself (A, B, A). Such a workflow cannot run. */
-  loop?: string[] };
+  loop?: string[];
+  /** The repository no longer does this procedure (found from its commits); the workflow cannot run until relearned. */
+  outOfDate?: string;
+  /** Repository changes confirmed to affect this workflow, applied at the next preparation. */
+  pendingChanges?: { fact: string; reason: string }[] };
 interface FactoryProposal {
   enrichment?: SavedEnrichment;
   graph?: SavedGraph;

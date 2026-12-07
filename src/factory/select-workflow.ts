@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { defaultBranch } from './git';
 import { cleanText } from '../sync/normalize';
 import { workflowRequest } from '../factory-enrichment';
 import { readFactory } from './service';
@@ -21,11 +22,6 @@ Choose by the actual procedure, entry conditions and requested endpoint, not jus
 allow lists only the workflow's outside_actions (push, merge, publish, deploy, restart) that the actual user request authorizes; use [] for validation-only or when the request does not authorize them.`;
 
 /** Local branch names let the model catch a wrong ref (e.g. main vs master) before launch. */
-/** The branch a run starts from when the user names none: the remote's default branch, else the checked-out one. */
-function defaultBranch(repository: string): string {
-  const git = (...args: string[]) => { try { return execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8', timeout: 5000 }).trim(); } catch { return ''; } };
-  return git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD').replace(/^origin\//, '') || git('branch', '--show-current');
-}
 function localBranches(repository: string): string[] {
   try { return execFileSync('git', ['-C', repository, 'for-each-ref', '--format=%(refname:short)', '--count=100', 'refs/heads'], { encoding: 'utf8', timeout: 5000 }).split('\n').filter(Boolean); }
   catch { return []; }
@@ -53,7 +49,7 @@ export async function selectWorkflow(input: { request: string; discussion: { rol
     discussion: input.discussion, branches: localBranches(workspace.repository), default_branch: defaultBranch(workspace.repository),
     ...(input.continuing ? { continues_run: input.continuing } : {}),
     workflows: proposals.map(p => ({ id: p.id, aliases: p.aliases || [],
-      workflow: p.task?.workflow || p.decision?.assessment.workflow, status: p.graph?.status === 'ready' && !p.graph.loop ? p.enrichment?.status : 'pending',
+      workflow: p.task?.workflow || p.decision?.assessment.workflow, status: p.graph?.status === 'ready' && !p.graph.loop && !p.graph.outOfDate ? p.enrichment?.status : 'pending',
       inputs: p.enrichment?.value?.guidance.inputs || [], outside_actions: p.graph?.status === 'ready' ? p.graph.outside : [] })),
     existing_runs: workspace.runs.map(r => ({ id: r.id, workflowId: r.workflowId, ref: r.ref, status: r.status })) }, prompt);
   input.onRaw?.(raw);
@@ -73,6 +69,8 @@ export async function selectWorkflow(input: { request: string; discussion: { rol
   const proposal = find(selected.workflowId);
   if (!proposal) throw Error('Workflow selection must name a supplied saved identity');
   const enrichment = proposal.enrichment;
+  if (proposal.graph?.status === 'ready' && proposal.graph.outOfDate)
+    return { kind: 'no_workflow', message: `"${nameOf(proposal)}" is out of date: ${proposal.graph.outOfDate}`, workflowId: proposal.id, closest: [] };
   if (proposal.graph?.status === 'ready' && proposal.graph.loop)
     return { kind: 'no_workflow', message: `"${nameOf(proposal)}" cannot run: its workflow calls go in a circle (${proposal.graph.loop.join(' → ')}).`, workflowId: proposal.id, closest: [] };
   if (enrichment?.status !== 'ready' || !enrichment.value || proposal.graph?.status !== 'ready')

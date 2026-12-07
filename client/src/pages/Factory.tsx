@@ -100,10 +100,15 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
           <summary className="factory-workflow-summary">
             <span className="factory-workflow-number">{index + 1}.</span>
             <h3>{workflow.purpose}</h3>
-            <span className="factory-workflow-status muted">{proposal.graph?.status === 'ready' && proposal.graph.loop ? 'Can’t run' : preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing' : proposal.enrichment?.status === 'ready' ? 'Ready' : proposal.enrichment?.status === 'failed' ? 'Preparation failed' : 'Needs preparation'}</span>
+            <span className="factory-workflow-status muted">{proposal.graph?.status === 'ready' && (proposal.graph.loop || proposal.graph.outOfDate) ? 'Can’t run' : proposal.graph?.status === 'ready' && proposal.graph.pendingChanges ? 'Needs update' : preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing' : proposal.enrichment?.status === 'ready' ? 'Ready' : proposal.enrichment?.status === 'failed' ? 'Preparation failed' : 'Needs preparation'}</span>
           </summary>
           {opened.current.has(proposal.id) && <div className="factory-workflow-body"><p className="muted">{workflow.appliesWhen}</p>
           {proposal.graph?.status === 'ready' && proposal.graph.loop && <p role="alert">Calls go in a circle: {proposal.graph.loop.join(' → ')}. Runs cannot start until one of these workflows is relearned without calling the other.</p>}
+          {proposal.graph?.status === 'ready' && proposal.graph.outOfDate && <p role="alert">Out of date: {proposal.graph.outOfDate} It is not offered for runs.</p>}
+          {proposal.graph?.status === 'ready' && proposal.graph.pendingChanges && <div className="factory-pending-changes" role="status"><p className="small"><strong>Needs update.</strong> The repository changed how this work is done:</p>
+            <ul className="small">{proposal.graph.pendingChanges.map((change, i) => <li key={i}>{change.fact} <span className="muted">{change.reason}</span></li>)}</ul></div>}
+          {proposal.graph?.status === 'ready' && !proposal.graph.pendingChanges && proposal.graph.change.startsWith('After repository changes: ') && <p className="factory-pending-changes small" role="status">
+            <strong>Updated after a repository change.</strong> {proposal.graph.change.slice('After repository changes: '.length)}</p>}
           {proposal.graph?.status === 'ready' ? <WorkflowGraphDrawing id={proposal.id} saved={proposal.graph} />
             : proposal.graph && <p className="muted small" role="status">{proposal.graph.status === 'running' ? 'Learning blocks…' : 'Block graph could not be learned. Retry from preparation status.'}</p>}
           {proposal.enrichment?.status !== 'ready' && <section aria-label="Workflow preparation"><p role="status">{preparing === proposal.id || proposal.enrichment?.status === 'running' ? 'Preparing workflow…' : proposal.enrichment?.status === 'failed' ? 'Enrichment failed. The attempt is retained.' : 'Awaiting enrichment — not ready to run.'}</p>
@@ -111,7 +116,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
             <p className="muted small">One preparation call. Saved guidance is reused across tasks.</p>
           </section>}
           <FactoryWorkspace state={workspaces} workflowId={proposal.id} aliases={proposal.aliases} repository={group.location.path} onAllRuns={() => navigate('/factory/runs')}
-            inputs={proposal.graph?.status === 'ready' && !proposal.graph.loop ? proposal.enrichment?.value?.guidance.inputs : undefined} outside={proposal.graph?.status === 'ready' ? proposal.graph.outside : []} />
+            inputs={proposal.graph?.status === 'ready' && !proposal.graph.loop && !proposal.graph.outOfDate ? proposal.enrichment?.value?.guidance.inputs : undefined} outside={proposal.graph?.status === 'ready' ? proposal.graph.outside : []} />
           {(() => {
             const text = <>
               <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>

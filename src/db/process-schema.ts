@@ -166,7 +166,20 @@ export function initProcessSchema(db: Database.Database): void {
     error TEXT, created_at TEXT NOT NULL, completed_at TEXT
   );
   CREATE INDEX IF NOT EXISTS workflow_graphs_workflow ON workflow_graphs(workflow_id,id);
-  CREATE TABLE IF NOT EXISTS workflow_graph_requests (workflow_id TEXT PRIMARY KEY REFERENCES workflow_discoveries(id), requested_at TEXT NOT NULL);`);
+  CREATE TABLE IF NOT EXISTS workflow_graph_requests (workflow_id TEXT PRIMARY KEY REFERENCES workflow_discoveries(id), requested_at TEXT NOT NULL);
+  -- Commits of repositories with saved workflows, read once by a cheap model for changes to how work is done.
+  CREATE TABLE IF NOT EXISTS repository_commits (repository TEXT NOT NULL, commit_id TEXT NOT NULL, committed_at TEXT NOT NULL,
+    facts_json TEXT NOT NULL, run_id INTEGER, read_at TEXT NOT NULL, matched_at TEXT, PRIMARY KEY (repository, commit_id));
+  CREATE TABLE IF NOT EXISTS repository_reads (repository TEXT PRIMARY KEY, last_commit TEXT NOT NULL);
+  -- A repository fact the cheap model confirmed changes a workflow step; open until the workflow is updated.
+  CREATE TABLE IF NOT EXISTS workflow_changes (id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL, revision TEXT NOT NULL, repository TEXT NOT NULL,
+    commit_id TEXT NOT NULL, fact TEXT NOT NULL, block_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('open','closed')),
+    created_at TEXT NOT NULL, closed_at TEXT);
+  CREATE INDEX IF NOT EXISTS workflow_changes_open ON workflow_changes(workflow_id,status);
+  -- Workflow revisions already checked against the repository's facts; a new revision is checked once against all of them.
+  CREATE TABLE IF NOT EXISTS workflow_fact_checks (workflow_id TEXT NOT NULL, revision TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (workflow_id, revision));
+  -- A workflow revision the repository no longer follows at all; it cannot run until a later revision.
+  CREATE TABLE IF NOT EXISTS workflow_out_of_date (workflow_id TEXT PRIMARY KEY, revision TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);`);
   if ((db.prepare('PRAGMA foreign_key_list(workflow_enrichments)').all() as { table: string }[]).some(fk => fk.table === 'process_extractions')) db.transaction(() => {
     db.exec(`CREATE TABLE workflow_enrichments_next (
       id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflow_discoveries(id),
