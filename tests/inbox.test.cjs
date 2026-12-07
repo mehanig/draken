@@ -46,6 +46,8 @@ const start=(extra={})=>select({kind:'start',workflowId:workflowId(),ref:'main',
 async function until(check,ms=5000){const end=Date.now()+ms;for(;;){const value=check();if(value)return value;if(Date.now()>end)assert.fail('timed out');await new Promise(r=>setTimeout(r,10));}}
 const status=id=>db.prepare('SELECT status FROM inbox_messages WHERE id=?').get(id).status;
 const settled=(id,expected)=>until(()=>status(id)===expected);
+// A run ends as in Draken: its record shows the result, then every listener for run ends is called.
+const end=(entry,fields)=>{Object.assign(entry.run,fields);stopListener();};
 const send=(title='Add CSV export',request='Implement CSV export of History on main.')=>inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'admin',title,request});
 async function api(){
  server=require('../dist/server').createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
@@ -69,7 +71,7 @@ test('a Manual message is picked up, starts the chosen workflow with a fresh sig
  let thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.connector.name,'Manual');assert.equal(thread.sender,'admin');
  assert.deepEqual(thread.events.map(e=>e.kind),['selected','started']);assert.match(thread.events[0].text,/Tests for the export/);assert.equal(thread.events[0].costUsd>0,true,'selection cost is recorded');
  assert.equal(thread.runId,started[0].run.id);
- started[0].options.onFinished({...started[0].run,status:'completed',detail:'PR opened.'});
+ end(started[0],{status:'completed',detail:'PR opened.'});await settled(id,'completed');
  thread=await (await call(`/inbox/${id}`)).json();assert.equal(thread.status,'completed');assert.match(thread.events.at(-1).text,/Run completed\. PR opened/);
  assert.deepEqual(await (await call('/inbox/summary')).json(),{attention:0,active:false});
 });
@@ -87,7 +89,7 @@ test('messages wait in order while a run is active, show their place, and start 
  assert.deepEqual(inbox.listMessages().items.map(m=>[m.title,m.place]),[['Second',2],['First',1]]);
  const thread=await inbox.readThread(a);assert.match(thread.events.at(-1).text,/Starts automatically/);
  busy=false;stopListener();await settled(a,'running');assert.equal(status(b),'queued');assert.equal(started.length,1);
- started[0].options.onFinished({...started[0].run,status:'blocked',detail:'No token.'});stopListener();await settled(b,'running');
+ end(started[0],{status:'blocked',detail:'No token.'});await settled(b,'running');
  assert.equal(status(a),'blocked');assert.deepEqual(started.map(s=>s.body.workflowId),[workflowId(),workflowId()]);
 });
 test('Cancel works while choosing, while queued and while running',async()=>{
@@ -145,12 +147,20 @@ test('connector and manual API accept missing titles without adding a title to s
 test('the next run in a thread continues from the previous run: its commit, its changes, no questions about branches',async()=>{
  start();const id=send('Add CSV export','Implement CSV export of History.');await settled(id,'running');
  const first=calls().filter(c=>c.task==='select_workflow_run').at(-1);assert.ok('default_branch' in first,'selection knows the default branch');assert.equal(first.continues_run,undefined);
- Object.assign(started[0].run,{commit:'a'.repeat(40),patchBytes:120,detail:'Export added; tests pass.'});started[0].options.onFinished({...started[0].run,status:'completed'});await settled(id,'completed');
+ end(started[0],{commit:'a'.repeat(40),patchBytes:120,detail:'Export added; tests pass.',status:'completed'});await settled(id,'completed');
  start({ref:'whatever'});inbox.reply(id,'Commit this to a new branch and open a PR to master.');await settled(id,'running');
  const next=calls().filter(c=>c.task==='select_workflow_run').at(-1);assert.deepEqual(next.continues_run,{run:started[0].run.id,commit:'a'.repeat(40),summary:'Export added; tests pass.'});
  assert.equal(started[1].body.continueFrom,started[0].run.id);assert.equal(started[1].body.ref,'a'.repeat(40),'it starts on the earlier run\'s commit, whatever ref selection gave');
  const thread=await inbox.readThread(id);assert.match(thread.events.filter(e=>e.kind==='selected').at(-1).text,new RegExp(`continuing run ${started[0].run.id.slice(0,8)} with its changes \\(commit aaaaaaaa\\)`));
  // A run that left no changes is not continued.
- Object.assign(started[1].run,{commit:'b'.repeat(40),patchBytes:0});started[1].options.onFinished({...started[1].run,status:'blocked'});await settled(id,'blocked');
+ end(started[1],{commit:'b'.repeat(40),patchBytes:0,status:'blocked'});await settled(id,'blocked');
  start({ref:'master'});inbox.reply(id,'Try once more.');await settled(id,'running');assert.equal(started[2].body.continueFrom,undefined);assert.equal(started[2].body.ref,'master');
+});
+test('a run result that cannot be recorded when the run ends is recorded at the next run end',async()=>{
+ start();const id=send();await settled(id,'running');
+ const read=workspace.readRun;workspace.readRun=async()=>{throw Error('database is busy');};
+ end(started[0],{status:'completed',detail:'Done.'});await new Promise(r=>setTimeout(r,50));assert.equal(status(id),'running','not recorded yet; nothing is guessed');
+ workspace.readRun=read;stopListener();await settled(id,'completed');
+ assert.deepEqual((await inbox.readThread(id)).events.map(e=>e.kind),['selected','started','finished'],'recorded once');
+ stopListener();await new Promise(r=>setTimeout(r,50));assert.equal((await inbox.readThread(id)).events.filter(e=>e.kind==='finished').length,1);
 });

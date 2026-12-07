@@ -11,7 +11,7 @@ import { ACTIVE, addEvent, messagesIn, queued, readEvents, readMessage, setStatu
 import type { InboxEvent, InboxStatus } from './types';
 
 const selecting = new Map<number, AbortController>();
-let stopping = false, draining = false, unsubscribe: (() => void) | undefined;
+let stopping = false, draining = false, again = false, unsubscribe: (() => void) | undefined;
 const RESULT: Record<string, InboxStatus> = { completed: 'completed', blocked: 'blocked', cancelled: 'cancelled', interrupted: 'interrupted', running: 'running' };
 /** Selection outcomes that do not start work: the thread entry and the message status. */
 const OUTCOME: Record<'clarify' | 'declined' | 'blocked' | 'no_workflow', [InboxEvent['kind'], InboxStatus]> = {
@@ -78,32 +78,46 @@ function finished(id: number, run: WorkspaceRun): void {
   setStatus(id, RESULT[run.status] || 'failed');
 }
 
-/** Start the oldest queued message when no run is active. One run at a time; the rest wait in order. */
+/** Record the result of every message whose run has ended. This runs whenever any run ends and at startup, so a result
+ * that could not be recorded once is recorded the next time. */
+async function recordEnded(): Promise<void> {
+  for (const message of messagesIn(['running'])) {
+    // A run record that cannot be read now is tried again at the next run end or restart.
+    const run = await readRun(message.run_id!).catch(() => null);
+    if (run && run.status !== 'running') finished(message.id, run);
+  }
+}
+/** Record ended runs, then start the oldest queued message when no run is active. One run at a time; the rest wait in order.
+ * A call while one is in progress makes it go round once more, so no run end is missed. */
 async function drain(): Promise<void> {
-  if (draining || stopping) return;
+  if (stopping) return;
+  if (draining) { again = true; return; }
   draining = true;
   try {
-    for (const id of queued()) {
-      const message = readMessage(id)!, selected = [...readEvents(id)].reverse().find(e => e.kind === 'selected')!.data;
-      const missing = missingPrerequisite(message.sender);
-      if (missing) { addEvent(id, 'factory', 'cannot_start', missing); setStatus(id, 'cannot_start'); continue; }
-      try {
-        // The run ID is chosen at selection, so starting again after a restart returns the same run instead of a second one.
-        const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
-          generateToken(message.sender), { onFinished: run => finished(id, run) });
-        addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
-        return;
-      } catch (error) {
-        const text = error instanceof Error ? error.message : String(error);
-        if (error instanceof HttpError && BUSY.includes(text)) {
-          if (readEvents(id).at(-1)?.kind !== 'queued') addEvent(id, 'factory', 'queued', 'Waiting for the current run to end. Starts automatically.');
-          return;
-        }
-        addEvent(id, 'factory', error instanceof HttpError && error.status === 409 ? 'cannot_start' : 'failed', `Could not start the run: ${cleanText(text, 2000)}`);
-        setStatus(id, error instanceof HttpError && error.status === 409 ? 'cannot_start' : 'failed');
-      }
-    }
+    do { again = false; await recordEnded(); await startNext(); } while (again && !stopping);
   } finally { draining = false; }
+}
+async function startNext(): Promise<void> {
+  for (const id of queued()) {
+    const message = readMessage(id)!, selected = [...readEvents(id)].reverse().find(e => e.kind === 'selected')!.data;
+    const missing = missingPrerequisite(message.sender);
+    if (missing) { addEvent(id, 'factory', 'cannot_start', missing); setStatus(id, 'cannot_start'); continue; }
+    try {
+      // The run ID is chosen at selection, so starting again after a restart returns the same run instead of a second one.
+      const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
+        generateToken(message.sender));
+      addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
+      return;
+    } catch (error) {
+      const text = error instanceof Error ? error.message : String(error);
+      if (error instanceof HttpError && BUSY.includes(text)) {
+        if (readEvents(id).at(-1)?.kind !== 'queued') addEvent(id, 'factory', 'queued', 'Waiting for the current run to end. Starts automatically.');
+        return;
+      }
+      addEvent(id, 'factory', error instanceof HttpError && error.status === 409 ? 'cannot_start' : 'failed', `Could not start the run: ${cleanText(text, 2000)}`);
+      setStatus(id, error instanceof HttpError && error.status === 409 ? 'cannot_start' : 'failed');
+    }
+  }
 }
 
 /** Cancel whatever Factory is doing for the message: choosing, waiting in the queue or running. */
@@ -119,13 +133,8 @@ export function cancel(id: number): void {
 /** After a restart: nothing is replayed that was paid for. Cut-off selections wait for Retry; finished runs are recorded; the queue continues. */
 export async function startInbox(): Promise<void> {
   stopping = false;
-  unsubscribe = onRunStopped(() => void drain());
+  unsubscribe = onRunStopped(() => void drain().catch(error => console.error('Inbox could not record a run result:', error instanceof Error ? error.message : error)));
   for (const message of messagesIn(['selecting'])) { addEvent(message.id, 'factory', 'interrupted', 'Choosing a workflow was cut off by a restart. Press Retry.'); setStatus(message.id, 'interrupted'); }
-  for (const message of messagesIn(['running'])) {
-    let run: WorkspaceRun | undefined;
-    try { run = await readRun(message.run_id!); } catch { /* recorded below as interrupted */ }
-    finished(message.id, run || { id: message.run_id!, status: 'interrupted', detail: 'The run record could not be read.' } as WorkspaceRun);
-  }
   for (const message of messagesIn(['new'])) pickUp(message.id);
   await drain();
 }
