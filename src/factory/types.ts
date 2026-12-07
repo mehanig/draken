@@ -17,7 +17,10 @@ export type SavedGraph = { status: 'running' | 'failed' } | { status: 'ready'; v
   /** The repository no longer does this procedure (found from its commits); the workflow cannot run until relearned. */
   outOfDate?: string;
   /** Repository changes confirmed to affect this workflow, applied at the next preparation. */
-  pendingChanges?: { fact: string; reason: string }[] };
+  pendingChanges?: { fact: string; reason: string }[];
+  /** Blocks changed since the version the latest run used (or, if none ran it, since the previous version); cleared by the next run. */
+  notRun?: NotRun };
+export type NotRun = { sinceRun: boolean; added: string[]; updated: { id: string; before: string }[]; removed: string[] };
 interface FactoryProposal {
   enrichment?: SavedEnrichment;
   graph?: SavedGraph;
