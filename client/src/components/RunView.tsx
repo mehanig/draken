@@ -3,6 +3,11 @@ import { factoryRun, cancelWorkspace, workspaceLog } from '../api';
 import { RunGraph } from './RunGraph';
 import type { RunDetail } from '../../../src/factory/workspace-types';
 
+/** How long ago, in whole minutes: "<1 min", "14 min", "1 h 5 min". */
+function since(at: string): string {
+  const minutes = Math.floor((Date.now() - new Date(at).getTime()) / 60000);
+  return minutes < 1 ? '<1 min' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
 /** One run as the Runs tab shows it: result, cost, inputs, its route on the graph and each block. Refreshes while running. */
 export function RunView({ id, openWorkflow, onChange }: { id: string; openWorkflow: (id: string) => void; onChange?: () => void }) {
   const [run, setRun] = useState<RunDetail | null>(null), [log, setLog] = useState(''), [error, setError] = useState('');
@@ -21,11 +26,16 @@ export function RunView({ id, openWorkflow, onChange }: { id: string; openWorkfl
     <p className="muted small">{facts.join(' · ')}</p>
     {run.inputs && !!Object.keys(run.inputs).length && <dl className="factory-run-inputs">{Object.entries(run.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
     <RunGraph run={run} />
-    {run.blocks.length ? <ol className="factory-run-blocks">{run.blocks.map((block, i) => <li key={i} className={`is-${block.status}`}>
+    {run.blocks.length || run.current ? <ol className="factory-run-blocks">{run.blocks.map((block, i) => <li key={i} className={`is-${block.status}`}>
       <div className="factory-line"><strong>{block.label}</strong><span className={`factory-run-status factory-run-${block.status === 'success' ? 'completed' : 'failed'}`}>{block.status}</span><span className="muted small">→ {block.next}</span></div>
       {block.why && <p className="small"><em>Why:</em> {block.why}</p>}
       <p className="small muted">{block.summary}</p>
-    </li>)}</ol> : !!run.stages.length && <ol className="factory-run-steps">{run.stages.map((stage, i) => <li key={i}><span>{stage.name}</span><span>{stage.status}</span></li>)}</ol>}
+    </li>)}
+      {run.current && <li className="is-running" aria-current="step">
+        <div className="factory-line"><strong>{run.current.label}</strong><span className="factory-run-status factory-run-running">running</span>
+          {run.current.startedAt && <span className="muted small">{since(run.current.startedAt)}</span>}</div>
+        <p className="small muted">{run.current.action ? <>Last: <code>{run.current.action}</code>{run.current.actionAt ? ` (${since(run.current.actionAt)} ago)` : ''}</> : 'Working…'}</p>
+      </li>}</ol> : !!run.stages.length && <ol className="factory-run-steps">{run.stages.map((stage, i) => <li key={i}><span>{stage.name}</span><span>{stage.status}</span></li>)}</ol>}
     <div className="factory-run-actions">
       {run.workflowId && <button className="btn btn-secondary" type="button" onClick={() => openWorkflow(run.workflowId!)}>Open workflow</button>}
       <button className="btn btn-secondary" type="button" onClick={async () => { try { setLog((await workspaceLog(run.id)).text); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Log unavailable.'); } }}>View log</button>

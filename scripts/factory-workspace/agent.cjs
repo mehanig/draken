@@ -102,7 +102,9 @@ async function runAgent({directory,sessionDirectory,brief,ref,environment,invoke
      const m=event.message,u=m.usage;const complete=!['error','aborted','deferred'].includes(m.stopReason)&&u&&['input','output','cacheRead','cacheWrite'].every(k=>Number.isFinite(u[k])&&u[k]>=0)&&Number.isFinite(u.cost?.total)&&u.cost.total>=0;
      append({type:'response',call:pending,stopReason:m.stopReason,usage:u,complete:!!complete});unknown||=!complete;if(complete){completed++;cost+=u.cost.total;}pending=0;save('status.json',status());record({type:'agent-response',...status()});
     }
-    if(event.type==='tool_execution_start')record({type:'agent-tool',tool:event.toolName,id:event.toolCallId});
+    // What the agent is doing now, shown while its block runs: a command's first line, or the file it reads or edits.
+    if(event.type==='tool_execution_start'){const args=event.args||{},what=typeof args.command==='string'?args.command:typeof args.path==='string'?args.path:'';
+     record({type:'agent-tool',tool:event.toolName,id:event.toolCallId,action:what.split('\n')[0].slice(0,200)});}
    }catch(error){fatal=error;abort();}
   });
   function requireSettled(){

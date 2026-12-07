@@ -88,6 +88,15 @@ export async function readRuns(before?: string): Promise<RunsPage> {
   const page = all.slice(0, 20);
   return { runs: page.map(r => ({ ...view(r), workflowName: workflowName(r.workflowId) })), next: all.length > 20 ? page[19].createdAt : null };
 }
+/** From a run's progress log: the block it is in (last started, no result yet), since when, and the agent's latest action in it. */
+export function currentBlock(log: string): RunDetail['current'] {
+  const events = log.split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }) as
+    { type: string; phase?: string; block?: string; name?: string; tool?: string; action?: string; at?: string }[];
+  const started = events.map(e => e.type === 'stage-started' && e.phase === 'block').lastIndexOf(true);
+  if (started < 0 || events.slice(started).some(e => e.type === 'stage-result' && e.phase === 'block')) return null;
+  const open = events[started], tool = events.slice(started).filter(e => e.type === 'agent-tool').at(-1);
+  return { id: open.block!, label: open.name!, startedAt: open.at || null, tool: tool?.tool || null, action: tool?.action || null, actionAt: tool?.at || null };
+}
 export async function readRun(id: string): Promise<RunDetail> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
   const settings = config(), request = read<Request>(path.join(root(), id, 'request.json'));
@@ -110,7 +119,9 @@ export async function readRun(id: string): Promise<RunDetail> {
     }
   };
   if (graph) callsIn(path.join(root(), id, 'workflow.dot'), '', 0);
-  return { ...view(request), workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks };
+  const run = view(request), progress = path.join(root(), id, 'work/progress.jsonl');
+  const current = run.status === 'running' && fs.existsSync(progress) ? currentBlock(fs.readFileSync(progress, 'utf8')) : null;
+  return { ...run, workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks, current };
 }
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');

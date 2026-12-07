@@ -223,3 +223,23 @@ test('a called workflow the run never entered is one box; full screen shows the 
   await page.getByRole('button', { name: 'Full screen' }).click(); await expect(wrap).toHaveClass(/is-full/);
   await page.keyboard.press('Escape'); await expect(wrap).not.toHaveClass(/is-full/);
 });
+
+test('a running run shows its current block right away, with how long it has run and the latest action', async ({ page }) => {
+  const runId = '8'.repeat(8) + '-0000-4000-8000-000000000008', minutes = (n: number) => new Date(Date.now() - n * 60000).toISOString();
+  const graph = { start: 'inspect', tasks: 1, mainPath: ['inspect', 'test'], blocks: [{ id: 'inspect', label: 'Inspect', instruction: 'Look.', external: false }, { id: 'test', label: 'Run tests and inspect acceptance evidence', instruction: 'Test.', external: false }],
+    edges: [{ from: 'inspect', to: 'test', kind: 'main', when: '', support: 1 }, { from: 'test', to: 'done', kind: 'main', when: '', support: 1 }] };
+  const listed = { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: minutes(20), workflowId: proposal.id, workflowName: 'Implement', modelCalls: 9, stages: [], patchBytes: 0 };
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
+  await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.9, graph, calls: [],
+    blocks: [{ id: 'inspect', label: 'Inspect', status: 'success', nextId: 'test', next: 'Run tests and inspect acceptance evidence', why: '', summary: 'Looked.' }],
+    current: { id: 'test', label: 'Run tests and inspect acceptance evidence', startedAt: minutes(14), tool: 'bash', action: 'npx playwright test', actionAt: minutes(2) } } }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();
+  const blocks = page.locator('.factory-run-blocks > li');
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(blocks.nth(1)).toContainText('Run tests and inspect acceptance evidence');
+  await expect(blocks.nth(1)).toContainText('running'); await expect(blocks.nth(1)).toContainText('14 min');
+  await expect(blocks.nth(1)).toContainText('Last: npx playwright test (2 min ago)');
+});
