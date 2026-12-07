@@ -76,3 +76,44 @@ test('authenticated login uses the same theme, visible focus and readable errors
   await expect(page.locator('body')).toHaveCSS('background-image', 'none');
   await expect(page.locator('.login-card')).toHaveCSS('box-shadow', 'none');
 });
+
+for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  test(`page background covers short and scrolling content at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/background-regression-missing-page');
+    await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
+    // This actual application page is deliberately shorter than the viewport.
+    expect(await page.locator('.app-container').evaluate(element => element.getBoundingClientRect().height))
+      .toBeLessThan(viewport.height);
+    await expect(page.locator('body')).not.toHaveCSS('background-image', 'none');
+    const expectBackgroundCoverage = async () => {
+      const geometry = await page.evaluate(() => ({
+        bodyBottom: document.body.getBoundingClientRect().bottom + window.scrollY,
+        viewportHeight: window.innerHeight,
+        documentHeight: document.documentElement.scrollHeight,
+        documentWidth: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+      }));
+      expect(geometry.bodyBottom).toBeGreaterThanOrEqual(geometry.viewportHeight);
+      // scrollHeight is integer-rounded; bounding rectangles retain subpixel precision.
+      expect(Math.ceil(geometry.bodyBottom)).toBeGreaterThanOrEqual(geometry.documentHeight);
+      expect(geometry.documentWidth).toBeLessThanOrEqual(geometry.viewportWidth);
+    };
+    await expectBackgroundCoverage();
+    await page.screenshot({ path: `.test-artifacts/background-short-${viewport.width}.png`, fullPage: true });
+    // Also cover viewport changes without a navigation or reload.
+    await page.setViewportSize({ ...viewport, height: viewport.height + 200 });
+    await expectBackgroundCoverage();
+    // A fixed body height would fix short pages but clip the painted area on long pages.
+    await page.locator('.app-container').evaluate(element => {
+      const content = document.createElement('div');
+      content.style.height = '2000px';
+      content.textContent = 'Synthetic long-page content';
+      element.append(content);
+    });
+    await expectBackgroundCoverage();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expectBackgroundCoverage();
+  });
+}
