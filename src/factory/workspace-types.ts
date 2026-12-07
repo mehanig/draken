@@ -18,5 +18,7 @@ export type RunDetail = ListedRun & {
   /** Blocks that came from a called workflow: their id prefix and that workflow's name (nested calls have longer prefixes). */
   calls: { prefix: string; name: string }[];
   blocks: { id: string; label: string; status: string; nextId: string; next: string; why: string; summary: string }[];
+  /** While the run is going: the block it is in, since when, and the agent's latest action (times are absent for runs recorded before they were kept). */
+  current: { id: string; label: string; startedAt: string | null; tool: string | null; action: string | null; actionAt: string | null } | null;
 };
 export interface WorkspacePage { maxCalls: number | null; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }

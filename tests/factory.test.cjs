@@ -278,3 +278,14 @@ test('the Runs list shows every run of the repository newest first by workflow n
  assert.deepEqual((await readRun(ids[0])).calls.map(c=>c.name),[purpose],'called workflows are named by their purpose');
  await assert.rejects(readRun('../../escape'),/Invalid/);await assert.rejects(readRun(`${'0'.repeat(6)}30-0000-4000-8000-000000000000`),/not found/);
 });
+
+test('a running run shows the block it is in, since when, and the agent\'s latest action; a finished block is not current',()=>{
+ const {currentBlock}=require('../dist/factory/workspace'),line=v=>JSON.stringify(v)+'\n';
+ const log=line({type:'stage-started',name:'Inspect',phase:'block',block:'inspect',at:'2026-12-07T07:40:00.000Z'})+line({type:'stage-result',name:'Inspect',phase:'block',block:'inspect',code:0,at:'2026-12-07T07:41:00.000Z'})
+  +line({type:'stage-started',name:'Run tests',phase:'block',block:'test',at:'2026-12-07T07:43:00.000Z'})+line({type:'agent-tool',tool:'bash',id:'1',action:'npm test',at:'2026-12-07T07:44:00.000Z'})
+  +line({type:'agent-request',call:5,at:'2026-12-07T07:45:00.000Z'})+line({type:'agent-tool',tool:'bash',id:'2',action:'npx playwright test',at:'2026-12-07T07:50:00.000Z'});
+ assert.deepEqual(currentBlock(log),{id:'test',label:'Run tests',startedAt:'2026-12-07T07:43:00.000Z',tool:'bash',action:'npx playwright test',actionAt:'2026-12-07T07:50:00.000Z'});
+ assert.equal(currentBlock(log+line({type:'stage-result',name:'Run tests',phase:'block',block:'test',code:1})),null,'a block with a result is not current');
+ assert.deepEqual(currentBlock(line({type:'stage-started',name:'Run tests',phase:'block',block:'test'})),{id:'test',label:'Run tests',startedAt:null,tool:null,action:null,actionAt:null},'older runs have no times');
+ assert.equal(currentBlock(line({type:'stage-started',name:'Install server dependencies',phase:'setup'})),null,'setup is not a block');
+});

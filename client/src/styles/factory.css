@@ -110,3 +110,5 @@
 .workflow-graph-not-run { margin: 0 0 8px; }
 .workflow-graph-notes { flex: 1; min-width: 0; }
 .workflow-graph-notes .workflow-graph-legend { margin-bottom: 4px; }
+.factory-run-blocks > li.is-running { box-shadow: inset 4px 0 0 var(--yellow); background: var(--warning-surface); }
+.factory-run-blocks > li.is-running code { white-space: pre-wrap; overflow-wrap: anywhere; }
