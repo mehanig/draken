@@ -47,6 +47,8 @@ export interface AutoIndexSettings {
 export interface SummaryPreparationSettings {
   enabled: boolean;
   status: 'off' | 'waiting' | 'running' | 'paused' | 'error';
+  /** Saved repository commits analyzed for workflow rebuilding, including those with no process changes. */
+  workflow_commits_analyzed: number;
   prepared_entries: number; last_completed_at: string | null; error: string; error_count?: number; retry_pending?: boolean; operation?: string;
 }
 export interface SyncCost { usd: number | null; complete: boolean }

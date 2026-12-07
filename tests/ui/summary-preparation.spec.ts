@@ -4,7 +4,7 @@ import { nativePeer } from './native-fixture';
 test('one preparation control preserves old opt-outs, exposes paid failures and retries both stages without creating a sync', async ({ page }) => {
   await nativePeer(page);
   let indexing = true, fail = false, indexingError = '';
-  let summary = { enabled: false, status: 'off', prepared_entries: 0, last_completed_at: null as string | null, error: '', error_count: 0, retry_pending: false, operation: undefined as string | undefined };
+  let summary = { enabled: false, status: 'off', prepared_entries: 0, workflow_commits_analyzed: 0, last_completed_at: null as string | null, error: '', error_count: 0, retry_pending: false, operation: undefined as string | undefined };
   const mutations: unknown[] = [];
   page.on('request', request => {
     if (request.method() !== 'GET') mutations.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });

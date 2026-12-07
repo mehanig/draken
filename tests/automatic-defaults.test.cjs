@@ -70,3 +70,30 @@ test('an older nonempty database without sync settings keeps indexing off and is
     closeDb();
   }
 });
+
+test('Settings counts saved commits analyzed for workflow rebuilding, not operations or matches', () => {
+  const db = getDb();
+  assert.equal(autoIndexSettings().summary.workflow_commits_analyzed, 0);
+  const insert = db.prepare('INSERT OR IGNORE INTO repository_commits(repository,commit_id,committed_at,facts_json,read_at,matched_at) VALUES (?,?,?,?,?,?)');
+  const at = '2026-01-01T00:00:00.000Z';
+  insert.run('/repo-a', 'commit-a', at, '[]', at, at); // Analyzed, no process facts.
+  insert.run('/repo-a', 'commit-b', at, '["Changed release process"]', at, null); // Matching still pending.
+  insert.run('/repo-b', 'commit-a', at, '[]', at, at); // Each repository has its own ledger.
+  insert.run('/repo-a', 'commit-a', at, '[]', at, at); // Re-reading does not double count.
+  const { recordPreparationError } = require('../dist/sync/preparation-errors');
+  recordPreparationError(undefined, 'repository-commits', '/repo-a:read:failed', new Error('Fixture failure'));
+  db.prepare("INSERT INTO sync_settings(key,value) VALUES ('auto_summary','false')").run();
+  db.prepare("UPDATE sync_settings SET value='false' WHERE key='auto_index'").run();
+  const before = db.prepare('SELECT * FROM repository_commits ORDER BY repository,commit_id').all();
+  const changes = db.prepare('SELECT total_changes() n').get().n;
+  for (let i = 0; i < 3; i++) {
+    const settings = autoIndexSettings();
+    assert.equal(settings.summary.workflow_commits_analyzed, 3);
+    assert.equal(settings.summary.prepared_entries, 0);
+    assert.equal(settings.summary.error_count, 1);
+    assert.equal(settings.enabled, false);
+  }
+  assert.equal(db.prepare('SELECT total_changes() n').get().n, changes);
+  assert.deepEqual(db.prepare('SELECT * FROM repository_commits ORDER BY repository,commit_id').all(), before);
+  noActivity(db);
+});
