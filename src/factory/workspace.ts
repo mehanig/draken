@@ -128,6 +128,12 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!text) text = view(item).detail || 'No completed command output yet.';
   return { text: text.slice(-64000) };
 }
+/** Runs saved before run versions were recorded: their folders say which graph version they used. Fills in workflows with no record yet. */
+export function recordPastRunRevisions(): void {
+  const settings = config();
+  for (const run of requests().filter(r => r.workflowId && r.graphRevision && belongsToRepository(r, settings.location?.path || '')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+    recordRunRevision(run.workflowId!, run.graphRevision!, run.createdAt, true);
+}
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown; allow?: unknown; continueFrom?: unknown } | null;

@@ -18,7 +18,7 @@ import factoryRouter from './routes/factory';
 import inboxRouter from './routes/inbox';
 import inboxManualRouter from './connectors/inbox-manual';
 import { startInbox, stopInbox } from './inbox';
-import { stopWorkspaces } from './factory/workspace';
+import { stopWorkspaces, recordPastRunRevisions } from './factory/workspace';
 import { shutdownHistory } from './memory/service';
 import { startBackgroundIndexing, stopBackgroundIndexing } from './sync/background';
 import voiceRouter from './routes/voice';
@@ -94,7 +94,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       saveMissingWorkflowDisplays();
       if (options.historyDays !== undefined) await configureStartupWindow(db, options.historyDays, options.yes);
       if (stopping) return;
-      recoverInterruptedRuns(); recoverLegacyCalls(); recoverLiveCalls();
+      recoverInterruptedRuns(); recoverLegacyCalls(); recoverLiveCalls(); recordPastRunRevisions();
       const httpAddress = server.address(), secureAddress = secureServer?.address();
       if (!httpAddress || typeof httpAddress === 'string' || typeof secureAddress === 'string') throw new Error('Cannot record the listening address');
       const target = rememberServer(instanceId, httpAddress, secureAddress || undefined);

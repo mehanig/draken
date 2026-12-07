@@ -262,6 +262,10 @@ test('the Runs list shows every run of the repository newest first by workflow n
  assert.deepEqual(detail.blocks.map(b=>[b.label,b.status,b.next]),[['Check the version','success','Publish notes'],['Publish notes','fail','Stop and report'],['Check the version','success','Done']],'blocks in the order they ran');
  assert.deepEqual(detail.blocks.map(b=>[b.id,b.nextId]),[['check','publish'],['publish','stop'],['check','done']]);assert.deepEqual(detail.graph.blocks.map(b=>b.id),['check','publish'],'the graph the run used comes with it');
  assert.equal((await readRun(ids[1])).graph,null,'runs from before graphs have none');assert.deepEqual(detail.calls,[]);
+ // Runs saved before run versions were recorded fill in the workflow's last run version from their folders; a newer record is kept.
+ const {recordPastRunRevisions}=require('../dist/factory/workspace'),{recordRunRevision}=require('../dist/factory/graph-store'),lastRun=()=>db.prepare('SELECT revision FROM workflow_run_revisions WHERE workflow_id=?').get(id)?.revision;
+ for(const [n,rev] of [[2,'old'],[3,'newest']]){const f=path.join(dir,'factory-workspaces',ids[n],'request.json');fs.writeFileSync(f,JSON.stringify({...JSON.parse(fs.readFileSync(f,'utf8')),graphRevision:rev}));}
+ recordPastRunRevisions();assert.equal(lastRun(),'newest');recordRunRevision(id,'current');recordPastRunRevisions();assert.equal(lastRun(),'current');
  // The run keeps the files it used: its own workflow calls another, which calls a third. Their blocks are named in the run.
  const {renderGraphDot}=require('../dist/workflow-learning'),b=(id,extra={})=>({id,label:id,instruction:id,external:false,...extra}),e=(from,to)=>({from,to,kind:'main',when:'',support:1});
  const g=(blocks,start)=>({start,tasks:1,mainPath:blocks.map(x=>x.id),blocks,edges:blocks.map((x,i)=>e(x.id,blocks[i+1]?.id||'done'))});
