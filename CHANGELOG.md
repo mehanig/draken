@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.1
+
+- **An Inbox thread is one piece of work.** When a message's previous run left changes, its next run starts on that run's commit with those changes applied, so "implement" followed by "open a PR" continues the same work. If the changes no longer apply, the run stops and says so. The run shows "Continues run …".
+- **Fewer questions.** When a request names no branch, the run starts from the repository's default branch and the thread says so. Selection no longer asks about what the agent decides while running (new branch names, commit messages, PR titles); a PR targets the default branch unless another is named.
+- **Run results are recorded reliably.** A message whose run had ended could stay "running" when recording its result failed once; results are now recorded whenever any run ends and at startup.
+- When a run fails inside its container, its result shows the actual reason instead of "docker failed".
+- The Inbox shows a run's allowed outside actions once: on the chosen workflow while queued, then in the run.
+- No data migration. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.17.0
 
 - **Inbox.** A new page collects requests for work from connectors (`src/connectors/`); the first one is **Manual**, a New message form in the Inbox. Factory picks up every message automatically: it chooses a saved workflow (the same selection chat uses), asks in the message's thread when something is missing, and starts the run. The thread shows the chosen workflow and its cost, questions and replies, the run with its route, and the result. One run at a time: waiting messages show their place ("Queued · 2nd") and start automatically when any run ends. Work that cannot start says why: **Needs workflow** (none fits, or it is still being prepared) or **Can't start** (Factory setup or sign-in missing). Reply, Retry and Cancel work in the thread; after a restart nothing paid is replayed. The topbar Inbox button shows messages that need you and whether Factory is working. Title is optional. Runs need dashboard sign-in, so local mode cannot start them.
