@@ -6,7 +6,8 @@ export const createExtensionRuntime=()=>({});
 export const SessionManager={create:(_cwd,dir)=>{fs.mkdirSync(dir,{recursive:true});return {getSessionId:()=> 'fixture-session',getSessionFile:()=>path.join(dir,'fixture.jsonl')};}};
 const factory=name=>(_cwd,options)=>({name,parameters:{type:'object',properties:{}},execute:async(_id,args)=>{
  if(!options?.operations)throw Error('Host fallback was invoked');
- if(name==='read')return options.operations.readFile(args.path);
+ // Like pi's read tool: an image type sends the bytes as an image, otherwise as text.
+ if(name==='read'){const type=await options.operations.detectImageMimeType(args.path),bytes=await options.operations.readFile(args.path);return type?{image:type,bytes}:bytes;}
  if(name==='write')return options.operations.writeFile(args.path,args.content);
  if(name==='edit'){const old=await options.operations.readFile(args.path);return options.operations.writeFile(args.path,old.toString()+args.content);}
  throw Error('Unexpected built-in bash execution');
