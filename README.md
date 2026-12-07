@@ -4,6 +4,8 @@
 
 Catch up on your **pi, Codex CLI and Claude Code sessions**, discuss what happened, and turn work requests into saved workflows. Draken keeps your engineering history local, uses pi for summaries and text chat, and offers optional ChatGPT live voice.
 
+**Draken 0.17.1** brings Inbox threads and Factory workflow execution together. See the [release notes](CHANGELOG.md#0171).
+
 ## What you can do
 
 - **Sync:** get a briefing across your coding sessions, ask follow-up questions by text or voice, and save decisions and next steps. Evidence links lead back to the original history.
