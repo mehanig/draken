@@ -5,13 +5,6 @@ service.historyReadiness = () => ({ ready: true, before: preparedBefore });
 service.historyPreparationStatus = () => service.historyReadiness(true, true);
 service.searchHistory = async () => ({ mode: 'hybrid', results: [], limitations: 'Synthetic empty historical lookup.' });
 service.searchPreparedHistory = (...args) => service.searchHistory(...args);
-// Word-hash vectors: texts sharing words are close, as the local model's would be.
-const wordVector = text => {
-  const vector = new Float32Array(384);
-  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []) { let hash = 0; for (const char of word) hash = (hash * 31 + char.codePointAt(0)) >>> 0; vector[hash % 384]++; }
-  const norm = Math.hypot(...vector) || 1; return Array.from(vector, value => value / norm);
-};
-service.embedTexts = async texts => texts.map(wordVector);
 
 exports.useIndexedHistory = () => {
   const Database = require('better-sqlite3');

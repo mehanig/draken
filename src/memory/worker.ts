@@ -36,15 +36,6 @@ process.on('message', async (message: any) => {
     else if (message.method === 'search') value = await index.search(message.query, report);
     else if (message.method === 'search-prepared') value = await index.search(message.query, report, true);
     else if (message.method === 'read' || message.method === 'read-prepared') { report(historyUpdate('reading')); value = index.read(message.ref, message.offset, message.method === 'read-prepared' ? message.before : undefined); }
-    else if (message.method === 'embed' && Array.isArray(message.texts) && message.texts.length <= 200) {
-      // Short texts for other features (workflow blocks, repository facts), embedded with the history model.
-      const vectors: Float32Array[] = [];
-      for (let i = 0; i < message.texts.length; i += 8) {
-        const chunk = message.texts.slice(i, i + 8).map((text: unknown) => String(text).slice(0, 16000));
-        if (message.query) for (const text of chunk) vectors.push(await model.embed(text, true)); else vectors.push(...await model.embedMany(chunk));
-      }
-      value = vectors.map(vector => Array.from(vector));
-    }
     else throw new Error('Unknown history operation');
     process.send?.({ id: message.id, value });
   } catch {

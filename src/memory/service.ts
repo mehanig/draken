@@ -148,8 +148,6 @@ export async function prepareHistory(before: string, signal: AbortSignal, backgr
 }
 export const searchPreparedHistory = (query: HistoryQuery, signal?: AbortSignal) => request<HistoryResults>('search-prepared', { query: validateHistoryQuery(query) }, signal);
 export const searchHistory = (query: HistoryQuery, signal?: AbortSignal) => request<HistoryResults>('search', { query: validateHistoryQuery(query) }, signal);
-/** Embed short texts with the local history model, as background work: busy history work wins and this is tried later. */
-export const embedTexts = (texts: string[], query: boolean, signal?: AbortSignal) => request<number[][]>('embed', { texts, query }, signal, true);
 export function readHistory(ref: string, offset = 0, signal?: AbortSignal, preparedBefore?: string) {
   if (!/^H[a-f0-9]{24}$/.test(ref) || !Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw new HttpError(400, 'Invalid historical source or offset');
   if (preparedBefore !== undefined) validateHistoryQuery({ question: 'source', before: preparedBefore });

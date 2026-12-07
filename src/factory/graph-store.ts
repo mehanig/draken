@@ -28,6 +28,11 @@ function learnable(): Proposal[] {
   const rows = getDb().prepare('SELECT display_json FROM active_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
 }
+/** A saved workflow's purpose, from its display record. */
+function workflowPurpose(workflowId: string): string {
+  const saved = getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
+  return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
+}
 /** A saved row's graph, as every reader uses it. */
 const graphOf = (row: Row): WorkflowGraph => withValidSkills(JSON.parse(row.graph_json!));
 const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
@@ -237,7 +242,7 @@ function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'reposi
     const keys = JSON.parse(row.task_keys_json) as string[], receipts = JSON.parse(row.receipts_json) as string[];
     const discovery = discoveryFromProposal(proposal), enrichment = savedEnrichment(discovery).value;
     const answer = validateRepositoryUpdate(await call({ task: 'update_workflow_from_repository', stage: 'workflow_graph', workflow: { purpose: workflow.purpose, method: workflow.method },
-      graph: { start: graph.start, blocks: graph.blocks, edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
+      graph: { start: graph.start, blocks: graph.blocks.map(({ call, ...block }) => call ? { ...block, runs: workflowPurpose(call) } : block), edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
       guidance: enrichment ? { steps: enrichment.guidance.steps } : null,
       changes: found.changes.map(c => ({ commit: c.commit_id.slice(0, 12), fact: c.fact, step: c.block_id, reason: c.reason })) }, GRAPH_REPOSITORY_PROMPT), graph, enrichment?.guidance.steps.length || 0);
     const close = () => db.prepare(`UPDATE workflow_changes SET status='closed',closed_at=? WHERE id IN (${found.changes.map(() => '?').join()})`).run(new Date().toISOString(), ...found.changes.map(c => c.id));
@@ -300,10 +305,7 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const loop = callLoop(id);
   try { if (loop) throw Error(); outside = inlineCalls(value, callee => graphOf(latest(callee)!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
-  const purpose = (workflowId: string) => {
-    const saved = db.prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
-    return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
-  };
+  const purpose = workflowPurpose;
   const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, purpose(b.call!)]));
   return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
     ...(loop ? { loop: loop.map(purpose) } : {}),

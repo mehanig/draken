@@ -36,18 +36,19 @@ export function validateCommitFacts(raw: string, commits: readonly string[]): Re
   return facts;
 }
 
-export const FACT_MATCH_PROMPT = `A repository changed how some work is done (the fact). You get the fact and the saved workflow steps closest to it, each with its workflow. Decide for each step whether the fact changes it: the step now names something removed or replaced, does something no longer required or allowed, or misses something now required for that step. Being about a similar topic is not enough.
-Return ONLY JSON {"changes":[{"ref":"<step ref as given>","reason":"one sentence: what in this step no longer fits and why"}]}; {"changes":[]} when the fact changes none of them.`;
+export const FACT_MATCH_PROMPT = `A repository changed how some work is done (the facts). You get the facts and saved workflow steps, each with its workflow. Find each step a fact changes: the step now names something removed or replaced, does something no longer required or allowed, or misses something now required for that step. Being about a similar topic is not enough; most steps are not changed by any fact.
+Return ONLY JSON {"changes":[{"fact":"<fact ref>","step":"<step ref>","reason":"one sentence: what in this step no longer fits and why"}]}; {"changes":[]} when no fact changes any of these steps.`;
 
-/** Steps the fact really changes, with the reason; refs must be among those given. */
-export function validateFactMatches(raw: string, refs: readonly string[]): { ref: string; reason: string }[] {
+/** Steps the facts really change, with the reason; refs must be among those given, each pair once. */
+export function validateFactMatches(raw: string, facts: readonly string[], steps: readonly string[]): { fact: string; step: string; reason: string }[] {
   const value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, ''));
   if (!value || typeof value !== 'object' || Object.keys(value).join() !== 'changes' || !Array.isArray(value.changes)) throw Error('Fact matches must be {"changes":[...]}');
   const seen = new Set<string>();
   return value.changes.map((entry: unknown) => {
-    const e = entry as { ref?: unknown; reason?: unknown };
-    if (!e || typeof e !== 'object' || Object.keys(e).sort().join() !== 'reason,ref' || typeof e.ref !== 'string' || !refs.includes(e.ref) || seen.has(e.ref)
-      || typeof e.reason !== 'string' || !e.reason.trim() || e.reason.length > 400) throw Error('Each change names a given step once with a reason of at most 400 characters');
-    seen.add(e.ref); return { ref: e.ref, reason: e.reason.trim() };
+    const e = entry as { fact?: unknown; step?: unknown; reason?: unknown };
+    if (!e || typeof e !== 'object' || Object.keys(e).sort().join() !== 'fact,reason,step' || typeof e.fact !== 'string' || !facts.includes(e.fact)
+      || typeof e.step !== 'string' || !steps.includes(e.step) || seen.has(`${e.fact}>${e.step}`)
+      || typeof e.reason !== 'string' || !e.reason.trim() || e.reason.length > 400) throw Error('Each change names a given fact and step once with a reason of at most 400 characters');
+    seen.add(`${e.fact}>${e.step}`); return { fact: e.fact, step: e.step, reason: e.reason.trim() };
   });
 }

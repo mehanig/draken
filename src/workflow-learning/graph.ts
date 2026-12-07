@@ -243,8 +243,8 @@ export function validateAmendment(raw: string, graph: WorkflowGraph, unplaced: r
 
 export const GRAPH_REPOSITORY_PROMPT = `The repository changed how some work is done (the facts, with the steps they affect). Make the smallest change so this saved engineering workflow matches the repository now.
 You may rewrite a block's instruction; remove a block that is no longer needed (reconnect arrows: what led into it now leads to its main next block); merge blocks that became one step; add a block only when a fact requires a new step. Keep the id, label and text of blocks the facts do not affect. Name concrete commands and tools only as the facts state them.
-Return the whole graph. Rules: every block has exactly one main arrow; the main path from start is one normal complete run reaching "done" without repeating a block; every block is reachable from start and can reach done; optional arrows have a "when". Blocks keep their call and skills fields only if they had them.
-Then check EVERY guidance step: any step whose approach or checks name or depend on something the facts removed, replaced or no longer require must be listed in guidance_steps with rewritten approach and checks (same step number). Do not add or remove guidance steps.
+Return the whole graph. Rules: every block has exactly one main arrow; the main path from start is one normal complete run reaching "done" without repeating a block; every block is reachable from start and can reach done; optional arrows have a "when". A block marked "runs" runs another saved workflow; keep its id while it stays, and do not output a runs field (the application keeps that). Blocks keep their skills field only if they had it.
+Then check EVERY guidance step: any step whose approach or checks name or depend on something the facts removed, replaced or no longer require must be listed in guidance_steps with rewritten approach and checks (same step number). Do not add or remove guidance steps. When guidance is null, return "guidance_steps":[].
 Return ONLY JSON. To change: {"kind":"update","reason":"one sentence: what changed in the repository and what changed in the workflow","start":"<block id>","blocks":[{"id":"","label":"","instruction":"","external":false}],"edges":[{"from":"","to":"","kind":"main|optional","when":""}],"guidance_steps":[{"step":1,"approach":"","checks":[""]}]}. guidance_steps lists only changed steps.
 If the facts do not actually change this workflow: {"kind":"no_change","reason":"..."}. If the repository no longer does this procedure at all, so the workflow cannot be corrected step by step: {"kind":"out_of_date","reason":"..."}.`;
 
@@ -259,22 +259,24 @@ export function validateRepositoryUpdate(raw: string, graph: WorkflowGraph, guid
   if (value.kind !== 'update') fail('kind must be update, no_change or out_of_date');
   text(value.reason, 600, 'reason');
   if (!Array.isArray(value.blocks) || !value.blocks.length || value.blocks.length > 12 || !Array.isArray(value.edges) || !Array.isArray(value.guidance_steps)) fail('blocks, edges and guidance_steps must be lists');
-  const calls = new Map(graph.blocks.filter(b => b.call).map(b => [b.call!, b.call!])), skills = new Set(graph.blocks.flatMap(b => b.skills || []));
-  const blocks = value.blocks.map((block, i) => readBlock(block, `block ${i + 1}`, calls, skills));
+  // Calls are not repeated by the model: a block that keeps its id keeps its call; no new calls.
+  const skills = new Set(graph.blocks.flatMap(b => b.skills || []));
+  const blocks = value.blocks.map((block, i) => { const read = readBlock(block, `block ${i + 1}`, new Map(), skills), call = graph.blocks.find(b => b.id === read.id)?.call; return call ? { ...read, call } : read; });
   if (new Set(blocks.map(b => b.id)).size !== blocks.length) fail('block ids must be unique');
   if (typeof value.start !== 'string') fail('start must name a block');
   const edges = value.edges.map((edge, i) => readEdge(edge, `edge ${i + 1}`));
   const steps = value.guidance_steps.map((step: unknown) => {
     keys(step, ['step', 'approach', 'checks'], 'guidance step');
     const s = step as { step: unknown; approach: unknown; checks: unknown };
-    if (!Number.isInteger(s.step) || (s.step as number) < 1 || (s.step as number) > guidanceSteps) fail('guidance steps must use existing step numbers');
+    if (guidanceSteps && (!Number.isInteger(s.step) || (s.step as number) < 1 || (s.step as number) > guidanceSteps)) fail('guidance steps must use existing step numbers');
     text(s.approach, 2000, 'guidance approach');
     if (!Array.isArray(s.checks) || !s.checks.length) fail('guidance checks must be a nonempty list');
     s.checks.forEach((check: unknown) => text(check, 600, 'guidance check'));
     return { step: s.step as number, approach: s.approach as string, checks: s.checks as string[] };
   });
   if (new Set(steps.map(s => s.step)).size !== steps.length) fail('a guidance step is changed once');
-  return { kind: 'update', reason: value.reason as string, graph: { start: value.start, blocks, edges, mainPath: checkGraph(value.start, blocks, edges) }, guidanceSteps: steps };
+  // Without saved guidance there is nothing to rewrite; the graph correction still counts.
+  return { kind: 'update', reason: value.reason as string, graph: { start: value.start, blocks, edges, mainPath: checkGraph(value.start, blocks, edges) }, guidanceSteps: guidanceSteps ? steps : [] };
 }
 
 /** Whether a workflow's calls lead, directly or through other workflows, to the target. */

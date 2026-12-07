@@ -171,9 +171,6 @@ export function initProcessSchema(db: Database.Database): void {
   CREATE TABLE IF NOT EXISTS repository_commits (repository TEXT NOT NULL, commit_id TEXT NOT NULL, committed_at TEXT NOT NULL,
     facts_json TEXT NOT NULL, run_id INTEGER, read_at TEXT NOT NULL, matched_at TEXT, PRIMARY KEY (repository, commit_id));
   CREATE TABLE IF NOT EXISTS repository_reads (repository TEXT PRIMARY KEY, last_commit TEXT NOT NULL);
-  -- Block vectors of current workflow revisions, from the local history embedding model.
-  CREATE TABLE IF NOT EXISTS workflow_block_vectors (workflow_id TEXT NOT NULL, revision TEXT NOT NULL, block_id TEXT NOT NULL, vector BLOB NOT NULL,
-    PRIMARY KEY (workflow_id, revision, block_id));
   -- A repository fact the cheap model confirmed changes a workflow step; open until the workflow is updated.
   CREATE TABLE IF NOT EXISTS workflow_changes (id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL, revision TEXT NOT NULL, repository TEXT NOT NULL,
     commit_id TEXT NOT NULL, fact TEXT NOT NULL, block_id TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('open','closed')),

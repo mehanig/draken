@@ -147,8 +147,8 @@ test('repository changes: which files are read in full, and checked answers for 
  assert.deepEqual(validateCommitFacts('{"commits":[{"commit":"a1","facts":[" Releases no longer build binaries. "]},{"commit":"b2","facts":[]}]}',['a1','b2']),{a1:['Releases no longer build binaries.']});
  assert.deepEqual(validateCommitFacts('{"commits":[]}',['a1']),{});
  for(const bad of ['{"commits":[{"commit":"zz","facts":["x"]}]}','{"commits":[{"commit":"a1","facts":["1","2","3","4","5","6"]}]}','{"facts":[]}'])assert.throws(()=>validateCommitFacts(bad,['a1']));
- assert.deepEqual(validateFactMatches('{"changes":[{"ref":"B2","reason":"It runs the removed suite."}]}',['B1','B2']),[{ref:'B2',reason:'It runs the removed suite.'}]);
- assert.throws(()=>validateFactMatches('{"changes":[{"ref":"B9","reason":"x"}]}',['B1']));
+ assert.deepEqual(validateFactMatches('{"changes":[{"fact":"F1","step":"S2","reason":"It runs the removed suite."}]}',['F1'],['S1','S2']),[{fact:'F1',step:'S2',reason:'It runs the removed suite.'}]);
+ for(const bad of ['{"changes":[{"fact":"F1","step":"S9","reason":"x"}]}','{"changes":[{"fact":"F7","step":"S1","reason":"x"}]}','{"changes":[{"fact":"F1","step":"S1","reason":"x"},{"fact":"F1","step":"S1","reason":"y"}]}'])assert.throws(()=>validateFactMatches(bad,['F1'],['S1']));
  // Rust binary steps replaced by one npm step: three blocks become one, the arrows reconnect, guidance step 2 is rewritten.
  const b=(id,extra={})=>({id,label:id,instruction:id+'.',external:false,...extra}),e=(from,to)=>({from,to,kind:'main',when:''});
  const graph={start:'prepare',tasks:2,mainPath:['prepare','toolchain','build','attach','publish'],blocks:['prepare','toolchain','build','attach','publish'].map(id=>b(id)),edges:[e('prepare','toolchain'),e('toolchain','build'),e('build','attach'),e('attach','publish'),e('publish','done')].map(x=>({...x,support:2}))};
@@ -156,6 +156,10 @@ test('repository changes: which files are read in full, and checked answers for 
  assert.deepEqual(update.graph.mainPath,['prepare','build','publish']);assert.deepEqual(update.guidanceSteps.map(s=>s.step),[2]);
  assert.throws(()=>validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'prepare',blocks:[b('prepare'),b('publish')],edges:[e('prepare','done')],guidance_steps:[]}),graph,4),/reach|main/,'every block must be reachable and have a main arrow');
  assert.throws(()=>validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'prepare',blocks:[b('prepare',{call:'f'.repeat(64)})],edges:[e('prepare','done')],guidance_steps:[]}),graph,4),/exactly id, label, instruction, external/,'no new calls');
+ const caller={...graph,blocks:graph.blocks.map(x=>x.id==='publish'?{...x,call:'c'.repeat(64)}:x)};
+ const kept=validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'prepare',blocks:[b('prepare'),b('publish',{instruction:'Publish via the saved workflow.'})],edges:[e('prepare','publish'),e('publish','done')],guidance_steps:[]}),caller,4);
+ assert.equal(kept.graph.blocks.find(x=>x.id==='publish').call,'c'.repeat(64),'a kept block keeps its call without the model repeating it');
  assert.throws(()=>validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'prepare',blocks:[b('prepare')],edges:[e('prepare','done')],guidance_steps:[{step:9,approach:'a',checks:['c']}]}),graph,4),/step numbers/);
+ assert.deepEqual(validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'prepare',blocks:[b('prepare')],edges:[e('prepare','done')],guidance_steps:[{step:3,approach:'a',checks:['c']}]}),graph,0).guidanceSteps,[],'without saved guidance, step edits are ignored and the graph still counts');
  assert.deepEqual(validateRepositoryUpdate('{"kind":"no_change","reason":"Only a test framework mention."}',graph,4),{kind:'no_change',reason:'Only a test framework mention.'});
 });
