@@ -63,6 +63,9 @@ async function end(page: Page) {
 }
 
 test('ChatGPT-only call: local test peer audio, dragon, controls, sources, history and mobile layout', async ({ page }) => {
+  // Preparation, two replies, WebGL and three viewport sizes can exceed 30s in software-rendered Chromium.
+  // Keep individual assertion deadlines unchanged, including the end-call check.
+  test.setTimeout(60000);
   const { syncId, piLog, testRef } = await prepare(page);
   const before = piLog(), errors: string[] = [], writes: string[] = [], external: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
