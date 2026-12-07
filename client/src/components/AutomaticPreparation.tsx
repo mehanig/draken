@@ -4,7 +4,7 @@ import type { AutoIndexSettings } from '../types';
 import { HistoryProgress } from './HistoryProgress';
 import { InfoDisclosure } from './InfoDisclosure';
 
-export function AutomaticProgress({ settings }: { settings: AutoIndexSettings }) {
+export function AutomaticProgress({ settings, showWorkflowCommits = false }: { settings: AutoIndexSettings; showWorkflowCommits?: boolean }) {
   const phase = {
     off: 'Automatic preparation is off.',
     waiting: 'Waiting for the next preparation batch.',
@@ -15,6 +15,7 @@ export function AutomaticProgress({ settings }: { settings: AutoIndexSettings })
   }[settings.phase];
   return <section className="history-progress" aria-label="Automatic preparation">
     <p role="status"><strong>{phase}</strong></p>
+    {showWorkflowCommits && settings.summary && <p>Commits analyzed for workflow rebuilding: <strong>{settings.summary.workflow_commits_analyzed.toLocaleString()}</strong></p>}
     {settings.enabled && <div className="info-row small muted"><span>Local indexing: on · Model preparation: {settings.summary_enabled ? 'on' : 'off'}</span>
     <InfoDisclosure label="Preparation details">
       <p className="small muted">{settings.pending_records.toLocaleString()} changes waiting to be indexed.{settings.last_completed_at && ` Last indexed ${new Date(settings.last_completed_at).toLocaleString()}.`}</p>

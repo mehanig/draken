@@ -69,13 +69,52 @@ test('Settings shows analyzed workflow-rebuilding commits even when preparation 
   } }));
   await page.goto('/settings');
   const settings = page.getByRole('main', { name: 'Settings', exact: true });
-  await expect(settings.getByText('Commits analyzed for workflow rebuilding: 0', { exact: true })).toBeVisible();
+  const preparation = settings.getByRole('region', { name: 'Automatic preparation', exact: true });
+  await expect(preparation.getByText('Commits analyzed for workflow rebuilding: 0', { exact: true })).toBeVisible();
   count = 42;
-  await expect(settings.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(preparation.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible({ timeout: 8000 });
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(settings.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible();
+    await expect(preparation.getByText('Commits analyzed for workflow rebuilding: 42', { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+  expect(mutations).toBe(0);
+});
+
+test('Settings groups analyzed commits with preparation status, not paid retries', async ({ page }) => {
+  let mutations = 0;
+  page.on('request', req => { if (new URL(req.url()).pathname.startsWith('/api/') && !['GET', 'HEAD'].includes(req.method())) mutations++; });
+  await page.route('**/api/settings/auto-index', route => route.fulfill({ json: {
+    enabled: true, summary_enabled: true, phase: 'waiting', pending_records: 0, pending_entries: 0,
+    check_seconds: 60, batch_records: 64, last_completed_at: null, error: '',
+    summary: { enabled: true, status: 'waiting', prepared_entries: 987, workflow_commits_analyzed: 1234,
+      last_completed_at: null, error: '', error_count: 2, retry_pending: false },
+  } }));
+  await page.goto('/settings');
+  const settings = page.getByRole('main', { name: 'Settings', exact: true });
+  const preparation = settings.getByRole('region', { name: 'Automatic preparation', exact: true });
+  const commits = preparation.getByText(/Commits analyzed for workflow rebuilding:/);
+  const warning = settings.getByText('Retrying makes paid model calls.', { exact: true });
+  await expect(commits).toHaveText(`Commits analyzed for workflow rebuilding: ${(1234).toLocaleString()}`);
+  await expect(preparation).toContainText('2 preparation operations failed.');
+  await expect(preparation).not.toContainText('Retrying makes paid model calls.');
+  await expect(preparation.getByRole('button', { name: 'Retry failed operations' })).toHaveCount(0);
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(commits).toBeVisible();
+    await expect(warning).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Retry failed operations' })).toBeVisible();
+    const box = await preparation.boundingBox();
+    const metric = await commits.boundingBox();
+    const retry = await warning.boundingBox();
+    expect(box).not.toBeNull(); expect(metric).not.toBeNull(); expect(retry).not.toBeNull();
+    expect(metric!.y).toBeGreaterThan(box!.y);
+    expect(metric!.y + metric!.height).toBeLessThan(box!.y + box!.height);
+    expect(retry!.y).toBeGreaterThanOrEqual(box!.y + box!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `.test-artifacts/playwright/settings-preparation-${width}.png`, fullPage: true });
+  }
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Automatic preparation', exact: true })).not.toContainText('Commits analyzed for workflow rebuilding');
   expect(mutations).toBe(0);
 });
