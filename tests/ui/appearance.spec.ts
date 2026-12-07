@@ -1,5 +1,20 @@
 import { test, expect } from '@playwright/test';
 
+for (const width of [1440, 390, 320]) {
+  test(`header branding displays Software factory at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const brand = page.locator('.header .brand');
+    await expect(brand.locator('strong')).toHaveText('Draken');
+    await expect(brand.locator('strong')).toHaveCSS('text-transform', 'uppercase');
+    await expect(brand.locator('strong')).toBeVisible();
+    await expect(brand.locator('span')).toHaveText('Software factory');
+    await expect(brand.locator('span')).toBeVisible();
+    await expect(brand.locator('img')).toHaveAttribute('src', '/favicon.png');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
 test('GifGun signature: square surfaces, shared palette, readable text and keyboard focus', async ({ page }) => {
   const externalRequests: string[] = [];
   page.on('request', request => {
