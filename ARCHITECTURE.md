@@ -473,7 +473,7 @@ queued ──when no run is active──> Factory run ──result──> the me
 
 - **Connectors only deliver.** Each lives in `src/connectors/`, calls `receive()` and records its name on the message. The same connector item never makes a second message.
 - **Every message is picked up automatically.** Adding a connector is the user's decision to let its messages start work. Selection can still ask, decline, or say that no workflow fits or Factory is not set up; each has its own status.
-- **One run at a time.** Chosen work waits in order and starts automatically when any run ends. The run gets a sign-in token for the sender at launch.
+- **Several runs at the same time** (Execution settings, 12 unless changed). Chosen work beyond that waits in order and starts automatically when a place frees. The run gets a sign-in token for the sender at launch.
 - **The thread is the record:** questions and replies, the chosen workflow and its cost, the run (the same view as the Runs tab) and its result. The list and topbar count read the database only.
 - **After a restart** a cut-off selection waits for Retry (paid work is not replayed), ended runs are recorded and the queue continues.
 

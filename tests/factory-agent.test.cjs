@@ -44,10 +44,20 @@ test('a run with no call limit completes normally',async()=>sdkFixture(async dir
 test('blocked endpoint remains blocked with confirmed usage',async()=>sdkFixture(async dir=>{
  const result=await runAgent({directory:path.join(dir,'blocked'),brief:{...sessionPlan(workflow,'fixture-blocked','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
 }));
-test('execution ownership is shared between profiles and interrupted workspace resources block starts',()=>{
+test('run places are shared between profiles; an interrupted run without confirmed cleanup holds one place, not all of them',()=>{
  const {claimFactoryExecution}=require('../dist/factory/execution-owner'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'factory-owner-')),prior=process.env.DRAKEN_DATA_DIR;process.env.DRAKEN_DATA_DIR=dir;
- try{const release=claimFactoryExecution('one');assert.throws(()=>claimFactoryExecution('two'),/active/);release();const next=claimFactoryExecution('two');next();for(const folder of ['factory-workspaces','factory-runs']){const run=path.join(dir,folder,'12345678-1234-4234-8234-123456789abc');fs.mkdirSync(path.join(run,'work'),{recursive:true});for(const file of ['request.json','exit.json','work/resources.json'])fs.writeFileSync(path.join(run,file),'{}');assert.throws(()=>claimFactoryExecution('three'),/inspection/);fs.writeFileSync(path.join(run,'work/cleanup.json'),'{"completed":true}');const release=claimFactoryExecution('cleaned');release();fs.writeFileSync(path.join(run,'work/result.json'),'{"status":"blocked"}');const afterBlocked=claimFactoryExecution('after-blocked');afterBlocked();}}
- finally{if(prior===undefined)delete process.env.DRAKEN_DATA_DIR;else process.env.DRAKEN_DATA_DIR=prior;fs.rmSync(dir,{recursive:true,force:true});}
+ try{
+  const release=claimFactoryExecution('one',1);assert.throws(()=>claimFactoryExecution('two',1),/All run places are in use/);release();const next=claimFactoryExecution('two',1);next();
+  for(const folder of ['factory-workspaces','factory-runs']){
+   const run=path.join(dir,folder,'12345678-1234-4234-8234-123456789abc');fs.mkdirSync(path.join(run,'work'),{recursive:true});
+   for(const file of ['request.json','exit.json','work/resources.json'])fs.writeFileSync(path.join(run,file),'{}');
+   assert.throws(()=>claimFactoryExecution('three',1),/All run places are in use/,'with one place, the uncleaned run holds it');
+   const beside=claimFactoryExecution('beside',2);beside();
+   fs.writeFileSync(path.join(run,'work/cleanup.json'),'{"completed":true}');const release=claimFactoryExecution('cleaned',1);release();
+   fs.writeFileSync(path.join(run,'work/result.json'),'{"status":"blocked"}');const afterBlocked=claimFactoryExecution('after-blocked',1);afterBlocked();
+   fs.rmSync(run,{recursive:true});
+  }
+ }finally{if(prior===undefined)delete process.env.DRAKEN_DATA_DIR;else process.env.DRAKEN_DATA_DIR=prior;fs.rmSync(dir,{recursive:true,force:true});}
 });
 
 const walk=(dir,name,graph,allow,answers)=>{if(answers)process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify(answers);else delete process.env.FIXTURE_BLOCK_ANSWERS;const events=[];
