@@ -21,4 +21,4 @@ export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   /** The message's latest run; the page shows it as the Runs tab does. */
   runId: string | null;
   /** While queued: the run it waits for. */
-  waitingFor: { id: string; workflowName: string } | null };
+  waitingFor: { runs: { id: string; workflowName: string }[]; places: number } | null };

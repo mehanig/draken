@@ -6,6 +6,7 @@ import { defaultModels } from '../sync/models';
 import { getAuthConfig, generateToken, isAuthEnabled } from '../auth/middleware';
 import { selectWorkflow } from '../factory/select-workflow';
 import { cancelWorkspace, onRunStopped, readRun, startWorkspace } from '../factory/workspace';
+import { NO_FREE_PLACE } from '../factory/execution-owner';
 import type { WorkspaceRun } from '../factory/workspace-types';
 import { ACTIVE, addEvent, messagesIn, queued, readEvents, readMessage, setStatus, type MessageRow, type Usage } from './store';
 import type { InboxEvent, InboxStatus } from './types';
@@ -16,7 +17,7 @@ const RESULT: Record<string, InboxStatus> = { completed: 'completed', blocked: '
 /** Selection outcomes that do not start work: the thread entry and the message status. */
 const OUTCOME: Record<'clarify' | 'declined' | 'blocked' | 'no_workflow', [InboxEvent['kind'], InboxStatus]> = {
   clarify: ['question', 'needs_reply'], declined: ['declined', 'declined'], blocked: ['cannot_start', 'cannot_start'], no_workflow: ['no_workflow', 'needs_workflow'] };
-const BUSY = ['Workspace execution is busy.', 'A workspace is running or needs cleanup.'];
+const BUSY = ['Workspace execution is busy.', NO_FREE_PLACE];
 
 /** What stops any run for this sender before a model call: sign-in for the run's permission checks. Factory setup is checked by selection. */
 function missingPrerequisite(sender: string): string | null {
@@ -87,7 +88,7 @@ async function recordEnded(): Promise<void> {
     if (run && run.status !== 'running') finished(message.id, run);
   }
 }
-/** Record ended runs, then start the oldest queued message when no run is active. One run at a time; the rest wait in order.
+/** Record ended runs, then start queued messages, oldest first, while run places are free; the rest wait in order.
  * A call while one is in progress makes it go round once more, so no run end is missed. */
 async function drain(): Promise<void> {
   if (stopping) return;
@@ -107,11 +108,11 @@ async function startNext(): Promise<void> {
       const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
         generateToken(message.sender));
       addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
-      return;
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       if (error instanceof HttpError && BUSY.includes(text)) {
-        if (readEvents(id).at(-1)?.kind !== 'queued') addEvent(id, 'factory', 'queued', 'Waiting for the current run to end. Starts automatically.');
+        // No free place: this and every later queued message wait for a run to end.
+        for (const waiting of queued()) if (readEvents(waiting).at(-1)?.kind !== 'queued') addEvent(waiting, 'factory', 'queued', 'Waiting for a free run place. Starts automatically.');
         return;
       }
       addEvent(id, 'factory', error instanceof HttpError && error.status === 409 ? 'cannot_start' : 'failed', `Could not start the run: ${cleanText(text, 2000)}`);

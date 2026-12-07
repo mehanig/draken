@@ -63,8 +63,8 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
   state.threads.set(3, { ...state.items[0], request: 'Publish the docs site.', runId: null, waitingFor: null,
     events: [event(1, 'factory', 'no_workflow', 'No workflow publishes documentation.', { closest: [{ id: workflowId, name: 'Release' }] }, 0.02)] });
   state.threads.set(2, { ...state.items[1], request: 'Fix the login redirect.', runId: null, waitingFor: null, events: [event(1, 'factory', 'question', 'Which branch should I use?', {}, 0.02)] });
-  state.threads.set(1, { ...state.items[2], request: 'Release 0.17.', runId: null, waitingFor: { id: runId, workflowName: 'Implement a change' },
-    events: [event(1, 'factory', 'selected', 'Chose "Release" on master.', { allow: ['publish'] }), event(2, 'factory', 'queued', 'Waiting for the current run to end. Starts automatically.')] });
+  state.threads.set(1, { ...state.items[2], request: 'Release 0.17.', runId: null, waitingFor: { places: 2, runs: [{ id: runId, workflowName: 'Implement a change' }, { id: 'r2', workflowName: 'Release' }] },
+    events: [event(1, 'factory', 'selected', 'Chose "Release" on master.', { allow: ['publish'] }), event(2, 'factory', 'queued', 'Waiting for a free run place. Starts automatically.')] });
   for (const width of [1600, 390]) {
     await page.setViewportSize({ width, height: 900 }); await page.goto('/inbox');
     const nav = page.getByRole('navigation', { name: 'Main' });
@@ -76,7 +76,7 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
     await expect(list.getByRole('link', { name: /Publish docs/ })).toContainText('Needs workflow');
     await list.getByRole('link', { name: /Release 0\.17/ }).click();
     const thread = page.getByRole('region', { name: 'Message' });
-    await expect(thread.getByText('Queued behind Implement a change (run 55555555). Starts automatically when it ends.')).toBeVisible();
+    await expect(thread.getByText('Waiting for a free run place (2 of 2 in use: Implement a change, Release). Starts automatically when one is free.')).toBeVisible();
     await expect(thread.getByText('Allowed: publish')).toBeVisible(); await expect(thread.getByRole('button', { name: 'Cancel' })).toBeVisible();
     if (width === 390) { await expect(list).toBeHidden(); await thread.getByRole('link', { name: 'All messages' }).click(); await expect(list).toBeVisible(); }
     else await expect(list).toBeVisible();

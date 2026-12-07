@@ -214,9 +214,23 @@ test('execution settings persist and reject invalid call allowances',async()=>{
  const {saveExecutionSettings,readWorkspaces}=require('../dist/factory/workspace');
  assert.equal((await readWorkspaces()).maxCalls,null,'no limit by default');
  for(const value of [0,-1,1.5,'32',undefined])assert.throws(()=>saveExecutionSettings({maxCalls:value}),/whole number/);
- assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/whole number/);
+ assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/maxCalls and\/or parallelRuns/);
  saveExecutionSettings({maxCalls:120});assert.equal((await readWorkspaces()).maxCalls,120);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get().value,'120');
  saveExecutionSettings({maxCalls:null});assert.equal((await readWorkspaces()).maxCalls,null);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get(),undefined);
+ // Runs at the same time: 12 unless set; whole numbers from 1 to 100.
+ assert.equal((await readWorkspaces()).parallelRuns,12);
+ for(const value of [0,101,2.5,'3'])assert.throws(()=>saveExecutionSettings({parallelRuns:value}),/1 to 100/);
+ saveExecutionSettings({parallelRuns:3});assert.equal((await readWorkspaces()).parallelRuns,3);assert.equal((await readWorkspaces()).maxCalls,null,'the call limit is unchanged');
+ saveExecutionSettings({maxCalls:40,parallelRuns:4});assert.deepEqual([(await readWorkspaces()).maxCalls,(await readWorkspaces()).parallelRuns],[40,4],'both in one save');
+});
+test('run places: runs in progress and runs without a confirmed cleanup each hold one; a start beyond the limit is refused',()=>{
+ const {claimFactoryExecution}=require('../dist/factory/execution-owner'),root=path.join(dir,'factory-workspaces');
+ const run=(n,files)=>{const d=path.join(root,`${String(n).padStart(8,'0')}-0000-4000-8000-000000000000`);fs.mkdirSync(path.join(d,'work'),{recursive:true});fs.writeFileSync(path.join(d,'request.json'),'{}');for(const [f,v] of Object.entries(files))fs.writeFileSync(path.join(d,f),JSON.stringify(v));};
+ run(1,{'work/result.json':{status:'completed'}});run(2,{'exit.json':{code:0}});
+ run(3,{});run(4,{'exit.json':{code:null},'work/resources.json':{}});
+ assert.throws(()=>claimFactoryExecution('a',2),/All run places are in use/,'one going, one not cleaned up: 2 of 2 held');
+ const release=claimFactoryExecution('a',3);assert.throws(()=>claimFactoryExecution('b',3),/All run places are in use/);
+ release();const again=claimFactoryExecution('b',3);again();
 });
 test('execution refuses invalid input, unauthenticated starts and unknown cancellations',async()=>{
  const {startWorkspace,cancelWorkspace}=require('../dist/factory/workspace');

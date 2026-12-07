@@ -104,7 +104,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
     <p className="inbox-request">{thread.request}</p>
     <ol className="inbox-events">{thread.events.map((event, index) => <Entry key={event.id} event={event} showOutsideActions={index > lastStartedIndex} openWorkflow={openWorkflow} />)}</ol>
     {thread.status === 'queued' && thread.waitingFor && <p className="inbox-waiting small" role="status">
-      Queued behind <strong>{thread.waitingFor.workflowName}</strong> (run {thread.waitingFor.id.slice(0, 8)}). Starts automatically when it ends.</p>}
+      Waiting for a free run place ({thread.waitingFor.runs.length} of {thread.waitingFor.places} in use{thread.waitingFor.runs.length ? `: ${thread.waitingFor.runs.map(r => r.workflowName).join(', ')}` : ''}). Starts automatically when one is free.</p>}
     {error && <p role="alert">{error}</p>}
     <div className="factory-run-actions">
       {RETRY.includes(thread.status) && <button className="btn btn-primary" type="button" disabled={busy} onClick={act(() => retryInbox(id))}>Retry</button>}
