@@ -184,7 +184,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
       child.once('error', () => done(1)); child.once('close', done);
     });
     jobs.set(request.id, { stopped, cancel: () => { cancelled = true; child.kill('SIGTERM'); } });
-    if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(() => console.error('Workspace result could not be reported.'));
+    if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(error => console.error('Workspace result could not be reported:', error instanceof Error ? error.message : error));
     void stopped.then(() => { if (!stopping) for (const listener of stopListeners) listener(); });
     return view(request);
   } finally { release?.(); starting = false; }
