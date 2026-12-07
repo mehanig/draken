@@ -225,3 +225,22 @@ test('a block that runs another workflow names it and opens it; calls that go in
   await page.getByRole('button', { name: 'Exit full screen' }).click(); await expect(page.locator(`#workflow-${pr} .graph-canvas-wrap`)).not.toHaveClass(/is-full/);
   await expect(page.locator(`#workflow-${pr} details.factory-workflow`)).toHaveAttribute('open', '');
 });
+
+test('a workflow shows repository changes waiting to be applied, and an out-of-date workflow cannot run', async ({ page }) => {
+  const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
+  const ready = (extra: object) => ({ status: 'ready', path: '/w.dot', revision: 'r', outside: [], calls: {}, change: '', updating: false,
+    value: { start: 'build', tasks: 2, mainPath: ['build'], blocks: [block('build', 'Build binaries')], edges: [{ from: 'build', to: 'done', kind: 'main', when: '', support: 2 }] }, ...extra });
+  const named = (id: string, purpose: string, graph: any) => ({ ...proposal, id, graph, decision: { ...proposal.decision, assessment: { ...proposal.decision.assessment, workflow: { ...proposal.decision.assessment.workflow, purpose } } } });
+  const release = 'd'.repeat(64), legacy = 'e'.repeat(64);
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [
+    named(release, 'Release the package', ready({ pendingChanges: [{ fact: 'Releases no longer build Rust binaries; the library comes from npm.', reason: 'This step builds the removed binaries.' }] })),
+    named(legacy, 'Deploy the old service', ready({ outOfDate: 'The service was retired; the repository no longer deploys it.' })) ] } }));
+  await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory');
+  const first = page.locator(`#workflow-${release}`); await first.locator('.factory-workflow-summary').click();
+  await expect(first.getByRole('status').filter({ hasText: 'Updates at the next preparation' })).toContainText('Releases no longer build Rust binaries; the library comes from npm. This step builds the removed binaries.');
+  await expect(first.locator('.factory-workflow-status')).not.toHaveText('Can’t run');
+  const second = page.locator(`#workflow-${legacy}`); await second.locator('.factory-workflow-summary').click();
+  await expect(second.locator('.factory-workflow-status')).toHaveText('Can’t run');
+  await expect(second.getByRole('alert')).toHaveText('Out of date: The service was retired; the repository no longer deploys it. Runs cannot start until its blocks are relearned.');
+  await expect(second.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
+});

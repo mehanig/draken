@@ -41,7 +41,7 @@ afterEach(() => {
 
 test('additive migration creates process and saved-enrichment tables and is repeatable', () => {
   initProcessSchema(store);
-  assert.deepEqual(store.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(x => x.name), ['episode_extractions', 'episode_memberships', 'episode_reconstructions', 'episode_revisions', 'preparation_errors', 'process_extractions', 'work_episodes', 'workflow_consolidation_batches', 'workflow_consolidation_members', 'workflow_consolidations', 'workflow_discoveries', 'workflow_enrichments', 'workflow_graph_requests', 'workflow_graphs', 'workflow_launch_requests', 'workflow_requests']);
+  assert.deepEqual(store.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(x => x.name), ['episode_extractions', 'episode_memberships', 'episode_reconstructions', 'episode_revisions', 'preparation_errors', 'process_extractions', 'repository_commits', 'repository_reads', 'work_episodes', 'workflow_block_vectors', 'workflow_changes', 'workflow_consolidation_batches', 'workflow_consolidation_members', 'workflow_consolidations', 'workflow_discoveries', 'workflow_enrichments', 'workflow_graph_requests', 'workflow_graphs', 'workflow_launch_requests', 'workflow_out_of_date', 'workflow_requests']);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='process_extractions'").get().n, 1);
   assert.equal(store.pragma('foreign_key_check').length, 0);
 });

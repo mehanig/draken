@@ -9,7 +9,7 @@ export { TASK_RECONSTRUCTION_PROMPT, reconstructTask, assembledTaskInput, recons
 export type { TaskFragment } from './reconstruction';
 export { TASK_REVIEW_PROMPT, reviewTaskReconstruction } from './reconstruction-review';
 export { CONSOLIDATION_PROMPT, consolidatedWorkflows } from './consolidation';
-export { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport, validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, renderGraphDot, parseGraphDot } from './graph';
+export { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport, validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, GRAPH_REPOSITORY_PROMPT, validateRepositoryUpdate, renderGraphDot, parseGraphDot } from './graph';
 export type { WorkflowGraph, GraphCounts } from './graph';
 
 export const PROCEDURE_RECIPE = 'procedure-observations-v1';
@@ -99,3 +99,4 @@ export function extractionMarkdown(value: ProcedureExtraction): string {
   lines.push('**Extraction limitations:**', ...value.limitations.map(item => `- ${esc(item)}`));
   return lines.join('\n');
 }
+export { processFile, COMMIT_FACTS_PROMPT, validateCommitFacts, FACT_MATCH_PROMPT, validateFactMatches, type CommitInput } from './repository';

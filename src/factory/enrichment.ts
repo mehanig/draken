@@ -6,7 +6,7 @@ import { digest } from '../sync/normalize';
 import { readDiscovery, readProposal, discoveryFromProposal } from './discovery';
 import { saveWorkflowDisplay } from './display-store';
 import { COMPARISON_FORMAT } from './learning-store';
-import { proposeEnrichment, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
+import { proposeEnrichment, enrich, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
 
 const recipe = digest(ENRICHMENT_PROMPT);
 type PreparationOwner = { table: 'sync_runs' | 'background_runs'; id: number };
@@ -15,6 +15,17 @@ function latest(workflow: Discovery): Row | undefined {
   // Keep saved guidance and failures usable; prompt changes do not authorize another paid attempt.
   return getDb().prepare('SELECT id,status,output_json,run_id,run_table FROM workflow_enrichments WHERE workflow_id=? AND revision=? AND policy_version=? AND recipe_version IN (?,?,?) ORDER BY id DESC LIMIT 1')
     .get(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, 'a3c97f4b71be8bf0f153873a65a652ca9cbf72ea6e28e62056591a99fecba823', 'd22b1e41000f840fc718758f6fca803e9acbb1fe821400b64d07b4b5c410e22d') as Row | undefined;
+}
+/** Guidance with some steps rewritten (after a repository change), checked like any enrichment. Returns a save function, so the caller
+ * can check everything before saving anything. */
+export function reviseGuidance(workflow: Discovery, current: Enrichment, steps: { step: number; approach: string; checks: string[] }[], owner: PreparationOwner): () => void {
+  const changed = new Map(steps.map(s => [s.step, s]));
+  const revised = enrich(workflow, { ...current.guidance, steps: current.guidance.steps.map(s => changed.get(s.step) || s) });
+  return () => {
+    const at = new Date().toISOString();
+    getDb().prepare(`INSERT INTO workflow_enrichments(workflow_id,revision,policy_version,recipe_version,model,run_id,run_table,status,output_json,created_at,completed_at)
+      VALUES (?,?,?,?,'repository-update',?,?,'completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, owner.id, owner.table, JSON.stringify(revised), at, at);
+  };
 }
 /** Reuse saved guidance and attempt status. Reading never starts inference. */
 export function savedEnrichment(workflow: Discovery): SavedEnrichment {

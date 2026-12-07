@@ -12,6 +12,7 @@ import { pendingWorkflows } from '../factory/learning-store';
 import { prepareCachedProcesses } from '../factory/prepare';
 import { prepareEnrichment, prepareDiscoveredEnrichments, requireEnrichment } from '../factory/enrichment';
 import { pendingWorkflowGraphs, prepareWorkflowGraphs } from '../factory/graph-store';
+import { pendingRepositoryChanges, readRepositoryChanges, pendingFactMatches, matchRepositoryChanges } from '../factory/repository-changes';
 import { modelCall } from './model-call';
 
 import { preparationOperation, preparationErrorCount, preparationRetryPending, retryPreparationErrors, takeProcessRetry, failedProcessLeaves, isPreparationLimit, recordPreparationError, finishPreparationRetries } from './preparation-errors';
@@ -20,7 +21,7 @@ const operations: Record<string, string> = {
   select_workflow_candidates: 'Workflow selection', compare_workflow_identity: 'Workflow comparison',
   reconstruct_task: 'Task reconstruction', review_task_reconstruction: 'Task reconstruction review',
   prepare_workflow_process: 'Workflow extraction', enrich_workflow: 'Workflow preparation',
-  group_workflow_blocks: 'Workflow graph learning', draw_workflow_graph: 'Workflow graph learning',
+  group_workflow_blocks: 'Workflow graph learning', draw_workflow_graph: 'Workflow graph learning', read_commit_facts: 'Repository changes', match_repository_fact: 'Repository changes',
   place_workflow_tasks: 'Workflow graph update', amend_workflow_graph: 'Workflow graph update',
   sources: 'Original history check', finalization: 'Completing preparation',
 };
@@ -135,7 +136,7 @@ export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void)
       const key = summaryPreparationKey(input) + (input.items.length ? '' : digest(JSON.stringify(db.prepare("SELECT id FROM process_extractions WHERE kind='summary' AND status='completed' AND json_extract(source_dependencies_json,'$.format')='summary-workflows-v1' ORDER BY id").all())));
       const receipt = matching(key);
       const summariesReady = !!receipt && receipt.stage !== 'Completed with errors' && cacheIntact(receipt.cache_receipt_json);
-      const pending = () => pendingWorkflows() || pendingWorkflowGraphs() || preparationRetryPending();
+      const pending = () => pendingWorkflows() || pendingWorkflowGraphs() || preparationRetryPending() || pendingRepositoryChanges() || pendingFactMatches();
       if ((summariesReady || receipt?.stage === 'Completed with errors') && !pending()) return;
       if (!input.items.length && !pending()) return;
       check();
@@ -185,6 +186,14 @@ export async function warmSummaryCache(signal: AbortSignal, onWork?: () => void)
         check(); step((payload as { task?: string }).task || 'group_workflow_blocks');
         return modelCall(payload, system, { models: input.models, runId: run!.id, table: 'background_runs', final: true, signal: controller.signal });
       }, controller.signal));
+      check();
+      // A cheap model reads new commits for changes to how work is done, so saved workflows can be kept current.
+      step('read_commit_facts');
+      const cheap = (payload: unknown, system: string) => { check(); return modelCall(payload, system, { models: input.models, runId: run!.id, table: 'background_runs', signal: controller.signal }); };
+      await preparationOperation(run.id, 'repository-batch', key, controller.signal, async () => {
+        await readRepositoryChanges(run!.id, cheap, controller.signal);
+        step('match_repository_fact'); await matchRepositoryChanges(run!.id, cheap, controller.signal);
+      });
       check();
       step('finalization');
       if (JSON.stringify(defaultModels()) !== JSON.stringify(input.models)) { controller.abort(); throw new Error('Models changed'); }
