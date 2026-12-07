@@ -45,7 +45,7 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
       <span><i className="legend-box outside" />outside action</span><span><i className="legend-box call" />runs another workflow (click to open)</span><span>n/N: past tasks that took the arrow</span>
       {saved.notRun && <span><i className="legend-box changed" />new or updated, not run yet</span>}
       </div>
-      {saved.notRun && <p className="small workflow-graph-not-run" role="status">{saved.notRun.sinceRun ? 'Changed since its last run' : 'Changed and not run yet'}: {[
+      {saved.notRun && <p className="small workflow-graph-not-run" role="status">Changed since its last run: {[
         saved.notRun.added.length ? `${saved.notRun.added.length} new` : '', saved.notRun.updated.length ? `${saved.notRun.updated.length} updated` : '',
         saved.notRun.removed.length ? `removed: ${saved.notRun.removed.join(', ')}` : ''].filter(Boolean).join(' · ')}.</p>}
       </div>

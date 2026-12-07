@@ -257,7 +257,7 @@ test('a workflow corrected after a repository change says so at the top of its c
 test('blocks changed since the last run are marked new or updated in the graph, with what was removed, until a run uses them', async ({ page }) => {
   const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
   const graph = { status: 'ready', path: '/w.dot', revision: 'r3', outside: [], calls: {}, updating: false, change: 'After repository changes: The Rust binary became an npm library.',
-    notRun: { sinceRun: true, added: ['package'], updated: [{ id: 'prepare', before: 'Prepare the Rust release.' }], removed: ['Install Rust toolchain', 'Attach binaries'] },
+    notRun: { added: ['package'], updated: [{ id: 'prepare', before: 'Prepare the Rust release.' }], removed: ['Install Rust toolchain', 'Attach binaries'] },
     value: { start: 'prepare', tasks: 2, mainPath: ['prepare', 'package', 'publish'], blocks: [block('prepare', 'Prepare release'), block('package', 'Build the npm package'), block('publish', 'Publish')],
       edges: [{ from: 'prepare', to: 'package', kind: 'main', when: '', support: 0 }, { from: 'package', to: 'publish', kind: 'main', when: '', support: 0 }, { from: 'publish', to: 'done', kind: 'main', when: '', support: 2 }] } };
   await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph }] } }));
