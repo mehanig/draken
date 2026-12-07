@@ -67,9 +67,12 @@ export function pickUp(id: number): void {
     }
   })().catch(error => {
     if (stopping) return;
-    if (controller.signal.aborted) { addEvent(id, 'factory', 'cancelled', 'Cancelled while choosing a workflow.', {}, usage); setStatus(id, 'cancelled'); return; }
-    addEvent(id, 'factory', 'failed', `Choosing a workflow failed: ${cleanText(error instanceof Error ? error.message : String(error), 2000)}`, raw ? { note: cleanText(raw, 4000) } : {}, usage);
-    setStatus(id, 'failed');
+    // Recording the outcome can itself fail; that is logged, and the message is marked interrupted at the next start, never a server crash.
+    try {
+      if (controller.signal.aborted) { addEvent(id, 'factory', 'cancelled', 'Cancelled while choosing a workflow.', {}, usage); setStatus(id, 'cancelled'); return; }
+      addEvent(id, 'factory', 'failed', `Choosing a workflow failed: ${cleanText(error instanceof Error ? error.message : String(error), 2000)}`, raw ? { note: cleanText(raw, 4000) } : {}, usage);
+      setStatus(id, 'failed');
+    } catch (failure) { console.error(`Inbox message ${id}: the selection outcome could not be recorded:`, failure instanceof Error ? failure.message : failure); }
   }).finally(() => selecting.delete(id));
 }
 

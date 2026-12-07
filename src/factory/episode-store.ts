@@ -121,9 +121,10 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
         SELECT 1 FROM episode_extractions l JOIN episode_reconstructions r ON r.current_extraction=l.extraction_id AND r.current_fragment=l.fragment_key
         WHERE l.episode_id=e.id AND r.status='completed' AND json_extract(r.output_json,'$.status')='uncertain'))
         AND NOT EXISTS (SELECT 1 FROM episode_extractions l JOIN episode_memberships m ON m.extraction_id=l.extraction_id AND m.fragment_key=l.fragment_key WHERE l.episode_id=e.id)))
-      ORDER BY e.rowid DESC`).iterate(current.id) as Iterable<{ id: string; assembly: string }>;
+      ORDER BY e.rowid DESC`).all(current.id) as { id: string; assembly: string }[];
     let scanned = 0;
-    // Error writes must wait until the SQLite read iterator is closed.
+    // Candidates are read in full first (a few thousand ids): a read cursor kept open across the waits below would make every other
+    // query on this connection fail with "connection is busy".
     const contextErrors: { id: string; error: unknown }[] = [];
     try { for (const candidate of candidates) {
       if (groups.length === 24 || parents.length === 64) break;

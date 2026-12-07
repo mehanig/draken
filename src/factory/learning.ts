@@ -98,10 +98,11 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
       JOIN episode_extractions l ON l.episode_id=e.id JOIN process_extractions p ON p.id=l.extraction_id
       WHERE e.assembly='reconciled' AND e.superseded_by IS NULL AND e.id<>? AND
       (e.rowid<(SELECT rowid FROM work_episodes WHERE id=?) OR e.learning_status='completed')
-      GROUP BY e.id ORDER BY e.rowid DESC`).iterate(current.episode, current.episode) as Iterable<Episode & { workspace: string }>;
+      GROUP BY e.id ORDER BY e.rowid DESC`).all(current.episode, current.episode) as (Episode & { workspace: string })[];
     const parents: EpisodeParent[] = [{ episode: current.episode, revision: current.revision }], inputs = [first.input], identities = [first.identity];
     let scanned = 0;
-    // Error writes must wait until the SQLite read iterator is closed.
+    // Candidates are read in full first: a read cursor kept open across the waits below would make every other query on this
+    // connection fail with "connection is busy".
     const contextErrors: { candidate: Episode; error: unknown }[] = [];
     try { for (const candidate of candidates) {
       if (parents.length === 25) break;
