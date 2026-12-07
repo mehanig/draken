@@ -871,3 +871,19 @@ test('deployed v3 recursive MIDPOINT leaves recover by exact keys, including the
     assert.equal(calls().length, 0);
   } finally { LUNA_BATCH.plannedRequestTokens = limit; }
 });
+
+test('reading saved snapshots leaves the database usable for other work between its waits', async () => {
+  const db = getDb();
+  const sync = db.prepare("INSERT INTO syncs(status,created_at) VALUES('completed',?)").run(new Date().toISOString()).lastInsertRowid;
+  const insert = db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES(?,?,?)');
+  db.transaction(() => { for (let i = 0; i < 2500; i++) insert.run(sync, `e${i}`, JSON.stringify({ session_id: 'other' })); })();
+  const { ReusableLeaves } = require('../dist/sync/reusable-leaves');
+  const leaves = new ReusableLeaves(db);
+  let writes = 0;
+  const reading = leaves.snapshots(new Set(['missing']), new AbortController().signal);
+  // Other work (requests, the Inbox) writes while the reading waits between pages.
+  for (let i = 0; i < 3; i++) { await new Promise(resolve => setImmediate(resolve)); db.prepare("UPDATE syncs SET briefing=? WHERE id=?").run(`w${i}`, sync); writes++; }
+  assert.deepEqual(await reading, []);
+  assert.equal(writes, 3);
+  leaves.close();
+});

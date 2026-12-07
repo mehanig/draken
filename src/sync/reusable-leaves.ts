@@ -123,6 +123,23 @@ export class ReusableLeaves {
     await new Promise<void>(resolve => setImmediate(resolve));
     if (signal.aborted) throw new Error('Generation cancelled');
   }
+  /** One saved sync item: grouped by sync and session when its session is relevant; an unreadable one marks its session invalid. */
+  private addSnapshotRow(row: { sync_id: number; evidence_json: string }, relevant: Set<string>, groups: Map<number, Map<string, Evidence[]>>,
+    invalid: Map<number, Set<string>>, ids?: Set<number>): void {
+    if (ids && !ids.has(row.sync_id)) return;
+    let metadata;
+    try { metadata = JSON.parse(row.evidence_json); } catch { return; }
+    if (!relevant.has(metadata.session_id)) return;
+    if (!groups.has(row.sync_id)) groups.set(row.sync_id, new Map());
+    const group = groups.get(row.sync_id)!, item = this.historical(row.evidence_json);
+    if (!item) {
+      if (!invalid.has(row.sync_id)) invalid.set(row.sync_id, new Set());
+      invalid.get(row.sync_id)!.add(metadata.session_id);
+    } else {
+      if (!group.has(item.session_id)) group.set(item.session_id, []);
+      group.get(item.session_id)!.push(item);
+    }
+  }
   /** Read only frozen inputs, never getSync (which also performs unrelated
    * presentation/accounting work). Unavailable sessions need not poison others. */
   async snapshots(relevant: Set<string>, signal: AbortSignal, ids?: Set<number>): Promise<{ id: number; items: Evidence[]; context: Evidence[] }[]> {
@@ -130,26 +147,18 @@ export class ReusableLeaves {
       .map(row => [row.id, row.context_json]));
     const groups = new Map<number, Map<string, Evidence[]>>();
     const invalid = new Map<number, Set<string>>();
-    let count = 0;
-    for (const row of this.db.prepare('SELECT sync_id,evidence_json FROM sync_items ORDER BY sync_id,rowid').iterate() as Iterable<{ sync_id: number; evidence_json: string }>) {
-      if (++count % 128 === 0) await this.yield(signal);
-      if (ids && !ids.has(row.sync_id)) continue;
-      let metadata;
-      try { metadata = JSON.parse(row.evidence_json); } catch { continue; }
-      if (!relevant.has(metadata.session_id)) continue;
-      if (!groups.has(row.sync_id)) groups.set(row.sync_id, new Map());
-      const group = groups.get(row.sync_id)!;
-      const item = this.historical(row.evidence_json);
-      if (!item) {
-        if (!invalid.has(row.sync_id)) invalid.set(row.sync_id, new Set());
-        invalid.get(row.sync_id)!.add(metadata.session_id);
-      } else {
-        if (!group.has(item.session_id)) group.set(item.session_id, []);
-        group.get(item.session_id)!.push(item);
-      }
+    // Read in pages and wait only between them: a read cursor kept open across a wait makes every other query on this
+    // connection (requests, the Inbox, other preparation) fail with "connection is busy".
+    const page = this.db.prepare('SELECT rowid id,sync_id,evidence_json FROM sync_items WHERE rowid>? ORDER BY rowid LIMIT 1000');
+    for (let last = 0; ;) {
+      const rows = page.all(last) as { id: number; sync_id: number; evidence_json: string }[];
+      if (!rows.length) break;
+      last = rows[rows.length - 1].id;
+      for (const row of rows) this.addSnapshotRow(row, relevant, groups, invalid, ids);
+      await this.yield(signal);
     }
     const result = [];
-    for (const [id, sessions] of groups) {
+    for (const [id, sessions] of [...groups].sort((a, b) => a[0] - b[0])) {
       const context: Evidence[] = [];
       try {
         for (const value of JSON.parse(contexts.get(id) || '[]')) {
