@@ -19,14 +19,18 @@ export function useFactoryWorkspaces() {
   return { data, error, refresh };
 }
 export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof useFactoryWorkspaces> }) {
-  const [limit, setLimit] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const [limit, setLimit] = useState(''), [parallel, setParallel] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false);
   useEffect(() => { if (state.data) setLimit(state.data.maxCalls === null ? '' : String(state.data.maxCalls)); }, [state.data?.maxCalls]);
+  useEffect(() => { if (state.data) setParallel(String(state.data.parallelRuns)); }, [state.data?.parallelRuns]);
   if (!state.data?.agentAvailable) return null;
   return <details><summary>Execution settings</summary><form className="factory-run-form" onSubmit={async event => {
     event.preventDefault(); setSaving(true); setError('');
-    try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
-  }}><label>Model call limit per run<input className="input" type="number" min={1} step={1} placeholder="No limit" value={limit} onChange={event => setLimit(event.target.value)} /></label><button type="submit" disabled={saving}>Save</button></form>
-    <p className="muted small">Applies to new runs. Leave empty for no limit.</p>{error && <p role="alert">{error}</p>}
+    try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null, Number(parallel)); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
+  }}><label>Model call limit per run<input className="input" type="number" min={1} step={1} placeholder="No limit" value={limit} onChange={event => setLimit(event.target.value)} /></label>
+    <label>Runs at the same time<input className="input" type="number" min={1} max={100} step={1} required value={parallel} onChange={event => setParallel(event.target.value)} /></label>
+    <button className="btn btn-secondary" type="submit" disabled={saving}>Save</button></form>
+    <p className="muted small">Applies to new runs. Leave the call limit empty for no limit. Each run has its own container and runs its own checks; more at once means more load on this machine.</p>
+    {error && <p role="alert">{error}</p>}
   </details>;
 }
 export function FactoryWorkspace({ state, workflowId, aliases = [], repository, inputs, outside = [], onAllRuns }: { state: ReturnType<typeof useFactoryWorkspaces>; workflowId: string; aliases?: string[]; repository: string; inputs?: Guidance['inputs']; outside?: { id: string; label: string }[]; onAllRuns: () => void }) {

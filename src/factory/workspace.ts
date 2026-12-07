@@ -24,11 +24,18 @@ const validId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0
 const entry = path.resolve(__dirname, '../../scripts/factory-workspace.cjs');
 function read<T>(file: string): T | undefined { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as T; } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw error; } }
 function save(file: string, value: unknown) { const fd = fs.openSync(file, 'wx', 0o600); try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
+/** How many runs may go at the same time when not set. */
+const PARALLEL_RUNS = 12;
 export function saveExecutionSettings(body: unknown): void {
-  const value = body as {maxCalls?: unknown} | null;
-  if (!value || Object.keys(value).length !== 1 || (value.maxCalls !== null && (!Number.isInteger(value.maxCalls) || Number(value.maxCalls) < 1))) throw new HttpError(400, 'Model call limit must be empty (no limit) or a whole number of at least 1.');
-  if (value.maxCalls === null) getDb().prepare("DELETE FROM sync_settings WHERE key='factory_max_calls'").run();
-  else getDb().prepare("INSERT INTO sync_settings(key,value) VALUES ('factory_max_calls',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(value.maxCalls));
+  const value = body as {maxCalls?: unknown; parallelRuns?: unknown} | null;
+  if (!value || !Object.keys(value).length || Object.keys(value).some(key => !['maxCalls', 'parallelRuns'].includes(key))) throw new HttpError(400, 'Send maxCalls and/or parallelRuns.');
+  if ('maxCalls' in value && value.maxCalls !== null && (!Number.isInteger(value.maxCalls) || Number(value.maxCalls) < 1)) throw new HttpError(400, 'Model call limit must be empty (no limit) or a whole number of at least 1.');
+  if ('parallelRuns' in value && (!Number.isInteger(value.parallelRuns) || Number(value.parallelRuns) < 1 || Number(value.parallelRuns) > 100)) throw new HttpError(400, 'Runs at the same time must be a whole number from 1 to 100.');
+  const db = getDb(), put = db.prepare('INSERT INTO sync_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
+  db.transaction(() => {
+    if ('maxCalls' in value) { if (value.maxCalls === null) db.prepare("DELETE FROM sync_settings WHERE key='factory_max_calls'").run(); else put.run('factory_max_calls', String(value.maxCalls)); }
+    if ('parallelRuns' in value) put.run('factory_parallel_runs', String(value.parallelRuns));
+  })();
 }
 function config() {
   const repository = process.env.DRAKEN_WORKSPACE_REPO || '';
@@ -38,7 +45,8 @@ function config() {
   const saved = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get() as {value: string} | undefined;
   const maxCalls = saved ? Number(saved.value) : null;
   if (maxCalls !== null && (!Number.isInteger(maxCalls) || maxCalls < 1)) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
-  return { maxCalls, repository, location, available: !!available, agentAvailable: !!available && !!process.env.DRAKEN_FACTORY_PI_SDK && fs.existsSync(process.env.DRAKEN_FACTORY_PI_SDK) };
+  const parallel = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_parallel_runs'").get() as {value: string} | undefined;
+  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repository, location, available: !!available, agentAvailable: !!available && !!process.env.DRAKEN_FACTORY_PI_SDK && fs.existsSync(process.env.DRAKEN_FACTORY_PI_SDK) };
 }
 function requests(): Request[] {
   return fs.existsSync(root()) ? fs.readdirSync(root()).filter(validId).map(id => read<Request>(path.join(root(), id, 'request.json'))).filter((r): r is Request => !!r).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
@@ -71,7 +79,7 @@ function belongsToRepository(request: Request, repository: string): boolean {
 }
 export async function readWorkspaces(): Promise<WorkspacePage> {
   const settings = config(), runs = settings.location ? requests().filter(r => belongsToRepository(r, settings.location!.path)).slice(0, 10).map(view) : [];
-  return { maxCalls: settings.maxCalls, available: settings.available, agentAvailable: settings.agentAvailable, repository: settings.location?.path || '', runs };
+  return { maxCalls: settings.maxCalls, parallelRuns: settings.parallelRuns, available: settings.available, agentAvailable: settings.agentAvailable, repository: settings.location?.path || '', runs };
 }
 /** The workflow's purpose, from its saved display record (also for older IDs a consolidated workflow replaced). */
 function workflowName(id?: string): string {
@@ -182,9 +190,8 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
       if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls || (prior.graphRevision !== undefined && prior.graphRevision !== runGraph.revision) || JSON.stringify(prior.allow || []) !== JSON.stringify(allow) || prior.continueFrom !== continued?.run) throw new HttpError(409, 'Run request ID already used.');
       return view(prior);
     }
-    if (jobs.size || existing.some(r => ['running', 'interrupted'].includes(view(r).status))) throw new HttpError(409, 'A workspace is running or needs cleanup.');
     check();
-    release = claimFactoryExecution(input.requestId);
+    release = claimFactoryExecution(input.requestId, settings.parallelRuns);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
     const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, repository: settings.location!.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
     if (continued) fs.writeFileSync(path.join(dir, 'continue.patch'), continued.patch, { mode: 0o600, flag: 'wx' });

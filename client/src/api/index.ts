@@ -30,7 +30,7 @@ export const factoryWorkspaces = (signal?: AbortSignal) => request<WorkspacePage
 export const factoryRuns = (before?: string, signal?: AbortSignal) => request<RunsPage>(`/factory/workspaces/runs${before ? `?before=${encodeURIComponent(before)}` : ''}`, 'GET', undefined, signal);
 export const factoryRun = (id: string, signal?: AbortSignal) => request<RunDetail>(`/factory/workspaces/${encodeURIComponent(id)}`, 'GET', undefined, signal);
 export const workspaceLog = (id: string) => request<{ text: string }>(`/factory/workspaces/${encodeURIComponent(id)}/log`);
-export const saveFactoryExecutionSettings = (maxCalls: number | null) => request<void>('/factory/workspaces/settings', 'POST', { maxCalls });
+export const saveFactoryExecutionSettings = (maxCalls: number | null, parallelRuns: number) => request<void>('/factory/workspaces/settings', 'POST', { maxCalls, parallelRuns });
 export const runWorkspace = (ref: string, requestId: string, workflow: { workflowId: string; inputs: Record<string, string>; allow: string[] }) => request<WorkspaceRun>('/factory/workspaces', 'POST', { ref, requestId, ...workflow });
 export const rebuildWorkflowGraph = (id: string) => request<void>(`/factory/${id}/graph/rebuild`, 'POST');
 export const cancelWorkspace = (id: string) => request<void>(`/factory/workspaces/${encodeURIComponent(id)}/cancel`, 'POST');

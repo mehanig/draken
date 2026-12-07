@@ -21,4 +21,4 @@ export type RunDetail = ListedRun & {
   /** While the run is going: the block it is in, since when, and the agent's latest action (times are absent for runs recorded before they were kept). */
   current: { id: string; label: string; startedAt: string | null; tool: string | null; action: string | null; actionAt: string | null } | null;
 };
-export interface WorkspacePage { maxCalls: number | null; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }
+export interface WorkspacePage { maxCalls: number | null; parallelRuns: number; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }

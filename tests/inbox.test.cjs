@@ -9,7 +9,7 @@ const {HttpError}=require('../dist/errors');
 const workspace=require('../dist/factory/workspace'),original={...workspace};
 const inbox=require('../dist/inbox');
 const before='2026-01-08T00:00:00.000Z';
-let root,db,cache,index,prior,read,search,control,server,started,stopListener,cancelled,busy;
+let root,db,cache,index,prior,read,search,control,server,started,stopListener,cancelled,busy,places;
 const write=()=>fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
 const calls=()=>fs.existsSync(process.env.DRAKEN_TEST_CALL_LOG)?fs.readFileSync(process.env.DRAKEN_TEST_CALL_LOG,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
 beforeEach(async()=>{
@@ -28,11 +28,12 @@ beforeEach(async()=>{
  control={evidencePlan:{scope:'project',sessions:[],query:'parser compatibility bug regression',kind:'sources',recent:false,action:'create_workflow'}};write();
  // A real saved, Ready workflow, created from history through chat as users do.
  await generateReply(syncId,'Make a reusable workflow from that parser bug fix, ending at a review-ready PR.',randomUUID());
- started=[];cancelled=[];busy=false;
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:started.map(x=>x.run)});
+ started=[];cancelled=[];busy=false;places=12;
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,parallelRuns:places,runs:started.map(x=>x.run)});
  workspace.startWorkspace=async(body,token,options)=>{
-  if(busy)throw new HttpError(409,'A workspace is running or needs cleanup.');
   const prior=started.find(x=>x.body.requestId===body.requestId);if(prior)return prior.run;
+  // Like the real start: refused when every run place is taken.
+  if(busy||started.filter(x=>x.run.status==='running').length>=places)throw new HttpError(409,'All run places are in use.');
   const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,token,run,options});return run;};
  workspace.cancelWorkspace=id=>cancelled.push(id);
  workspace.readRun=async id=>{const s=started.find(x=>x.run.id===id);if(!s)throw new HttpError(404,'Run not found.');return {...s.run,workflowName:'Parser fix',blocks:[],graph:null,allow:[],costUsd:0.5};};
@@ -84,13 +85,16 @@ test('a question waits for the reply, and the reply runs selection again with th
  assert.equal(started[0].body.ref,'master');
  assert.throws(()=>inbox.reply(id,'Also add tests.'),/working on this message/);
 });
-test('messages wait in order while a run is active, show their place, and start automatically when any run ends',async()=>{
- start();busy=true;const a=send('First','Do first on main.');await settled(a,'queued');const b=send('Second','Do second on main.');await settled(b,'queued');
- assert.deepEqual(inbox.listMessages().items.map(m=>[m.title,m.place]),[['Second',2],['First',1]]);
- const thread=await inbox.readThread(a);assert.match(thread.events.at(-1).text,/Starts automatically/);
- busy=false;stopListener();await settled(a,'running');assert.equal(status(b),'queued');assert.equal(started.length,1);
- end(started[0],{status:'blocked',detail:'No token.'});await settled(b,'running');
- assert.equal(status(a),'blocked');assert.deepEqual(started.map(s=>s.body.workflowId),[workflowId(),workflowId()]);
+test('messages start while run places are free; the rest wait in order, show their place, and start when any run ends',async()=>{
+ start();places=1;const a=send('First','Do first on main.');await settled(a,'running');
+ const b=send('Second','Do second on main.');await settled(b,'queued');const c=send('Third','Do third on main.');await settled(c,'queued');
+ assert.deepEqual(inbox.listMessages().items.filter(m=>m.status==='queued').map(m=>[m.title,m.place]),[['Third',2],['Second',1]]);
+ const thread=await inbox.readThread(b);assert.match(thread.events.at(-1).text,/free run place\. Starts automatically/);
+ assert.deepEqual(thread.waitingFor,{places:1,runs:[{id:started[0].run.id,workflowName:'Parser fix'}]});
+ // More places: the next queued message starts without waiting for a run to end; the last still waits.
+ places=2;stopListener();await settled(b,'running');assert.equal(status(c),'queued');assert.equal(started.length,2);
+ end(started[0],{status:'blocked',detail:'No token.'});await settled(c,'running');
+ assert.equal(status(a),'blocked');assert.equal(started.filter(s=>s.run.status==='running').length,2);
 });
 test('Cancel works while choosing, while queued and while running',async()=>{
  start();control.taskDelays={select_workflow_run:1500};write();const choosing=send();await settled(choosing,'selecting');inbox.cancel(choosing);await settled(choosing,'cancelled');
