@@ -54,7 +54,7 @@ function AppContent() {
   if (!isAuthenticated) return <Login />;
   const match = /^\/syncs\/([1-9]\d*)(\/chat)?\/?$/.exec(path), id = match ? Number(match[1]) : null;
   return <div className="app-container">
-    <header className="header" ref={header}><a className="brand" href="/" onClick={event => linkClick(event, navigate, '/')} aria-label="Draken sync history"><img src="/favicon.png" alt="" /><div><strong>Draken</strong><span>Session sync</span></div></a>
+    <header className="header" ref={header}><a className="brand" href="/" onClick={event => linkClick(event, navigate, '/')} aria-label="Draken sync history"><img src="/favicon.png" alt="" /><div><strong>Draken</strong><span>Software factory</span></div></a>
       <button ref={menuButton} type="button" className="icon-button header-menu-button" aria-label="Menu" aria-expanded={menuOpen} aria-controls="header-navigation" onClick={() => setMenuOpen(open => !open)}>{menuOpen ? <X size={22} /> : <Menu size={22} />}</button>
       <nav id="header-navigation" aria-label="Main" className={`header-right${menuOpen ? ' is-open' : ''}`}>
         <a href="/inbox" onClick={event => linkClick(event, navigate, '/inbox')} aria-current={/^\/inbox(?:\/|$)/.test(path) ? 'page' : undefined}
