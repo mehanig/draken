@@ -54,9 +54,15 @@ The host creates a Docker workspace from the selected committed revision and its
 
 The committed `.draken/environment.json` chooses an approved pinned image, optional setup commands and optional suggested checks. Draken's own file uses Microsoft's Playwright image (Node 26 with Chromium, Firefox and WebKit installed), so runs can execute the browser tests; its Playwright version must match `@playwright/test` in `package.json` (1.64.1). The SQLite addon is downloaded prebuilt because the image has no compiler. Setup runs before the agent. **Checks, review, repair and delivery belong to the workflow**, not a fixed host-side baseline/patch-verification sequence. The agent receives the suggested checks and decides how they apply. Required checks must precede dependent delivery actions.
 
-One host-side Pi session executes the complete user-approved workflow, one block at a time. Its read/write/edit/bash tools run inside the container, with no host fallback. Any repository file may be edited, including tests, manifests, scripts and CI. Ordinary Git, HTTP, npm and other installed clients can push, create PRs, publish or deploy when those actions belong to the selected workflow. No action catalog or special PR/release executor exists.
+One Pi session executes the complete user-approved workflow, one block at a time. Pi itself runs inside the container, next to the checkout, and uses its own read/write/edit/bash tools there; Draken does not forward tool calls and there is no host fallback.
 
-The container uses normal Docker bridge networking, without application domain, destination or HTTP-method filters. Rootless Docker, non-root/read-only container roots, dropped capabilities and CPU/memory/PID limits remain. The repository volume and temporary directory are writable; host files and the Docker socket are not mounted. Containers share the host kernel and volumes have no disk quota. Network access can transmit repository data and reach services available through Docker.
+- **Pi in the image.** The first run builds an image with Pi on top of the environment's image (`npm ci` from `runtime/factory-pi`, which pins the exact Pi version). That build downloads Pi from npm and needs Node 22.19 or newer with npm in the base image. Later runs reuse it. `npm run factory:pi -- <version>` changes the pinned version; the next run builds the new image by itself.
+- **Model login.** The container gets only the provider's current access token, written into its temporary storage. It works for about an hour. Pi on the host keeps the refresh token and refreshes as usual; Draken writes each new access token into the running container, and the session picks it up. Code in the container can read that access token. The provider must be signed in to pi with OAuth (`/login`); an API-key login is refused with that reason.
+- **Records.** The agent's accounting, block results and session are written straight into the run's folder and into `draken-factory/<run-id>/` among the pi sessions. Both folders are mapped into the container and stay closed to other users; `setfacl` gives Draken's user and the container's user access.
+
+Any repository file may be edited, including tests, manifests, scripts and CI. Ordinary Git, HTTP, npm and other installed clients can push, create PRs, publish or deploy when those actions belong to the selected workflow. No action catalog or special PR/release executor exists.
+
+The container uses normal Docker bridge networking, without application domain, destination or HTTP-method filters. Rootless Docker, non-root/read-only container roots, dropped capabilities and CPU/memory/PID limits remain. The repository volume and temporary directory are writable. The only host folders mapped in are the two that hold this run's records; other host files and the Docker socket are not. Containers share the host kernel and volumes have no disk quota. Network access can transmit repository data and reach services available through Docker.
 
 ## Saved execution history
 
@@ -69,12 +75,14 @@ Runs and workflows are matched to the configured repository by its canonical pat
 - `DRAKEN_WORKSPACE_REPO`: the Git repository available for runs.
 - `DRAKEN_DOCKER_BIN`, `DRAKEN_DOCKER_HOST`: Docker CLI and local rootless socket.
 - `DRAKEN_WORKSPACE_ALLOWED_IMAGES`: JSON array of approved digest-pinned images.
-- `DRAKEN_FACTORY_PI_SDK`: qualified Pi SDK 1.4.0 `dist/index.js`.
+- `DRAKEN_FACTORY_PI_SDK`: `dist/index.js` of the pi SDK installed on this machine. Draken uses it to keep the model login fresh and to find installed skills; any version with `ModelRuntime.getAuth` works. The agent itself runs with the Pi in the run image.
+- `DRAKEN_FACTORY_PI_RUNTIME`: optional folder with a `package.json` and `package-lock.json` to install into run images instead of the packaged `runtime/factory-pi`.
+- `setfacl` (package `acl`) and an entry for Draken's user in `/etc/subuid`, which rootless Docker already requires.
 - `DRAKEN_WORKSPACE_REMOTE`: optional remote URL to configure as `origin` inside the workspace. Use a credential-free URL. Host Git configuration is not copied.
-- `DRAKEN_WORKSPACE_ENV_FILE`: optional private Docker-format environment file, explicitly supplied to the task container. Use it for workflow credentials and configuration, such as `GH_TOKEN`, registry settings or Git identity. Bash inherits the container environment. The host's ambient environment and Pi provider credentials are not automatically forwarded. Container inspection receipts omit environment values. Tools can use these credentials, so supply only credentials appropriate to the approved work; do not print them in command output.
+- `DRAKEN_WORKSPACE_ENV_FILE`: optional private Docker-format environment file, explicitly supplied to the task container. Use it for workflow credentials and configuration, such as `GH_TOKEN`, registry settings or Git identity. Bash inherits the container environment. The host's ambient environment is not forwarded. Container inspection receipts omit environment values. Tools can use these credentials, so supply only credentials appropriate to the approved work; do not print them in command output.
 - Model selection uses the normal final model: `DRAKEN_PI_FINAL_MODEL`, then `DRAKEN_PI_MODEL`, then `openai/gpt-6-astra`.
 
-The environment file remains required on the selected commit. Missing tools or credentials are specific prerequisites to report, not unsupported Factory action types. No automatic image inference or credential discovery occurs. The execution scripts are included in the package file list; execution still requires the above configuration and an installed qualified SDK.
+The environment file remains required on the selected commit. Missing tools or credentials are specific prerequisites to report, not unsupported Factory action types. No automatic image inference or credential discovery occurs. The execution scripts and the pinned Pi manifest are included in the package file list; execution still requires the above configuration.
 
 ## Results and ownership
 
@@ -82,9 +90,9 @@ The agent records checks and external outcome evidence in its session and report
 
 After execution/cancellation, the supervisor stops the task container and collects a binary patch using fresh Git metadata and a read-only mount. This preserves committed and uncommitted task edits relative to the starting commit; it is a receipt, not a second acceptance stage. There is no protected-filename rejection or automatic post-session verifier. External actions already performed are not undone by cancellation, and unknown outcomes must be inspected before retrying them.
 
-Source consent/revocation is checked before model/tool work and before serving saved source-derived content. Requests are durable and idempotent. One execution owner prevents overlapping runs and blocks starts when cleanup is uncertain; legacy receipts remain retained. Cancellation stops actual container processes. Failed collection retains the volume for inspection.
+Source consent/revocation is checked when a run starts, each time the agent starts a block, and before serving saved source-derived content; a run that is no longer allowed is stopped. Requests are durable and idempotent. One execution owner prevents overlapping runs and blocks starts when cleanup is uncertain; legacy receipts remain retained. Cancellation asks the agent to stop, so it records what it has, and removes the container if it has not ended in 15 seconds. Failed collection retains the volume for inspection.
 
-Provider requests are reserved durably and reconciled with usage; unknown usage is not zero. Automatic retries, compaction and cache warming are disabled. By default a run has no model-call limit and no overall time limit; Execution settings can set an optional call limit, saved with each new run. Use Cancel in Factory to stop a run. The four-minute limit per command, output/file limits and resource limits remain. Preparation has separate accounting; no background learning error is cleared implicitly.
+Provider requests are reserved durably and reconciled with usage; unknown usage is not zero. Automatic retries, compaction and cache warming are disabled. By default a run has no model-call limit and no overall time limit; Execution settings can set an optional call limit, saved with each new run. Use Cancel in Factory to stop a run. Setup commands keep their four-minute limit; the agent's own commands follow Pi's bash tool. Container resource limits remain. Preparation has separate accounting; no background learning error is cleared implicitly.
 
 ## Preparation and compatibility
 
@@ -96,7 +104,8 @@ Normal preparation and explicit enrichment use the existing owner, source checks
 
 - `src/factory-enrichment/`: portable contracts, saved guidance validation and task binding.
 - `src/factory/`: discovery/enrichment persistence, source checks, run settings and ownership.
-- `scripts/factory-workspace.cjs`: snapshot, setup, one agent session, patch collection and cleanup.
-- `scripts/factory-workspace/agent.cjs`: Pi tools, session and accounting; `tool.cjs`: container operations; `worker.cjs`: checkout/setup and patch collection.
+- `scripts/factory-workspace.cjs`: snapshot, images, container, model login, starting the runner, patch collection and cleanup.
+- `scripts/factory-workspace/runner.cjs`: runs in the container: the Pi session, the graph walk and accounting. `worker.cjs`: checkout/setup and patch collection, also in the container. `host-pi.cjs`: login and skill lookups with pi on the host.
+- `runtime/factory-pi/`: the Pi version installed into run images.
 
-The former checks-only CLI, baseline/fresh-verification runner, filename classifier and snapshot file-type bans have been removed. Tests cover ordinary networking, configured environment propagation without ambient host secrets, Git history/remote setup, edits to formerly forbidden files, blocked outcomes, source checks, accounting, cancellation and patch retention. Actual SDK protocol tests use simulated responses; Docker fixtures establish runtime mechanics, not real model task quality. Claim an external endpoint only when a real run supplies its evidence.
+The former checks-only CLI, baseline/fresh-verification runner, filename classifier and snapshot file-type bans have been removed. Tests cover ordinary networking, configured environment propagation without ambient host secrets, Git history/remote setup, edits to formerly forbidden files, blocked outcomes, source checks, accounting, cancellation and patch retention. `tests/factory-pi-contract-live.cjs` runs the runner against the real pinned Pi with scripted model answers; `tests/factory-agent-live.cjs` runs the whole path in real Docker with a stand-in Pi. Neither is in CI, and neither establishes real model task quality. Claim an external endpoint only when a real run supplies its evidence.

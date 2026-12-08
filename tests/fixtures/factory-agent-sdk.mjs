@@ -1,22 +1,31 @@
+// A stand-in for the pi SDK. The runner uses it the way it uses pi in the run image; on the host it serves the login and skill lookups.
 import fs from 'node:fs';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 export const SettingsManager={inMemory:value=>value};
-export const ModelRuntime={create:async()=>({getModel:()=>({id:'fixture',provider:'fixture'})})};
+// On the host: getAuth is where pi would refresh an expired login. In the container: authPath is the login file the run was given.
+export const ModelRuntime={create:async({authPath})=>({authPath,getModel:()=>({id:'fixture',provider:'fixture'}),settleCredentialWrites:async()=>{},
+ // Like pi: an expired login is replaced in the file (new access token, new refresh token) before it is used.
+ getAuth:async provider=>{
+  let all;try{all=JSON.parse(fs.readFileSync(authPath,'utf8'));}catch{return;}
+  const login=all[provider];if(login?.type!=='oauth'||login.expires>Date.now())return;
+  const next=value=>value.replace(/\d+$/,n=>String(Number(n)+1));
+  all[provider]={...login,access:next(login.access),refresh:next(login.refresh),expires:Date.now()+3600000};fs.writeFileSync(authPath,JSON.stringify(all));
+ }})};
 export const createExtensionRuntime=()=>({});
-export const SessionManager={create:(_cwd,dir)=>{fs.mkdirSync(dir,{recursive:true});return {getSessionId:()=> 'fixture-session',getSessionFile:()=>path.join(dir,'fixture.jsonl')};}};
-const factory=name=>(_cwd,options)=>({name,parameters:{type:'object',properties:{}},execute:async(_id,args)=>{
- if(!options?.operations)throw Error('Host fallback was invoked');
- // Like pi's read tool: an image type sends the bytes as an image, otherwise as text.
- if(name==='read'){const type=await options.operations.detectImageMimeType(args.path),bytes=await options.operations.readFile(args.path);return type?{image:type,bytes}:bytes;}
- if(name==='write')return options.operations.writeFile(args.path,args.content);
- if(name==='edit'){const old=await options.operations.readFile(args.path);return options.operations.writeFile(args.path,old.toString()+args.content);}
- throw Error('Unexpected built-in bash execution');
-}});
-export const createReadTool=factory('read'),createWriteTool=factory('write'),createEditTool=factory('edit'),createBashTool=factory('bash');
+export class DefaultResourceLoader{async reload(){}getSkills(){return {skills:[]};}}
+export const SessionManager={create:(_cwd,dir)=>{fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'fixture.jsonl');fs.writeFileSync(file,'{"type":"session"}\n');return {getSessionId:()=> 'fixture-session',getSessionFile:()=>file};}};
 export async function createAgentSession(options){
  if(options.settingsManager.compaction.enabled||options.settingsManager.retry.enabled||options.settingsManager.cacheWarming!=='off')throw Error('Automatic model work enabled');
  if(options.resourceLoader.getExtensions().extensions.length||options.resourceLoader.getAgentsFiles().agentsFiles.length)throw Error('Resource discovery enabled');
+ if(options.customTools)throw Error('The agent must use pi\'s own tools, not replacements');
+ // The run's login holds an access token and nothing that can renew it.
+ const login=JSON.parse(fs.readFileSync(options.modelRuntime.authPath,'utf8'));
+ if(Object.values(login).some(credential=>credential.type!=='oauth'||!credential.access||credential.refresh!=='kept-on-the-host'))throw Error('The run was given more than an access token');
  const listeners=[],controller=new AbortController();const active=options.tools;let answer='',prompts=0,blocked=false;
+ // Pi's own tools act directly on the files and shell where the session runs.
+ const write=(file,content)=>{const target=path.join(options.cwd,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);};
+ const bash=command=>execFileSync('bash',['-c',command],{cwd:options.cwd,stdio:'pipe'});
  const session={messages:[],agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
  prompt:async text=>{
   const first=++prompts===1,current=JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
@@ -27,17 +36,15 @@ export async function createAgentSession(options){
   for(let i=0;i<2;i++){
    await session.agent.streamFunction({},{});
    if(first&&i===0&&text.includes('"task":"fixture-edit-files"')){
-    for(const file of ['verify.cjs','package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])await options.customTools.find(t=>t.name==='write').execute('edit',{path:file,content:'changed by workflow\n'},controller.signal);
-    const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test "$WORKFLOW_TEST_TOKEN" = configured-for-worker && test "$(git rev-list --count HEAD)" = 2 && test "$(git remote get-url origin)" = https://github.com/mehanig/draken.git && git add . && git commit -qm "Workflow edits"'},controller.signal);if(result.isError)throw Error('Ordinary configured tools failed');
+    for(const file of ['verify.cjs','package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])write(file,'changed by workflow\n');
+    bash('test "$WORKFLOW_TEST_TOKEN" = configured-for-worker && test "$(git rev-list --count HEAD)" = 2 && test "$(git remote get-url origin)" = https://github.com/mehanig/draken.git && git add . && git commit -qm "Workflow edits"');
    }
-   if(first&&i===0&&text.includes('fixture-chat-execution')){
-    await options.customTools.find(t=>t.name==='write').execute('write',{path:'chat-launched.txt',content:'workflow started from conversation\n'},controller.signal);
-    const result=await options.customTools.find(t=>t.name==='bash').execute('check',{command:'test -f chat-launched.txt'},controller.signal);if(result.isError)throw Error('Chat launch marker check failed');
-   }
+   if(first&&i===0&&text.includes('fixture-chat-execution')){write('chat-launched.txt','workflow started from conversation\n');bash('test -f chat-launched.txt');}
    if(text.includes('"task":"fixture-cancel"')){
-    await options.customTools.find(t=>t.name==='write').execute('write',{path:'cancelled.txt',content:'retained before cancellation\n'},controller.signal);
-    for(const listener of listeners)listener({type:'tool_execution_start',toolName:'bash',toolCallId:'long-command'});
-    await options.customTools.find(t=>t.name==='bash').execute('long-command',{command:'sleep 240'},controller.signal);
+    write('cancelled.txt','retained before cancellation\n');
+    for(const listener of listeners)listener({type:'tool_execution_start',toolName:'bash',toolCallId:'long-command',args:{command:'sleep 240'}});
+    // A long command that ends when the session is aborted.
+    await new Promise((_resolve,reject)=>{const timer=setTimeout(()=>reject(Error('The long command was never cancelled')),240000);controller.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(Error('Aborted'));},{once:true});});
    }
    // Answers like a model following the main way on, without a reason.
    const next=current.next.find(o=>o.kind==='main').block;

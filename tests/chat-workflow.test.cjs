@@ -277,11 +277,10 @@ test('a newer native turn supersedes pending workflow selection before launch',a
  assert.equal(started.length,0);assert.equal(lastStart().row.status,'cancelled');assert.ok(!contexts.some(c=>c.includes('workflow_start_result')));
 });
 test('real Factory text and native voice launches complete disposable container workflows with a deterministic SDK', {skip:process.env.DRAKEN_TEST_FACTORY_DOCKER!=='1',timeout:240000},async()=>{
- const cp=require('node:child_process'),repo=path.join(root,'repo'),sdk=path.join(root,'sdk');fs.mkdirSync(path.join(sdk,'dist'),{recursive:true});
- fs.writeFileSync(path.join(sdk,'package.json'),JSON.stringify({name:'@earendil-works/pi-coding-agent',version:'1.4.0',type:'module'}));fs.copyFileSync(path.join(__dirname,'fixtures/factory-agent-sdk.mjs'),path.join(sdk,'dist/index.js'));
+ const cp=require('node:child_process'),repo=path.join(root,'repo'),pi=require('./fixtures/factory-stand-in-pi.cjs')(root);
  fs.mkdirSync(path.join(repo,'.draken'));fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image:JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0],setup:[],checks:[]}));
  const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@localhost');git('add','.');git('commit','-qm','Disposable launch fixture');
- Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:repo,DRAKEN_FACTORY_PI_SDK:path.join(sdk,'dist/index.js'),DRAKEN_PI_FINAL_MODEL:'fixture/test'});
+ Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:repo,...pi.env});
  control.taskWorkflowDefinition={purpose:'fixture-chat-execution: write and verify a disposable marker',method:['Write chat-launched.txt inside the container','Check the marker exists; retain the patch without deployment or publication'],appliesWhen:'Synthetic launch qualification in a disposable repository only'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  const locations=require('../dist/factory/location'),locate=locations.workflowLocation;locations.workflowLocation=workspace=>({...locate(workspace),key:'legacy-filesystem-identity'});
  try{await generateReply(syncId,'Save a workflow for the disposable marker test; no deployment or publication.',randomUUID());}finally{locations.workflowLocation=locate;}
@@ -302,7 +301,12 @@ test('real Factory text and native voice launches complete disposable container 
    assert.equal(run.status,'completed',run.detail);assert.equal(run.modelCalls,2);
    const dir=path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces',run.id),patch=fs.readFileSync(path.join(dir,'work/changes.patch'),'utf8');assert.match(patch,/chat-launched.txt/);assert.match(patch,/workflow started from conversation/);
    assert.equal(git('status','--porcelain'),'');assert.equal(fs.existsSync(path.join(repo,'chat-launched.txt')),false);
+   assert.ok(fs.existsSync(path.join(process.env.DRAKEN_PI_SESSIONS_DIR,'draken-factory',run.id,'fixture.jsonl')),'the run wrote its session into its own folder among the pi sessions');
   }
   assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_launch_requests').get().n,2);
- }finally{await workspace.stopWorkspaces();}
+ }finally{
+  await workspace.stopWorkspaces();
+  // The image built for this test's stand-in pi is not needed again.
+  for(const id of fs.readdirSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces')))try{cp.execFileSync(process.env.DRAKEN_DOCKER_BIN,['--host',process.env.DRAKEN_DOCKER_HOST,'rmi',JSON.parse(fs.readFileSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces',id,'work/image.json'),'utf8')).pi],{stdio:'pipe'});}catch{}
+ }
 });

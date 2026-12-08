@@ -51,9 +51,9 @@
 
 - Before changing Factory, read `docs/factory-plan.md`. It is the authoritative current design; research and old implementation reports in `../software-factory-approach-draken/archive/` are not requirements.
 - Workflows define their full endpoint. PR creation, push, review, publication and deployment are ordinary agent-executed workflow steps when authorized—not separate Factory features requiring dedicated executors.
-- Enrich during preparation, save the result, then run the complete workflow in one host Pi session using container tools. Do not regenerate enrichment per run or split execution into step sessions.
+- Enrich during preparation, save the result, then run the complete workflow in one Pi session inside the run's container, using Pi's own tools. Do not regenerate enrichment per run, split execution into step sessions, or forward the agent's tool calls through the host.
 - Use ordinary Docker networking and ordinary tool clients. Do not invent brokers, action catalogs, blanket delivery bans or other product restrictions.
-- Distinguish provider credentials kept on the host from explicitly configured credentials needed by workflow tools. Missing credentials are a specific prerequisite, not proof that an action is unsupported.
+- Distinguish the model provider's login from explicitly configured credentials needed by workflow tools. The container gets only the provider's current access token; the refresh token stays on the host. Missing credentials are a specific prerequisite, not proof that an action is unsupported.
 - Before adding a module or restriction, check whether existing tools can execute the workflow step. If the change alters the agreed design, ask first. Passing tests does not establish that the design or requested endpoint was satisfied.
 - Audit the full preparation-to-result path for contradictory restrictions. Keep current implementation limitations separate from intended requirements; do not rewrite the plan to justify existing code.
 
