@@ -1,4 +1,5 @@
 import type { ConnectorSettings } from './types';
+import { PERIODIC_CONNECTOR, activePeriodicCount } from './periodic-store';
 
 /** Every connector that can send messages to the Inbox, including its public settings. */
 const CONNECTORS: ConnectorSettings[] = [{
@@ -6,7 +7,13 @@ const CONNECTORS: ConnectorSettings[] = [{
   name: 'Manual',
   description: 'Send a message from the Inbox’s New message form.',
   settings: [],
+}, {
+  id: PERIODIC_CONNECTOR,
+  name: 'Periodic',
+  description: 'Repeat a message from the Inbox’s New message form at a set interval.',
+  settings: [],
 }];
 
 export const connectorName = (id: string) => CONNECTORS.find(connector => connector.id === id)?.name || id;
-export const connectorSettings = (): ConnectorSettings[] => CONNECTORS;
+export const connectorSettings = (): ConnectorSettings[] => CONNECTORS.map(connector => connector.id === PERIODIC_CONNECTOR
+  ? { ...connector, settings: [{ label: 'Repeating now', value: String(activePeriodicCount()) }] } : connector);

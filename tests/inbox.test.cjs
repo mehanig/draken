@@ -194,3 +194,72 @@ test('filters group statuses, apply before pagination, and reject unknown API fi
  assert.equal((await call('/inbox?filter=failed')).status,400);
  assert.equal((await call('/inbox?filter=done&filter=working')).status,400);
 });
+
+const periodic=require('../dist/connectors/inbox-periodic');
+const schedule=id=>db.prepare('SELECT * FROM inbox_periodic WHERE id=?').get(id);
+const occurrences=()=>db.prepare("SELECT id,status,source_ref FROM inbox_messages WHERE connector='inboxPeriodic' ORDER BY id").all();
+const minutes=n=>n*60000;
+test('a periodic message is sent at once, then once per interval; the shortest interval is 10 minutes and a repeated request creates nothing',async()=>{
+ const call=await api();start();
+ const body={requestId:randomUUID(),title:'Nightly checks',request:'Run the full test suite on main and report.',everyMinutes:60};
+ for(const [bad,why] of [[{everyMinutes:9},'below ten minutes'],[{everyMinutes:10.5},'not whole minutes'],[{everyMinutes:'60'},'not a number'],[{everyMinutes:60*24*29},'over four weeks'],[{request:' '},'no request']])
+  assert.equal((await call('/connectors/inbox-periodic/schedules',{...body,requestId:randomUUID(),...bad})).status,400,why);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM inbox_periodic').get().n,0);
+ const sent=Date.now(),created=await call('/connectors/inbox-periodic/schedules',body);assert.equal(created.status,201);
+ const {id,messageId}=await created.json();await settled(messageId,'running');
+ assert.deepEqual(await (await call('/connectors/inbox-periodic/schedules',body)).json(),{id,messageId},'the same request ID returns the same repeating message');
+ assert.equal(occurrences().length,1);
+ const thread=await (await call('/inbox/'+messageId)).json();
+ assert.equal(thread.connector.name,'Periodic');assert.equal(thread.title,'Nightly checks');assert.equal(thread.sender,'admin');
+ assert.deepEqual({...thread.periodic,nextAt:null},{id,everyMinutes:60,active:true,waiting:true,nextAt:null});
+ const next=Date.parse(thread.periodic.nextAt);assert.ok(next>sent+minutes(59)&&next<=Date.now()+minutes(60));
+ assert.equal(started.length,1);assert.equal(jwt.verify(started[0].token,process.env.DRAKEN_JWT_SECRET).username,'admin');
+ // A message from the Manual form is not periodic.
+ assert.equal((await (await call('/inbox/'+send())).json()).periodic,null);
+});
+test('the next periodic message waits while the latest one is open, follows a finished or failed one, and is never sent twice for one due time',async()=>{
+ const call=await api();start();
+ const {id,messageId:first}=await (await call('/connectors/inbox-periodic/schedules',{requestId:randomUUID(),request:'Check the build.',everyMinutes:10})).json();
+ await settled(first,'running');const due=()=>Date.parse(schedule(id).next_at);
+ // Still running when the next time comes: that time passes without a message.
+ let at=due();periodic.deliverDue(at+1000);
+ assert.equal(occurrences().length,1);assert.equal(due(),at+minutes(10));
+ // Finished: the next due time sends a second message; asking again for the same moment sends nothing.
+ end(started[0],{status:'completed',detail:'Build is green.'});await settled(first,'completed');
+ at=due();periodic.deliverDue(at+1000);periodic.deliverDue(at+2000);
+ assert.equal(occurrences().length,2);const second=occurrences()[1].id;assert.equal(schedule(id).last_message_id,second);await settled(second,'running');
+ assert.equal(occurrences()[1].source_ref,`${id}:${new Date(at).toISOString()}`);
+ // A crash after delivery and before the next time was saved must not send that time again.
+ db.prepare('UPDATE inbox_periodic SET next_at=?,last_message_id=? WHERE id=?').run(new Date(at).toISOString(),first,id);
+ periodic.deliverDue(at+3000);assert.equal(occurrences().length,2);assert.equal(schedule(id).last_message_id,second);
+ // A question to the user also holds the next one back; a failed message does not.
+ end(started[1],{status:'completed'});await settled(second,'completed');select({kind:'clarify',message:'Which branch?'});
+ at=due();periodic.deliverDue(at+1000);const third=occurrences()[2].id;await settled(third,'needs_reply');
+ at=due();periodic.deliverDue(at+1000);assert.equal(occurrences().length,3,'waits for the reply');
+ db.prepare("UPDATE inbox_messages SET status='failed' WHERE id=?").run(third);start();
+ at=due();periodic.deliverDue(at+1000);assert.equal(occurrences().length,4);
+ // After the server was off for a long time: one message, and the next time is in the future, not one per missed time.
+ const fourth=occurrences()[3].id;await settled(fourth,'running');end(started.at(-1),{status:'completed'});await settled(fourth,'completed');
+ const later=due()+minutes(10)*50+minutes(3);periodic.deliverDue(later);
+ assert.equal(occurrences().length,5);assert.ok(due()>later&&due()<=later+minutes(10));
+});
+test('Stop ends a periodic message without touching its run; Repeat again resumes one interval later; the Periodic filter and list show it',async()=>{
+ const call=await api();start();
+ const {id,messageId}=await (await call('/connectors/inbox-periodic/schedules',{requestId:randomUUID(),title:'Hourly check',request:'Check the build.',everyMinutes:60})).json();
+ await settled(messageId,'running');const manual=send();await settled(manual,'running');
+ assert.deepEqual((await (await call('/inbox?filter=periodic')).json()).items.map(item=>item.id),[messageId]);
+ assert.equal((await (await call('/inbox')).json()).items.find(item=>item.id===messageId).periodic.everyMinutes,60);
+ const listed=await (await call('/connectors/inbox-periodic/schedules')).json();
+ assert.deepEqual(listed.map(({nextAt,...rest})=>rest),[{id,everyMinutes:60,active:true,waiting:true,title:'Hourly check',preview:'Check the build.',lastMessageId:messageId}]);
+ const card=()=>call('/connectors').then(r=>r.json()).then(list=>list.find(c=>c.id==='inboxPeriodic'));
+ assert.deepEqual((await card()).settings,[{label:'Repeating now',value:'1'}]);
+ assert.equal((await call(`/connectors/inbox-periodic/schedules/${id}/stop`,{})).status,204);
+ assert.equal(status(messageId),'running');assert.deepEqual(cancelled,[]);assert.deepEqual((await card()).settings,[{label:'Repeating now',value:'0'}]);
+ end(started[0],{status:'completed'});await settled(messageId,'completed');
+ periodic.deliverDue(Date.parse(schedule(id).next_at)+minutes(600));assert.equal(occurrences().length,1,'a stopped one sends nothing');
+ assert.equal((await (await call('/inbox/'+messageId)).json()).periodic.active,false);
+ const resumed=Date.now();assert.equal((await call(`/connectors/inbox-periodic/schedules/${id}/resume`,{})).status,204);
+ assert.equal(occurrences().length,1,'repeating again does not send at once');
+ const next=Date.parse(schedule(id).next_at);assert.ok(next>=resumed+minutes(60)&&next<=Date.now()+minutes(60));
+ assert.equal((await call('/connectors/inbox-periodic/schedules/999/stop',{})).status,404);
+});

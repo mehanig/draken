@@ -43,3 +43,16 @@
 .inbox-heading .btn { text-decoration: none; }
 
 .inbox-filter { min-height: 40px; min-width: 160px; margin-bottom: 16px; padding: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; }
+
+.inbox-form-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.inbox-form-repeat { font-weight: 600; }
+.inbox-options { position: relative; }
+.inbox-options-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; display: grid; gap: 10px; min-width: 220px; padding: 12px; border: 2px solid var(--line); background: var(--paper); }
+.inbox-options-menu .btn[aria-pressed="true"] { background: var(--yellow); }
+.inbox-options-menu select { min-height: 40px; padding: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; }
+.inbox-periodic { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.inbox-periodic .btn { min-height: 32px; padding: 4px 10px; }
+.inbox-schedules { list-style: none; margin: 0 0 16px; padding: 0; border: 2px solid var(--line); background: var(--panel); }
+.inbox-schedules li { padding: 10px 12px; border-bottom: 1px solid var(--rule); display: grid; gap: 2px; }
+.inbox-schedules li:last-child { border-bottom: 0; }
+.inbox-schedules a { color: var(--ink); }

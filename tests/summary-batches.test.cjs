@@ -135,7 +135,7 @@ test('oversized history selects recent project state with few citations while re
 });
 
 test('aggregate citation repair cannot drop claims, use unsupported refs or exceed the unchanged total cap', () => {
-  const { validateSummary, repairSummaryCitations } = require('../dist/sync/tree');
+  const { validateSummary, repairSummaryCitations } = require('../dist/sync/summary-validation');
   const candidate = { observations: Array.from({ length: 7 }, (_, i) => ({ topic: `Topic ${i}`, state: 'blocked', summary: 'Not verified; do not remove this qualification.', evidence: Array.from({ length: 16 }, (_, j) => `S${i * 16 + j}`) })), limitations: ['Evidence remains incomplete.'] };
   const allowed = new Set(candidate.observations.flatMap(o => o.evidence));
   assert.throws(() => validateSummary(candidate, allowed, undefined, 96), /112 distinct source IDs; the maximum is 96/);
@@ -315,15 +315,6 @@ test('token-bounded planning still admits a complete snapshot beyond 2000 entrie
   assert.equal(latestRun(result.id).processed_entries, 2305);
   assert.equal(calls().filter(call => call.stage === 'chunk').reduce((sum, call) => sum + call.input.evidence.length, 0), 2305);
   assert.match(result.briefing, /LATEST OUTCOME/); unchanged(sync, 2305);
-});
-
-test('the metrics migration preserves old run metadata and defaults history to an empty array', async () => {
-  session(3); const sync = await start();
-  const db = getDb(); db.prepare(`INSERT INTO sync_runs(sync_id,status,summary_model,final_model,max_invocations,total_entries,started_at)
-    VALUES (?,'completed',?,?,120,3,'2026-01-01T00:00:00.000Z')`).run(sync.id, LUNA, ASTRA);
-  db.exec('ALTER TABLE sync_runs DROP COLUMN metrics_json'); closeDb();
-  const run = latestRun(sync.id); assert.equal(run.status, 'completed'); assert.equal(run.total_entries, 3); assert.deepEqual(run.metrics, []);
-  unchanged(sync, 3);
 });
 
 test('an oversized final input is rejected before spending its reserved invocation', async () => {

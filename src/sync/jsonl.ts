@@ -9,7 +9,8 @@ export function getSessionRoot(): string {
   return getSourceRoots().pi[0];
 }
 export interface RecordPointer { record_offset: number; record_bytes: number; record_hash: string }
-export interface PointerRecord extends RecordPointer { value: any }
+/** `value` is the parsed line, or undefined when the line is not JSON. Its shape is the writing program's. */
+export interface PointerRecord extends RecordPointer { value: unknown }
 export function* fileRecords(fd: number, end: number, offset = 0): Generator<PointerRecord> {
   let pending = Buffer.alloc(0), position = offset, consumed = offset;
   while (position < end) {
@@ -28,9 +29,6 @@ export function* fileRecords(fd: number, end: number, offset = 0): Generator<Poi
     }
     if (pending.length >= RECORD_BYTES) throw new Error('Session record exceeds the 8 MiB safety limit');
   }
-}
-export function verifySessionHeader(fd: number, id: string): void {
-  verifySourceHeader(fd, { agent: 'pi', external_id: id, parser_version: 1 });
 }
 function verifySourceHeader(fd: number, source: SourceIdentity): void {
   const header = identifySource(source.agent, fileRecords(fd, Math.min(fs.fstatSync(fd).size, RECORD_BYTES)));

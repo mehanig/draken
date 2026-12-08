@@ -33,6 +33,12 @@
 - Trace application callers, not just references. Tests calling a helper do not prove the application still uses it. Remove tests that only preserve obsolete behavior; keep coverage for current requirements, permissions, accounting and cancellation.
 - Run the unused-code checks and manually review the PR diff. Do not hide unused code with ignore rules or retain a replaced implementation just to keep its tests passing.
 
+## Check that tests would notice a mistake in new logic
+
+- When a PR adds or rewrites a file of pure logic (a check on model output, a parser, a state machine), run `npm run test:mutation` on that file with its own tests, as described in `CONTRIBUTING.md`. For an edit to an existing file, run it on the changed lines only.
+- Add a test for each unnoticed edit that is a real rule. Skip size limits moved by one and similar noise; say in the PR what you skipped. There is no target percentage.
+- Do not run it on files tested only through the database or HTTP, and do not add it to CI.
+
 ## Finish PRs only after CI passes
 
 - After pushing to a PR, watch its CI (`gh pr checks <n> --watch`) before reporting it ready, merging or releasing. Local test runs do not replace CI.

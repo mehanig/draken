@@ -9,7 +9,7 @@ const { randomUUID } = require('node:crypto');
 const { getDb, closeDb } = require('../dist/db/schema');
 const { scanSessions } = require('../dist/sync/collector');
 const store = require('../dist/sync/store');
-const { SummaryTree, summaryPreparationKey } = require('../dist/sync/tree');
+const { SummaryTree } = require('../dist/sync/tree'), { summaryPreparationKey } = require('../dist/sync/tree-state');
 const { generateReply, cancelReply } = require('../dist/sync/manager');
 const { sourceKey, digest } = require('../dist/sync/normalize');
 const { LUNA_BATCH } = require('../dist/sync/summary-budget');
@@ -121,7 +121,6 @@ for (const cache of frozen.caches) test(`${cache.version} deployed partial tails
   getDb().prepare('INSERT INTO summary_cache VALUES (?,?,?,?,?,?)').run(cache.key, 'chunk', cache.model, cache.version, JSON.stringify(frozen.output), '2025-01-01T00:00:00.000Z');
   await generateReply(first.id); assert.equal(primaryCallsSince(0).length, 0);
   getDb().exec('DELETE FROM summary_leaf_inputs');
-  if (cache.version === 'sync-tree-v1') getDb().prepare("DELETE FROM summary_cache WHERE kind='chunk' AND key!=?").run(cache.key);
   fs.appendFileSync(file, JSON.stringify({ type: 'message', id: 'new-tail', parentId: frozen.records.at(-1).id,
     timestamp: '2026-01-03T00:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'NEW DATA: Deployment still NOT verified.' }] } }) + '\n');
   expire(); const next = await start(), before = calls().length; await generateReply(next.id);
@@ -616,22 +615,6 @@ for (const interrupted of [false, true]) test(`generateReply same-snapshot midpo
     assert.ok(getDb().prepare("SELECT 1 FROM sync_tree_nodes WHERE sync_id=? AND key='stale'").get(sync.id), 'display filtering never deletes history');
     assert.equal(calls().length, 0);
   } finally { SummaryTree.prototype.call = originalCall; }
-});
-
-test('node display migration tags existing topology with latest known run only once', async () => {
-  session(3); const sync = await start();
-  const db = getDb(), { initSchema } = require('../dist/db/schema');
-  const run = () => Number(db.prepare(`INSERT INTO sync_runs(sync_id,summary_model,final_model,max_invocations,total_entries,started_at)
-    VALUES (?,?,?,10,3,?)`).run(sync.id, LUNA, FINAL, new Date().toISOString()).lastInsertRowid);
-  run(); const latest = run();
-  db.prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,children_json,source_count) VALUES (?,'root','overview','Old root','[\"leaf\"]',3)").run(sync.id);
-  db.exec('ALTER TABLE sync_tree_nodes DROP COLUMN last_run_id');
-  initSchema(db);
-  assert.equal(db.prepare("SELECT last_run_id FROM sync_tree_nodes WHERE key='root'").get().last_run_id, latest);
-  assert.deepEqual(runNodes(sync.id)[0].children, ['leaf']);
-  run(); initSchema(db);
-  assert.equal(runNodes(sync.id).length, 0, 'restart must not relabel historical nodes as current');
-  assert.equal(db.prepare("SELECT count(*) n FROM sync_tree_nodes WHERE key='root'").get().n, 1);
 });
 
 async function rebuildBriefing(id) {

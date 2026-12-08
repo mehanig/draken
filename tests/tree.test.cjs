@@ -11,7 +11,8 @@ const { scanSessions } = require('../dist/sync/collector');
 const store = require('../dist/sync/store');
 const { generateReply, cancelReply, validateVerdict } = require('../dist/sync/manager');
 const { defaultModels } = require('../dist/sync/models');
-const { SummaryTree, validateSummary, validateGroups, repairSummaryCitations } = require('../dist/sync/tree');
+const { SummaryTree } = require('../dist/sync/tree');
+const { validateSummary, validateGroups, repairSummaryCitations } = require('../dist/sync/summary-validation');
 const { prepareModelInput } = require('../dist/sync/references');
 
 let temp, root, controlPath, logPath;
@@ -208,27 +209,6 @@ test('changing the cheap model invalidates its cache but a final-model change do
   assert.ok(calls().slice(before).some(call => call.stage === 'chunk' && call.model === 'test/other-cheap'));
 });
 
-test('legacy partial-sync expansion preserves notes, discussion and reference IDs without marking anything reviewed', async () => {
-  const full = await begin(140);
-  getDb().prepare('DELETE FROM sync_items WHERE sync_id = ? AND rowid NOT IN (SELECT rowid FROM sync_items WHERE sync_id = ? ORDER BY rowid LIMIT 2)').run(full.id, full.id);
-  getDb().prepare("UPDATE syncs SET snapshot_version = 1, remaining_count = 138, briefing = 'Historical plan [E1]', decisions = 'Keep my decision', carry_forward = 'Keep my blocker' WHERE id = ?").run(full.id);
-  getDb().prepare("INSERT INTO sync_messages(sync_id, role, content, created_at) VALUES (?, 'user', 'Original discussion', ?)").run(full.id, new Date().toISOString());
-  await assert.rejects(() => generateReply(full.id), /Expand/);
-  const expanded = store.expandSnapshot(full.id);
-  assert.equal(expanded.items.length, 140);
-  assert.equal(expanded.remaining_count, 0);
-  assert.equal(expanded.snapshot_version, 2);
-  assert.equal(expanded.items[0].ref, 'E1');
-  assert.equal(expanded.items[1].ref, 'E2');
-  assert.equal(expanded.decisions, 'Keep my decision');
-  assert.equal(expanded.carry_forward, 'Keep my blocker');
-  assert.equal(expanded.briefing, '');
-  assert.equal(expanded.messages.length, 2);
-  assert.match(expanded.messages[1].content, /superseded/);
-  assert.equal(store.pendingCount(), 140);
-  assert.throws(() => store.expandSnapshot(full.id), /already a full/);
-});
-
 test('restart marks an unfinished run interrupted and leaves original evidence/coverage intact', async () => {
   const sync = await begin();
   getDb().prepare(`INSERT INTO sync_runs(sync_id, summary_model, final_model, max_invocations, total_entries, started_at)
@@ -357,7 +337,7 @@ for (const cache of caches) {
 }
 
 test('built-in defaults run without model selection and server overrides remain available', async () => {
-  for (const key of ['DRAKEN_PI_SUMMARY_MODEL', 'DRAKEN_PI_FINAL_MODEL', 'DRAKEN_PI_MODEL']) delete process.env[key];
+  for (const key of ['DRAKEN_PI_SUMMARY_MODEL', 'DRAKEN_PI_FINAL_MODEL']) delete process.env[key];
   assert.deepEqual(defaultModels(), { summary: 'openai/gpt-6-luna', final: 'openai/gpt-6-astra', max_invocations: 120 });
   const sync = await begin();
   const result = await generateReply(sync.id);
@@ -365,9 +345,7 @@ test('built-in defaults run without model selection and server overrides remain 
   assert.equal(calls().find(call => call.stage === 'chunk').model, 'openai/gpt-6-luna');
   assert.equal(calls().at(-1).model, 'openai/gpt-6-astra');
   process.env.DRAKEN_PI_SUMMARY_MODEL = 'test/custom-cheap';
-  process.env.DRAKEN_PI_MODEL = 'test/legacy-final';
   assert.equal(defaultModels().summary, 'test/custom-cheap');
-  assert.equal(defaultModels().final, 'test/legacy-final');
   process.env.DRAKEN_PI_FINAL_MODEL = 'test/custom-final';
   assert.equal(defaultModels().final, 'test/custom-final');
   assert.equal(store.getSync(sync.id).models.summary, 'openai/gpt-6-luna', 'existing run settings stay frozen');

@@ -65,7 +65,6 @@ DRAKEN_PI_BIN                  Explicit pi executable; overrides private selecti
 PI_CODING_AGENT_DIR            Existing/external pi config; managed pi is isolated
 DRAKEN_PI_SUMMARY_MODEL        Summary model (default: openai/gpt-6-luna)
 DRAKEN_PI_FINAL_MODEL          Final model (default: openai/gpt-6-astra)
-DRAKEN_PI_MODEL                Legacy final-model fallback
 DRAKEN_PI_SESSIONS_DIR         Pi history source, not the summarization runtime
 DRAKEN_CODEX_SESSIONS_DIR / DRAKEN_CLAUDE_SESSIONS_DIR
                                Optional history roots; enable in Settings

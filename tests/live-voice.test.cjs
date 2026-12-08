@@ -68,18 +68,12 @@ test('client-known reservation IDs cancel before creation and after a lost respo
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
 });
 
-test('prepared setup still verifies frozen originals before and after the native status await', async () => {
+test('a call does not start when an original of its snapshot cannot be read', async () => {
   evidence();
-  const file = store.getSync(syncId).items[0].source_path, original = fs.readFileSync(file);
-  for (const duringStatus of [false, true]) {
-    fs.writeFileSync(file, original);
-    let pending;
-    if (duringStatus) pending = live.createLiveCall(syncId, signal());
-    fs.unlinkSync(file);
-    await assert.rejects(pending || live.createLiveCall(syncId, signal()), /Original session evidence/);
-    assert.equal(activity.callActive, false);
-    assert.equal(getDb().prepare('SELECT COUNT(*) n FROM live_calls').get().n, 0);
-  }
+  fs.unlinkSync(store.getSync(syncId).items[0].source_path);
+  await assert.rejects(live.createLiveCall(syncId, signal()), /Original session evidence/);
+  assert.equal(activity.callActive, false);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM live_calls').get().n, 0);
 });
 
 test('prepared history does not bypass missing native setup', async () => {
@@ -561,12 +555,9 @@ test('native API inherits authentication/origin restrictions and validates bound
   assert.equal((await request('/live/calls', 'POST', { syncId })).status, 401);
 });
 
-test('legacy call history remains intact and crash recovery conservatively marks native streams', () => {
-  const db = getDb(); db.prepare("INSERT INTO voice_calls(id, sync_id, status, started_at, model) VALUES ('legacy', ?, 'ended', ?, 'test/local')").run(syncId, new Date().toISOString());
+test('crash recovery marks cut-off calls and their unfinished messages as interrupted', () => {
+  const db = getDb();
   db.prepare("INSERT INTO live_calls(id, sync_id, started_at) VALUES ('lost-call', ?, ?)").run(syncId, new Date().toISOString());
   db.prepare("INSERT INTO live_messages(call_id, request_id, role, text, started_at) VALUES ('lost-call', 'partial', 'assistant', 'Partial generated text', ?)").run(new Date().toISOString());
   live.recoverLiveCalls(); assert.equal(live.liveHistory(syncId)[0].status, 'interrupted'); assert.equal(live.liveHistory(syncId)[0].turns[0].status, 'interrupted');
-  assert.equal(db.prepare("SELECT status FROM voice_calls WHERE id='legacy'").get().status, 'ended');
-  delete process.env.DRAKEN_VOICE_MODE; assert.doesNotThrow(live.validateVoiceConfig);
-  for (const mode of ['local', 'typo', '']) { process.env.DRAKEN_VOICE_MODE = mode; assert.throws(live.validateVoiceConfig, /Only ChatGPT voice/); }
 });

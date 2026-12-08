@@ -1,4 +1,5 @@
-/** Every DRAKEN_* setting the server reads, with its default, in one place.
+/** Every setting the server reads from the environment, with its default, in one place. ESLint refuses
+ * `process.env.NAME` anywhere else in src, apart from the system variables PATH, LANG and SYSTEMROOT.
  * Each value is read from the environment when it is used, not once at startup: the tray starts servers with
  * different settings, and tests change settings between cases. Empty values count as unset unless noted. */
 const read = (name: string): string | undefined => process.env[name] || undefined;
@@ -24,17 +25,19 @@ export const config = {
   get tokenExpiry() { return read('DRAKEN_TOKEN_EXPIRY') || '7d'; },
 
   get piBin() { return read('DRAKEN_PI_BIN'); },
+  /** Where other tools keep their own files; set by those tools' conventions, not by Draken. */
+  get piAgentDir() { return read('PI_CODING_AGENT_DIR'); },
+  get codexDataHome() { return read('CODEX_HOME'); },
+  get claudeConfigDir() { return read('CLAUDE_CONFIG_DIR'); },
   get piSessionsDir() { return read('DRAKEN_PI_SESSIONS_DIR'); },
   get codexSessionsDir() { return read('DRAKEN_CODEX_SESSIONS_DIR'); },
   get claudeSessionsDir() { return read('DRAKEN_CLAUDE_SESSIONS_DIR'); },
   get piSummaryModel() { return read('DRAKEN_PI_SUMMARY_MODEL') || 'openai/gpt-6-luna'; },
-  get piFinalModel() { return read('DRAKEN_PI_FINAL_MODEL') || read('DRAKEN_PI_MODEL') || 'openai/gpt-6-astra'; },
+  get piFinalModel() { return read('DRAKEN_PI_FINAL_MODEL') || 'openai/gpt-6-astra'; },
   get piMaxInvocations() { return Number(read('DRAKEN_PI_MAX_INVOCATIONS') || 120); },
   /** Exactly as set, including an empty value: the caller reports an unusable timeout. */
   get piTimeoutMs() { return process.env.DRAKEN_PI_TIMEOUT_MS; },
 
-  /** Exactly as set: any value other than "native", including an empty one, is refused at startup. */
-  get voiceMode() { return process.env.DRAKEN_VOICE_MODE; },
   get codexBin() { return read('DRAKEN_CODEX_BIN'); },
   get codexHome() { return read('DRAKEN_CODEX_HOME'); },
 

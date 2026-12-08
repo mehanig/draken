@@ -34,7 +34,7 @@ fs.mkdirSync(process.env.DRAKEN_CODEX_SESSIONS_DIR); fs.mkdirSync(process.env.DR
 process.env.DRAKEN_PI_BIN = fake;
 process.env.DRAKEN_HOST = '127.0.0.1';
 for (const key of ['DRAKEN_NO_AUTH', 'DRAKEN_USERNAME', 'DRAKEN_PASSWORD', 'DRAKEN_JWT_SECRET']) delete process.env[key];
-process.env.DRAKEN_PI_MODEL = 'test/strong';
+process.env.DRAKEN_PI_FINAL_MODEL = 'test/strong';
 process.env.DRAKEN_PI_SUMMARY_MODEL = 'test/cheap';
 delete process.env.DRAKEN_VOICE_MODE;
 process.env.DRAKEN_CODEX_BIN = path.join(__dirname, '../fixtures/fake-codex.cjs');

@@ -8,7 +8,6 @@ const { sourceEntry, editEntry } = require('./fixtures/source-entry.cjs');
 const { EntryReader } = require('../dist/sync/source-files');
 const { EvidenceReader } = require('../dist/db/evidence');
 const { historySources } = require('../dist/memory/sources');
-const { legacyIndex } = require('./fixtures/legacy-storage.cjs');
 const { historyPacket } = require('../dist/evidence/packet');
 const { cleanText } = require('../dist/sync/normalize');
 const service = require('../dist/memory/service');
@@ -351,25 +350,6 @@ test('an invalid or short parallel batch never becomes partially committed or re
   model.embedMany=async bodies=>bodies.map((_,i)=>new Float32Array(384).fill(i===7?NaN:1));
   await assert.rejects(index.prepare(),/Invalid embedding/);
   assert.equal(cache.prepare('SELECT COUNT(*) n FROM passage_vectors').get().n,0);
-});
-
-test('covered-tail migration preserves valid embeddings, source references and UTF-16 coverage', async () => {
-  const text = 'x'.repeat(750), unicode = '😀'.repeat(500);
-  entry(text); entry(unicode); await index.search({ question: 'synthetic' });
-  const records = [...historySources(db)], record = records.find(row => row.text === text);
-  const original = cache.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all();
-  const originalRef = record.ref, before = protectedRows();
-  const body = `${record.title}\n${record.role}\n${text.slice(700)}`, hash = require('../dist/sync/normalize').digest(model.fingerprint + '\0' + body);
-  const chunks = cache.prepare('SELECT * FROM chunks').all(), embeddings = cache.prepare('SELECT * FROM embedding_cache').all();
-  cache.close(); cache = new Database(':memory:'); legacyIndex(cache, records, chunks, embeddings, model.fingerprint);
-  cache.prepare('INSERT INTO chunks(ref,offset,body,hash) VALUES(?,700,?,?)').run(originalRef, body, hash);
-  const restored = new HistoryIndex(cache, db, model);
-  assert.equal(cache.prepare('SELECT COUNT(*) n FROM chunks WHERE ref=?').get(originalRef).n, 1);
-  const unicodeRef = records.find(row => row.text === unicode).ref;
-  assert.equal(cache.prepare('SELECT COUNT(*) n FROM chunks WHERE ref=?').get(unicodeRef).n, 2, 'UTF-16 offsets must not be compared with SQLite code-point lengths');
-  assert.deepEqual(cache.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(), original);
-  const calls = model.calls; await restored.search({ question: 'synthetic' }); assert.equal(model.calls, calls + 1);
-  assert.equal(restored.read(originalRef).record.text, text); assert.equal(protectedRows(), before);
 });
 
 test('worker progress is metadata-only, cannot settle a request, and stalls/total lifetime stay bounded', async t => {

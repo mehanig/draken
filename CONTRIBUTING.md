@@ -83,6 +83,29 @@ The local-model check uses temporary synthetic records, real offline embeddings 
 
 The performance check compares the prior single-session runtime with the bounded pool on 48 synthetic passages plus long-window/query-prefix cases. It reports wall time, RSS, cosine similarity and byte equality. It does not download weights, inspect production history or guarantee whole-sync speed or retrieval quality.
 
+## Checking that tests would notice a mistake
+
+```sh
+npm run test:mutation -- src/workflow-learning/graph.ts tests/workflow-graph.test.cjs
+npm run test:mutation -- src/workflow-learning/graph.ts:86-114 tests/workflow-graph.test.cjs   # only those lines
+```
+
+This makes small wrong edits to the source file, one at a time (flip a comparison, delete a check, swap "or" for "and"), runs the given tests after each, and lists the edits no test noticed. Run it by hand on a new or rewritten file of pure logic: a check on model output, a parser, a state machine. It is not part of CI.
+
+- Pass only the tests that exercise that file. Every edit re-runs all of them, so time is edits × test time. Measured: all of `graph.ts` (1,207 edits) with its own test file took under 3 minutes; adding one 1.3-second test file made it 16 minutes and noticed 8 more edits. Lines 86–114 alone took 46 seconds.
+- Read the unnoticed edits and add a test where one is a real rule, such as a check that refuses bad model output. Ignore size limits moved by one and similar. Do not chase the percentage.
+- It does not suit files that are only tested through the database or HTTP: each round takes seconds.
+
+## Prompt evaluation against a real model
+
+```sh
+npm run build:server
+npm run eval:matching            # print the eight cases; no model call
+npm run eval:matching -- --run   # at most sixteen model calls through your configured pi
+```
+
+This checks the prompt that decides whether two pieces of past work are the same workflow. The eight synthetic pairs and their expected answers live in `tests/fixtures/workflow-identity-cases.cjs`; the expected answers are never sent to the model. The run prints each decision and `passed`/`total`, and exits with an error if any case fails. Results are saved in `workflow-pilot/matching-identity.sqlite` in the data directory, so a repeat with the same prompt and model reuses the saved answers. It is not part of CI: it needs a signed-in model provider and spends real requests. Run it after changing `CONTRACT_MATCH_PROMPT` or the default summary model. `draken process-pilot` and `draken workflow-pilot` do the same for extraction prompts on your own history.
+
 ## Desktop tray qualification
 
 On an interactive macOS/Windows desktop, after building:
@@ -115,7 +138,7 @@ Merging `site/**` changes into `master` triggers `.github/workflows/web-deploy.y
 | --- | --- |
 | Runtime selection, private setup and pi-owned auth | `src/pi/`, `src/npm-cli.ts` |
 | Agent registry and supported log readers | `src/sources/`, `src/sync/collector.ts` |
-| Source-only evidence and migrations | `src/db/`, `src/sync/source-files.ts` |
+| Source-only evidence and numbered schema changes (append a function to `MIGRATIONS` in `src/db/schema.ts`; never edit a released one) | `src/db/`, `src/sync/source-files.ts` |
 | Frozen snapshots, notes and review | `src/sync/store.ts` |
 | Summary trees, references and accounting | `src/sync/{tree,pi,pi-output,cost,references}.ts` |
 | Recaps and conversation orchestration | `src/sync/{recap,manager}.ts` |

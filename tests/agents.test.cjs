@@ -103,40 +103,6 @@ test('ambiguous or unsupported foreign histories fail visibly rather than losing
   assert.match(result.warnings.join('\n'), /external history-base/); assert.match(result.warnings.join('\n'), /rollback/); assert.match(result.warnings.join('\n'), /Conflicting Claude/); assert.match(result.warnings.join('\n'), /compaction boundary/);
 });
 
-function oldPiSchema() {
-  db.exec(`DROP INDEX agent_sessions_identity; ALTER TABLE agent_sessions DROP COLUMN external_id; ALTER TABLE agent_sessions DROP COLUMN agent;
-    ALTER TABLE agent_entries DROP COLUMN parser_version; DROP TABLE agent_sources; DELETE FROM sync_settings WHERE key='source_schema';
-    ALTER TABLE agent_sessions RENAME TO pi_sessions; ALTER TABLE agent_entries RENAME TO pi_entries;
-    DROP INDEX agent_entries_pending; DROP INDEX agent_entries_event; CREATE INDEX pi_entries_pending ON pi_entries(active,is_activity,present); CREATE INDEX pi_entries_event ON pi_entries(event_key);`);
-}
-
-test('pi-to-agent schema migration preserves IDs, coverage, snapshots, preferences, H references and cached vector bytes; rerun is inert', async () => {
-  pi(); await scanSessions(); const sync = store.startSync(); store.saveNotes(sync.id, 'Explicit decision', 'Carry forward');
-  for (const row of db.prepare('SELECT rowid,evidence_json FROM sync_items').all()) { const value = JSON.parse(row.evidence_json); delete value.agent; db.prepare('UPDATE sync_items SET evidence_json=? WHERE rowid=?').run(JSON.stringify(value), row.rowid); }
-  db.exec("DELETE FROM sync_settings WHERE key='auto_prepare_conversations'; UPDATE sync_settings SET value='false' WHERE key='auto_index'");
-  db.prepare('INSERT INTO sync_coverage VALUES(?,?)').run(sync.items[0].event_key, sync.id);
-  db.prepare("UPDATE sqlite_sequence SET seq=999 WHERE name='agent_entries'").run();
-  const frozen = db.prepare('SELECT * FROM sync_items').all(), before = store.getSync(sync.id), history = [...historySources(db)], derived = new Database(':memory:'), embedder = model();
-  try {
-    const index = new HistoryIndex(derived, db, embedder); await index.prepare(); const vectors = derived.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(), calls = embedder.calls;
-    oldPiSchema(); const old = db.prepare('SELECT * FROM pi_entries').all(); initSchema(db);
-    assert.equal(db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name IN ('pi_sessions','pi_entries')").get().n, 0);
-    assert.deepEqual(db.prepare('SELECT * FROM agent_entries').all().map(({ parser_version, ...row }) => row), old);
-    assert.equal(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='agent_entries'").get().seq, 999);
-    assert.deepEqual(db.prepare('SELECT * FROM sync_items').all(), frozen); assert.deepEqual(store.getSync(sync.id), before); assert.deepEqual([...historySources(db)], history);
-    assert.equal(db.prepare('SELECT count(*) n FROM sync_coverage').get().n, 1); assert.deepEqual(store.overview().agents.map(row => row.enabled), [true, false, false]);
-    await index.prepare(); assert.equal(embedder.calls, calls); assert.deepEqual(derived.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(), vectors);
-    const changes = db.prepare('SELECT total_changes() n').get().n; initSchema(db); assert.deepEqual(store.getSync(sync.id), before); assert.deepEqual(db.pragma('foreign_key_check'), []); assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
-    assert.equal(db.prepare('SELECT total_changes() n').get().n, changes, 'rerun makes no representation writes');
-  } finally { derived.close(); }
-});
-
-test('failed agent-schema conversion rolls back table renames and leaves legacy data usable', async () => {
-  pi(); await scanSessions(); oldPiSchema(); db.prepare("INSERT INTO sync_settings VALUES('source_schema','future')").run();
-  const before = db.prepare('SELECT * FROM pi_entries').all(); assert.throws(() => initSchema(db), /Unknown agent source schema/);
-  assert.deepEqual(db.prepare('SELECT * FROM pi_entries').all(), before); assert.equal(db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='agent_entries'").get().n, 0);
-});
-
 test('agent settings validate exact requests, honor origin protection, and never scan on GET or enable', async () => {
   write('codex', 'ready', codexLog());
   const server = require('../dist/server').createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));

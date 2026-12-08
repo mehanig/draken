@@ -1,6 +1,6 @@
 {
   "name": "draken",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "description": "Read-only summaries and discussion of your coding-agent sessions",
   "main": "dist/server.js",
   "bin": {
@@ -31,7 +31,9 @@
     "test:memory:local": "node tests/memory-real.cjs",
     "test:tray:native": "node tests/tray-native.cjs",
     "prepublishOnly": "npm run build",
-    "lint": "eslint . --max-warnings 109"
+    "lint": "eslint . --max-warnings 0",
+    "eval:matching": "node scripts/eval-matching.cjs",
+    "test:mutation": "node scripts/mutation.cjs"
   },
   "files": [
     "dist/",

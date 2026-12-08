@@ -5,7 +5,8 @@ import { cleanText, sourceKey, sourceRepresentatives } from './normalize';
 import { assertEvidenceAvailable, configureModels, getSync, requireOpen } from './store';
 import { activity } from './activity';
 import { HttpError } from '../errors';
-import { SummaryNode, SummaryTree } from './tree';
+import { SummaryTree } from './tree';
+import type { SummaryNode } from './tree-state';
 import { recapInput, recapHash, summarizeRecap, saveRecap, invalidateRecap, memoryText, type RecapInput } from './recap';
 import { invokePi } from './pi';
 import { prepareEvidence, type EvidenceResult } from '../evidence';
@@ -124,7 +125,6 @@ export async function generateReply(id: number, question?: string, requestId?: s
   }
   let sync = options.snapshot || requireOpen(id, false, !question);
   assertEvidenceAvailable(sync);
-  if (sync.snapshot_version < 2) throw new HttpError(409, 'Expand this legacy partial snapshot before generating a new briefing. Your notes and previous discussion are preserved.');
   if (!question && sync.briefing) return options.deferHistory || sync.conversation.history_before ? sync : prepareCallAndWait(id);
   if (question && (!sync.briefing || !sync.tree.complete || !sync.conversation.history_before)) throw new HttpError(409, 'Prepare the briefing and history before chatting.');
   if (!question) configureModels(id, sync.models);
@@ -217,8 +217,8 @@ export async function generateReply(id: number, question?: string, requestId?: s
       const input = finalInput(sync, tree, roots, question);
       coverage = input.coverage;
       for (const ref of archive?.refs || []) input.allowedRefs.add(ref);
-      const calls = question ? db.prepare(`SELECT m.role,m.text,m.status,m.started_at FROM live_messages m JOIN live_calls c ON c.id=m.call_id
-        WHERE c.sync_id=? AND m.text!='' ORDER BY m.id DESC LIMIT 12`).all(id).reverse().map((row: any) => ({ ...row, text: cleanText(row.text, 1500), qualification: 'Call transcript, not proof of hearing or agreement.' })) : undefined;
+      const calls = question ? (db.prepare(`SELECT m.role,m.text,m.status,m.started_at FROM live_messages m JOIN live_calls c ON c.id=m.call_id
+        WHERE c.sync_id=? AND m.text!='' ORDER BY m.id DESC LIMIT 12`).all(id) as { role: string; text: string; status: string; started_at: string }[]).reverse().map(row => ({ ...row, text: cleanText(row.text, 1500), qualification: 'Call transcript, not proof of hearing or agreement.' })) : undefined;
       if (question) db.prepare('UPDATE sync_runs SET stage=? WHERE id=?').run('Thinking about your question', runId);
       const references = answerReferences(input.allowedRefs);
       const payload = { ...references.encode({ ...input.payload, ...(archive ? { historical_evidence: JSON.parse(archive.text), recent_call_transcripts: calls } : {}) }) as Record<string, unknown>,
@@ -273,7 +273,7 @@ export function launchRecap(id: number): SyncDetail {
   const sync = getSync(id, false);
   if (sync.busy || activity.voiceActive(id)) throw new HttpError(409, 'Wait for the call or preparation to end before making its recap.');
   const input = recapInput(sync), hash = recapHash(input, sync.models.summary);
-  const existing = getDb().prepare('SELECT recap_hash,recap_state FROM sync_presentations WHERE sync_id=?').get(id) as any;
+  const existing = getDb().prepare('SELECT recap_hash,recap_state FROM sync_presentations WHERE sync_id=?').get(id) as { recap_hash: string | null; recap_state: string } | undefined;
   if (existing?.recap_hash === hash && existing.recap_state === 'ready') return sync;
   getDb().prepare(`INSERT INTO sync_presentations(sync_id,recap_state) VALUES (?,'running')
     ON CONFLICT(sync_id) DO UPDATE SET recap_state='running',recap_error=''`).run(id);
@@ -316,7 +316,6 @@ export function launchReply(id: number, question?: string, snapshot?: SyncDetail
   const state = requireOpen(id, false, false);
   const sync = question ? state : snapshot ?? getSync(id);
   assertEvidenceAvailable(sync);
-  if (sync.snapshot_version < 2) throw new HttpError(409, 'Expand the partial snapshot first');
   if (question && (!sync.briefing || !sync.tree.complete || !sync.conversation.history_before)) throw new HttpError(409, 'Prepare the briefing and history before chatting.');
   void generateReply(id, question, undefined, { snapshot: sync, token }).catch(() => {});
   return getSync(id, false);

@@ -172,7 +172,7 @@ for (const width of [1600, 390]) test(`Inbox filter groups statuses and refreshe
   await page.setViewportSize({ width, height: 900 }); await page.goto('/inbox');
   const show = page.getByRole('combobox', { name: 'Show' });
   const rows = page.locator('.inbox-row');
-  await expect(show.locator('option')).toHaveText(['All', 'Needs you', 'Working', 'Stopped', 'Done']);
+  await expect(show.locator('option')).toHaveText(['All', 'Needs you', 'Working', 'Stopped', 'Done', 'Periodic']);
   await expect(rows).toHaveCount(3);
   await show.selectOption({ label: 'Working' });
   await expect(rows).toHaveCount(1); await expect(rows).toContainText('Work in progress');

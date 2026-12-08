@@ -65,7 +65,7 @@ The canonical schema uses:
 - `agent_sessions`: stable Draken ID, agent kind, native `external_id`, source path, workspace, selection, missing status, file identity, offsets and current branch.
 - `agent_entries`: stable numeric IDs, session/entry identities, chronological/branch metadata, versioned parser and normalization recipes, verified raw-record pointers and projected lengths. No copied original transcript bodies.
 
-`source_schema=agents-v1` accompanies the existing source-only storage marker. Startup performs the old-table rename and any necessary pointer conversion **inside one SQLite transaction**. `pi_sessions` and `pi_entries` become `agent_sessions` and `agent_entries`; there are no duplicate tables or writable compatibility aliases. Existing pi IDs, numeric sequences, snapshots, discussions, notes, review coverage and summary caches remain intact. A failure rolls back, not partially converts or guesses.
+Sessions live in `agent_sessions` and `agent_entries`, with the agent recorded on each session.
 
 New non-pi session IDs are namespaced (`codex:<id>`, `claude:<id>`, `claude:<id>:<subagent>`). Agent-domain event hashes prevent equal native IDs in different agents from sharing review coverage. Legacy pi IDs remain unchanged for compatibility.
 

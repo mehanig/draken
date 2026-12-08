@@ -60,6 +60,8 @@ inference. Provider-internal retries mean this is not a dollar/request cap.`);
         results.push(failure); console.log(JSON.stringify(failure));
       }
     }
-    console.log(JSON.stringify({ passed: results.filter(r => r.passed).length, total: results.length, stopped: true }));
+    const passed = results.filter(r => r.passed).length;
+    console.log(JSON.stringify({ passed, total: results.length, stopped: true }));
+    if (passed < results.length) process.exitCode = 1;
   } finally { process.off('SIGINT', stop); process.off('SIGTERM', stop); store?.close(); lock?.close(); }
 }
