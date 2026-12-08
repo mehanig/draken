@@ -15,7 +15,7 @@ import { HttpError } from '../errors';
 import { activity } from './activity';
 import { assertConversationActive, conversationStatus, conversationStatuses, expireConversations } from './conversation';
 import { defaultModels } from './models';
-import type { SummaryInput } from './tree';
+import type { SummaryInput } from './tree-state';
 import type { Count } from '../db/rows';
 import type { SavedEvidence } from '../db/evidence';
 const summaryQuery = `SELECT s.id, s.status, s.created_at, s.completed_at, s.briefing, s.decisions, s.carry_forward,

@@ -8,7 +8,7 @@ const { randomUUID } = require('node:crypto');
 const { getDb, closeDb } = require('../dist/db/schema');
 const { scanSessions } = require('../dist/sync/collector');
 const store = require('../dist/sync/store');
-const { SummaryTree, summaryPreparationKey } = require('../dist/sync/tree');
+const { SummaryTree } = require('../dist/sync/tree'), { summaryPreparationKey } = require('../dist/sync/tree-state');
 const { sourceKey } = require('../dist/sync/normalize');
 const { generateReply } = require('../dist/sync/manager');
 const { LUNA_BATCH } = require('../dist/sync/summary-budget');
