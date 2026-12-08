@@ -11,7 +11,7 @@ const { loadRunGraph, pendingWorkflowGraphs } = require('../dist/factory/graph-s
 const { parseGraphDot } = require('../dist/workflow-learning');
 const { createApp } = require('../dist/server');
 
-const example = fs.readFileSync(path.join(__dirname, '../docs/workflows/review-dependabot-prs.dot'), 'utf8');
+const example = fs.readFileSync(path.join(__dirname, '../docs/workflows/example.dot'), 'utf8');
 const small = (label, extra = '') => `digraph workflow {
   graph [label="${label}"]
   start [shape=Mdiamond]
@@ -44,25 +44,26 @@ test('a workflow written by hand is saved ready to run: shown in Factory with it
   assert.equal(page.proposals.length, 1); assert.equal(page.unavailable, 0);
   const proposal = page.proposals[0], workflow = proposal.task.workflow;
   assert.equal(proposal.id, saved.id); assert.equal(proposal.model, 'written-by-hand'); assert.deepEqual(proposal.evidence, []);
-  assert.equal(workflow.purpose, 'Review open Dependabot pull requests and merge the ones that are safe');
-  assert.match(workflow.appliesWhen, /^When asked to review, check or merge Dependabot/);
-  assert.equal(workflow.method.length, 6); assert.match(workflow.method[0], /^Run: gh pr list --state open --author app\/dependabot/);
+  assert.equal(workflow.purpose, 'Check the links in the documentation and report the broken ones');
+  assert.equal(workflow.appliesWhen, 'When asked to check documentation links of this repository.');
+  assert.equal(workflow.method.length, 4); assert.match(workflow.method[0], /^List every link in the Markdown files/);
   assert.equal(proposal.enrichment.status, 'ready');
   const guidance = proposal.enrichment.value.guidance;
-  assert.deepEqual(guidance.inputs, []); assert.equal(guidance.steps.length, 6);
-  assert.deepEqual(guidance.steps[2].checks, ['gh pr view <number> --json state shows MERGED for each pull request you merged.']);
-  assert.match(guidance.completion[0], /^Every open Dependabot pull request was either merged/);
+  assert.deepEqual(guidance.inputs, []); assert.equal(guidance.steps.length, 4);
+  assert.deepEqual(guidance.steps[2].checks, ["The issue's address is in the report."]);
+  assert.deepEqual(guidance.steps[3].checks, ['The result of "Report" is stated in the run\'s report.'], 'a block without its own check gets a plain one');
+  assert.match(guidance.completion[0], /^The report lists every broken link/);
   assert.equal(proposal.graph.status, 'ready');
-  assert.deepEqual(proposal.graph.outside.map(block => block.id), ['merge_safe', 'request_rebase', 'comment_unsafe']);
-  assert.deepEqual(proposal.graph.value.mainPath, ['list_prs', 'classify', 'merge_safe', 'request_rebase', 'comment_unsafe', 'report']);
-  assert.equal(proposal.graph.value.edges.find(edge => edge.kind === 'optional').when, 'there are no open Dependabot pull requests');
+  assert.deepEqual(proposal.graph.outside, [{ id: 'open_issue', label: 'Open an issue listing the broken links' }]);
+  assert.deepEqual(proposal.graph.value.mainPath, ['find_links', 'check_links', 'open_issue', 'report']);
+  assert.equal(proposal.graph.value.edges.find(edge => edge.kind === 'optional').when, 'no link is broken');
   // The saved file is the workflow from now on, and names it.
   assert.equal(saved.file, proposal.graph.path); assert.ok(saved.file.startsWith(path.join(process.env.DRAKEN_DATA_DIR, 'workflows')));
   assert.equal(parseGraphDot(fs.readFileSync(saved.file, 'utf8')).workflowId, saved.id);
   // Everything a run needs can be read, without session files and without a model.
   assert.equal((await readDiscovery(saved.id, signal())).purpose, workflow.purpose);
-  assert.equal((await requireEnrichment(saved.id, signal())).guidance.steps.length, 6);
-  assert.equal(loadRunGraph(saved.id).graph.blocks.length, 6);
+  assert.equal((await requireEnrichment(saved.id, signal())).guidance.steps.length, 4);
+  assert.equal(loadRunGraph(saved.id).graph.blocks.length, 4);
   assert.equal(pendingWorkflowGraphs(), false, 'background preparation has nothing to learn for it');
   assert.equal(count('process_extractions'), 0); assert.equal(count('sync_runs') + count('background_runs'), 0);
 });

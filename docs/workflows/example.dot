@@ -1,0 +1,48 @@
+// An example of a workflow written by hand. Add one in Factory → "Add a workflow from a file".
+//
+// The graph's label is the workflow's purpose. Each box is one step for the agent: `label` names it and `prompt`
+// says what to do. Arrows give the order; every box has exactly one ordinary arrow out, and the last one goes to done.
+// Optional fields:
+//   draken_applies_when  (graph)  when this workflow should be chosen for a request
+//   draken_done          (graph)  what shows that a run is complete
+//   draken_check         (box)    how to tell that this step worked
+//   draken_external=true (box)    this step changes something outside the run; it runs only when the request allows it
+//   draken_optional=true, draken_when="…" (arrow)  a shortcut or a way back, taken only in the stated case
+digraph workflow {
+  graph [
+    label="Check the links in the documentation and report the broken ones",
+    draken_applies_when="When asked to check documentation links of this repository.",
+    draken_done="The report lists every broken link with its file and line, or says that none is broken."
+  ]
+  node [shape=box]
+  start [shape=Mdiamond, label="Start"]
+  done [shape=Msquare, label="Done"]
+
+  find_links [
+    label="Find the links",
+    prompt="List every link in the Markdown files at the top of the repository and under docs/, with its file and line.",
+    draken_check="The list names each Markdown file that was read."
+  ]
+  check_links [
+    label="Check each link",
+    prompt="For a link to a file in the repository, check that the file exists. For a web link, request it once and note the status. Do not follow more than one redirect.",
+    draken_check="Every link from the first step has a result: works, broken, or could not be checked."
+  ]
+  open_issue [
+    label="Open an issue listing the broken links",
+    prompt="If at least one link is broken, open one GitHub issue titled 'Broken documentation links' that lists each with its file and line. If such an issue is already open, add a comment to it instead.",
+    draken_external=true,
+    draken_check="The issue's address is in the report."
+  ]
+  report [
+    label="Report",
+    prompt="Write the broken links with file and line, the links that could not be checked, and the number that work."
+  ]
+
+  start -> find_links
+  find_links -> check_links
+  check_links -> open_issue
+  open_issue -> report
+  report -> done
+  check_links -> report [draken_optional=true, draken_when="no link is broken"]
+}
