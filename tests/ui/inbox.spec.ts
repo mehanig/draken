@@ -13,8 +13,8 @@ async function fakeInbox(page: Page) {
   const state = { items: [] as any[], threads: new Map<number, any>(), replies: [] as string[], retries: 0, summary: { attention: 0, active: false } };
   await page.route('**/api/inbox/summary', route => route.fulfill({ json: state.summary }));
   await page.route(/\/api\/inbox(\?.*)?$/, route => {
-    const status = new URL(route.request().url()).searchParams.get('status');
-    return route.fulfill({ json: { items: state.items.filter(item => !status || item.status === status), next: null } });
+    const filter = new URL(route.request().url()).searchParams.get('filter');
+    return route.fulfill({ json: { items: state.items.filter(item => !filter || GROUPS[filter].includes(item.status)), next: null } });
   });
   await page.route(/\/api\/inbox\/\d+$/, route => route.fulfill({ json: state.threads.get(Number(route.request().url().split('/').pop())) }));
   await page.route(/\/api\/inbox\/\d+\/reply$/, route => { state.replies.push(route.request().postDataJSON().text); return route.fulfill({ status: 204 }); });
@@ -163,47 +163,46 @@ for (const width of [1600, 390]) for (const allow of [[], ['push', 'create PR']]
 }
 
 
-for (const width of [1600, 390]) test(`Inbox status buttons filter and refresh current statuses at ${width}px`, async ({ page }) => {
+const GROUPS: Record<string, string[]> = { needs_you: ['needs_reply', 'needs_workflow', 'cannot_start', 'interrupted'], working: ['new', 'selecting', 'queued', 'running'], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
+for (const width of [1600, 390]) test(`Inbox filter groups statuses and refreshes at ${width}px`, async ({ page }) => {
   const state = await fakeInbox(page);
   state.items = [item(1, 'Work in progress', 'running'), item(2, 'Finished work', 'completed'), item(3, 'Broken work', 'failed')];
   const mutations: string[] = [];
   page.on('request', request => { if (request.method() !== 'GET') mutations.push(request.url()); });
   await page.setViewportSize({ width, height: 900 }); await page.goto('/inbox');
-  const filters = page.getByRole('group', { name: 'Filter by status' });
+  const show = page.getByRole('combobox', { name: 'Show' });
   const rows = page.locator('.inbox-row');
-  await expect(filters).toBeVisible(); await expect(rows).toHaveCount(3);
-  await filters.getByRole('button', { name: 'Running', exact: true }).click();
-  await expect(filters.getByRole('button', { name: 'Running', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(show.locator('option')).toHaveText(['All', 'Needs you', 'Working', 'Stopped', 'Done']);
+  await expect(rows).toHaveCount(3);
+  await show.selectOption({ label: 'Working' });
   await expect(rows).toHaveCount(1); await expect(rows).toContainText('Work in progress');
   state.items[0].status = 'completed';
   await expect(rows).toHaveCount(0, { timeout: 6000 });
-  await expect(page.getByText('No messages with this status.')).toBeVisible();
-  await filters.getByRole('button', { name: 'Completed', exact: true }).click();
-  await expect(rows).toHaveCount(2);
-  await filters.getByRole('button', { name: 'Needs reply', exact: true }).click();
-  await expect(rows).toHaveCount(0);
-  await filters.getByRole('button', { name: 'All', exact: true }).click(); await expect(rows).toHaveCount(3);
+  await expect(page.getByText('No messages here.')).toBeVisible();
+  await show.selectOption({ label: 'Done' }); await expect(rows).toHaveCount(2);
+  await show.selectOption({ label: 'Needs you' }); await expect(rows).toHaveCount(0);
+  await show.selectOption({ label: 'All' }); await expect(rows).toHaveCount(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: `.test-artifacts/inbox-filters-${width}.png`, fullPage: true });
+  await page.screenshot({ path: `.test-artifacts/inbox-filter-${width}.png`, fullPage: true });
   expect(mutations).toEqual([]);
 });
 
-test('Inbox pagination keeps the selected status and switching filters resets the cursor', async ({ page }) => {
+test('Inbox pagination keeps the selected filter and switching filters resets the cursor', async ({ page }) => {
   await fakeInbox(page);
   const queries: URLSearchParams[] = [];
   await page.route(/\/api\/inbox(\?.*)?$/, route => {
     const query = new URL(route.request().url()).searchParams; queries.push(query);
-    const status = query.get('status') || 'completed';
+    const status = query.get('filter') === 'stopped' ? 'failed' : 'completed';
     return route.fulfill({ json: { items: [item(query.has('before') ? 2 : 1, query.has('before') ? 'Older match' : 'Latest match', status)], next: query.has('before') ? null : 'cursor' } });
   });
   await page.goto('/inbox');
-  const filters = page.getByRole('group', { name: 'Filter by status' });
-  await filters.getByRole('button', { name: 'Failed', exact: true }).click();
+  const show = page.getByRole('combobox', { name: 'Show' });
+  await show.selectOption({ label: 'Stopped' });
   await expect(page.locator('.inbox-row')).toContainText('Failed');
   await page.getByRole('button', { name: 'Load older messages' }).click();
   await expect(page.locator('.inbox-row')).toHaveCount(2);
-  expect(queries.at(-1)?.get('status')).toBe('failed'); expect(queries.at(-1)?.get('before')).toBe('cursor');
-  await filters.getByRole('button', { name: 'Completed', exact: true }).click();
+  expect(queries.at(-1)?.get('filter')).toBe('stopped'); expect(queries.at(-1)?.get('before')).toBe('cursor');
+  await show.selectOption({ label: 'Done' });
   await expect(page.locator('.inbox-row')).toHaveCount(1);
   await expect(page.locator('.inbox-row')).toContainText('Completed');
   expect(queries.at(-1)?.has('before')).toBe(false);

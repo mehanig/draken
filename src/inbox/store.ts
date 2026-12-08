@@ -6,7 +6,7 @@ import type { ModelCallMetric } from '../types';
 
 /** The model and its accounting for the call an entry records. */
 export type Usage = Pick<ModelCallMetric, 'model' | 'accounting'>;
-import type { InboxEvent, InboxItem, InboxPage, InboxStatus, InboxSummary } from './types';
+import type { InboxEvent, InboxFilter, InboxItem, InboxPage, InboxStatus, InboxSummary } from './types';
 
 export interface MessageRow { id: number; connector: string; source_ref: string; sender: string; title: string | null; request: string; status: InboxStatus;
   workflow_id: string | null; workflow_name: string | null; run_id: string | null; created_at: string; updated_at: string }
@@ -15,6 +15,8 @@ interface EventRow { id: number; message_id: number; author: 'user' | 'factory';
 /** Statuses in which Factory is working on the message; replies and Retry wait. */
 export const ACTIVE: InboxStatus[] = ['selecting', 'queued', 'running'];
 const ATTENTION: InboxStatus[] = ['needs_reply', 'needs_workflow', 'cannot_start', 'interrupted'];
+/** "Needs you" is what the topbar counts. */
+const FILTERS: Record<InboxFilter, InboxStatus[]> = { needs_you: ATTENTION, working: ['new', ...ACTIVE], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
 const now = () => new Date().toISOString();
 
 export function insertMessage(message: IncomingMessage): { id: number; created: boolean } {
@@ -48,11 +50,12 @@ export function item(row: MessageRow, order = queued()): InboxItem {
     workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1 };
 }
 /** Latest activity first, 20 at a time. One query for the page and one for the queue order; no run folders. */
-export function listMessages(before?: string, status?: InboxStatus): InboxPage {
+export function listMessages(before?: string, filter?: InboxFilter): InboxPage {
   const [at, id] = before ? [before.slice(0, before.lastIndexOf('_')), Number(before.slice(before.lastIndexOf('_') + 1))] : ['', 0];
-  const conditions = [...(status ? ['status=?'] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
+  const statuses = filter ? FILTERS[filter] : [];
+  const conditions = [...(filter ? [`status IN (${statuses.map(() => '?').join()})`] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
   const rows = getDb().prepare(`SELECT * FROM inbox_messages ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
-    .all(...(status ? [status] : []), ...(before ? [at, at, id] : [])) as MessageRow[];
+    .all(...statuses, ...(before ? [at, at, id] : [])) as MessageRow[];
   const order = queued(), page = rows.slice(0, 20);
   return { items: page.map(row => item(row, order)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
 }

@@ -3,7 +3,7 @@ import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, User } from 'luc
 import { cancelInbox, inbox, inboxThread, replyInbox, retryInbox, sendManualMessage } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
-import { INBOX_STATUSES } from '../../../src/inbox/types';
+import { INBOX_FILTERS, type InboxFilter } from '../../../src/inbox/types';
 import type { InboxEvent, InboxItem, InboxStatus, InboxThread } from '../../../src/inbox/types';
 import '../styles/factory.css';
 import '../styles/inbox.css';
@@ -13,6 +13,7 @@ const RETRY: InboxStatus[] = ['needs_workflow', 'cannot_start', 'interrupted', '
 const LABEL: Record<InboxStatus, string> = { new: 'New', selecting: 'Choosing workflow', needs_reply: 'Needs reply', needs_workflow: 'Needs workflow',
   cannot_start: 'Can’t start', declined: 'Declined', queued: 'Queued', running: 'Running', completed: 'Completed', blocked: 'Blocked', failed: 'Failed',
   cancelled: 'Cancelled', interrupted: 'Interrupted' };
+const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', working: 'Working', stopped: 'Stopped', done: 'Done' };
 const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
   completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
@@ -27,7 +28,7 @@ function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
 
 /** Work requests from connectors, each with what Factory decided and did. The list on the left, the open message on the right. */
 export function Inbox({ selected, navigate }: { selected: number | 'new' | null; navigate: (to: string) => void }) {
-  const [filter, setFilter] = useState<InboxStatus | undefined>();
+  const [filter, setFilter] = useState<InboxFilter | undefined>();
   const [items, setItems] = useState<InboxItem[]>([]), [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const request = useRef<AbortController | null>(null);
@@ -48,13 +49,12 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
     <section className="inbox-list" aria-label="Messages">
       <div className="factory-heading inbox-heading"><h1>Inbox</h1>
         <a className="btn btn-primary" href="/inbox/new" onClick={go('/inbox/new')}><Plus size={16} aria-hidden="true" />New message</a></div>
-      <div className="inbox-filters" role="group" aria-label="Filter by status">
-        {[undefined, ...INBOX_STATUSES].map(status => <button key={status ?? 'all'} type="button"
-          className="btn btn-secondary" aria-pressed={filter === status} onClick={() => setFilter(status)}>
-          {status ? LABEL[status] : 'All'}</button>)}
-      </div>
+      <select className="inbox-filter" aria-label="Show" value={filter ?? ''} onChange={event => setFilter((event.target.value || undefined) as InboxFilter | undefined)}>
+        <option value="">All</option>
+        {INBOX_FILTERS.map(value => <option key={value} value={value}>{FILTER_LABEL[value]}</option>)}
+      </select>
       {error && <p role="alert">{error}</p>}
-      {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">{filter ? 'No messages with this status.' : 'No messages yet.'}</p>}
+      {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">{filter ? 'No messages here.' : 'No messages yet.'}</p>}
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
           <span className="inbox-row-title">{item.title || item.preview}</span>

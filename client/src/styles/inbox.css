@@ -42,6 +42,4 @@
 }
 .inbox-heading .btn { text-decoration: none; }
 
-.inbox-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
-.inbox-filters .btn { padding: 6px 10px; font-size: 0.8rem; }
-.inbox-filters .btn[aria-pressed="true"] { background: var(--yellow); box-shadow: inset 0 0 0 1px var(--line); }
+.inbox-filter { min-height: 40px; min-width: 160px; margin-bottom: 16px; padding: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; }

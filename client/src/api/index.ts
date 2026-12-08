@@ -5,7 +5,7 @@ import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from 
 import { authorizationHeaders, clearSession } from '../auth/session';
 import type { FactoryPage } from '../../../src/factory/types';
 import type { WorkspacePage, WorkspaceRun, RunsPage, RunDetail } from '../../../src/factory/workspace-types';
-import type { InboxPage, InboxStatus, InboxSummary, InboxThread } from '../../../src/inbox/types';
+import type { InboxFilter, InboxPage, InboxSummary, InboxThread } from '../../../src/inbox/types';
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -71,10 +71,10 @@ export const readHistory = (ref: string, offset = 0, signal?: AbortSignal) => re
 export const notes = (id: number, decisions: string, carry_forward: string) => request<SyncDetail>(`/syncs/${id}/notes`, 'PATCH', { decisions, carry_forward });
 export const finish = (id: number, decisions: string, carry_forward: string) => request<SyncDetail>(`/syncs/${id}/complete`, 'POST', { decisions, carry_forward, reviewed: true });
 export const discard = (id: number) => request<SyncDetail>(`/syncs/${id}/discard`, 'POST');
-export const inbox = (before?: string, signal?: AbortSignal, status?: InboxStatus) => {
+export const inbox = (before?: string, signal?: AbortSignal, filter?: InboxFilter) => {
   const query = new URLSearchParams();
   if (before) query.set('before', before);
-  if (status) query.set('status', status);
+  if (filter) query.set('filter', filter);
   return request<InboxPage>(`/inbox?${query}`, 'GET', undefined, signal);
 };
 export const inboxSummary = (signal?: AbortSignal) => request<InboxSummary>('/inbox/summary', 'GET', undefined, signal);
