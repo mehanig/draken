@@ -366,7 +366,12 @@ test('a failed process-repair provider call does not discard a valid ordinary su
 test('Retry re-extracts failed steps for saved chunks and keeps the failed attempt before correction',async()=>{
  history(1);await scanSessions();controls({invalidProcess:true});await warm();const db=getDb();
  const before=db.prepare('SELECT * FROM summary_cache ORDER BY key').all();
- controls({repairableCachedProcess:true});await retryWarm();
+ // Originals are read when a model input needs their text: once here for the chunk, and once by the task step that
+ // follows. They are not read again around each of the two model calls (that used to make six reads).
+ const adapter=require('../dist/evidence-adapter'),readOriginals=adapter.readWorkflowOriginals;let reads=0;
+ adapter.readWorkflowOriginals=(...args)=>{reads++;return readOriginals(...args);};
+ try{controls({repairableCachedProcess:true});await retryWarm();}finally{adapter.readWorkflowOriginals=readOriginals;}
+ assert.equal(reads,2);
  assert.equal(calls().filter(c=>c.task==='prepare_workflow_process').length,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='failed'").get().n,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE kind='summary' AND status='completed'").get().n,1);
