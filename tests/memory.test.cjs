@@ -37,6 +37,20 @@ afterEach(async () => {
 function entry(text, session = 'session-a', timestamp = at) {
   return sourceEntry(db, process.env.DRAKEN_PI_SESSIONS_DIR, text, { session, timestamp });
 }
+test('session filters have no count cap and search beyond SQLite parameter limits', async () => {
+  entry('Container migration latest progress', 'session-a');
+  entry('Unrelated container migration', 'session-b');
+  await index.prepare();
+  const session_ids = [...Array.from({ length: 40000 }, (_, i) => `session-unused-${i}`), 'session-a'];
+  const query = service.validateHistoryQuery({ question: 'container migration', session_ids });
+  assert.deepEqual(query.session_ids, session_ids);
+  const started = performance.now();
+  const result = await index.search(query, undefined, true);
+  assert.ok(result.results.length);
+  assert.ok(result.results.every(item => item.session_id === 'session-a'));
+  console.log(`Prepared search with ${session_ids.length} session filters: ${Math.round(performance.now() - started)}ms`);
+});
+
 function effective(id) { const reader = new EntryReader(db); try { return reader.effective(id); } finally { reader.close(); } }
 function frozen(e) {
   const reader = new EvidenceReader(db);

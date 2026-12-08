@@ -163,7 +163,7 @@ export class HistoryIndex {
     const eligible = (this.source.prepare(`SELECT s.id FROM agent_sessions s JOIN agent_sources a ON a.id=s.agent WHERE s.included=1 AND s.missing=0 AND a.enabled=1 AND ${recentSession('s')}`).all() as { id: string }[]).map(row => row.id);
     const conditions: string[] = ['(r.session_id IS NULL OR r.session_id IN (SELECT value FROM json_each(?)))'], args: (string | number)[] = [JSON.stringify(eligible)];
     if (query.session_id) { conditions.push('r.session_id=?'); args.push(query.session_id); }
-    if (query.session_ids) { conditions.push(`r.session_id IN (${query.session_ids.map(() => '?').join(',')})`); args.push(...query.session_ids); }
+    if (query.session_ids) { conditions.push('r.session_id IN (SELECT value FROM json_each(?))'); args.push(JSON.stringify(query.session_ids)); }
     if (query.kind) conditions.push(query.kind === 'sources' ? 'r.session_id IS NOT NULL' : 'r.session_id IS NULL');
     if (query.sync_id) { conditions.push('r.sync_id=?'); args.push(query.sync_id); }
     if (query.before) { conditions.push('r.at IS NOT NULL AND r.at<=?'); args.push(query.before); }
