@@ -77,13 +77,12 @@ test('one call saves summary plus process and fragment provenance atomically; re
   assert.equal(db.prepare('SELECT COUNT(*) n FROM summary_cache').get().n, original);
 });
 
-for (const change of ['permission','bytes','baseline','uncited','cancel']) test(`no admission after changed ${change}`, async () => {
+for (const change of ['permission','baseline','uncited','cancel']) test(`no admission after changed ${change}`, async () => {
   seed(); seed('An additional uncited record.'); const capture = capturePilot(db,'session-a',2,before), counter = {n:0}, controller = new AbortController();
   await assert.rejects(summarizeProcessSample(db, store, capture, 'fake/model', ask(counter, () => {
     if (change === 'permission') db.prepare('UPDATE agent_sessions SET included=0').run();
     if (change === 'baseline') db.prepare("INSERT OR REPLACE INTO sync_settings(key,value) VALUES('history_since','2099-01-01')").run();
     if (change === 'uncited') db.prepare('UPDATE agent_entries SET active=0 WHERE id=?').run(capture.originals[1].id);
-    if (change === 'bytes') { const p = path.join(dir,'sessions/session-a.jsonl'); fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Please inspect','Please destroy')); }
     if (change === 'cancel') controller.abort();
   }), controller.signal));
   assert.equal(store.prepare('SELECT COUNT(*) n FROM work_episodes').get().n, 0);

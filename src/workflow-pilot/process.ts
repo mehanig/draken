@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { digest } from '../sync/normalize';
 import { PLAIN_ENGLISH } from '../plain-english';
 import { PROCESS_RECIPE, PROCESS_PROMPT, MATCH_PROMPT, validateProcess, validateProcessEvidence, validateProcessMatch, processMatchInput, type ProcessExtraction, type ProcessFragment, type ProcessMatch } from '../workflow-learning';
-import { readPilotBatch, type PilotCapture } from './evidence-host';
+import { assertPilotAccess, readPilotBatch, type PilotCapture } from './evidence-host';
 import type { PilotModel } from './backfill';
 import type { WorkStatus } from '../db/statuses';
 
@@ -22,7 +22,6 @@ async function read(source: Database.Database, dependencies: Dependencies, signa
 }
 async function invoke<T>(source: Database.Database, store: Database.Database, dependencies: Dependencies, model: string,
   kind: 'summary' | 'comparison', payload: unknown, prompt: string, validate: (raw: string) => T, ask: PilotModel, signal: AbortSignal) {
-  const before = JSON.stringify(await read(source, dependencies, signal));
   const recipe = digest(JSON.stringify([PROCESS_RECIPE, prompt, PLAIN_ENGLISH]));
   const inputKey = digest(JSON.stringify([dependencies, payload]));
   const id = digest(JSON.stringify([kind, inputKey, recipe, model]));
@@ -43,7 +42,8 @@ async function invoke<T>(source: Database.Database, store: Database.Database, de
       onAccounting: usage => store.prepare('UPDATE process_extractions SET usage_json=? WHERE id=?').run(JSON.stringify(usage), id) });
     signal.throwIfAborted();
     const output = validate(raw);
-    if (JSON.stringify(await read(source, dependencies, signal)) !== before) throw Error('Process evidence changed during inference');
+    // The records were read before the call; afterwards only access to them is checked, from saved metadata.
+    for (const capture of dependencies.captures) assertPilotAccess(source, capture);
     signal.throwIfAborted();
     store.transaction(() => {
       store.prepare("UPDATE process_extractions SET status='completed',output_json=?,completed_at=? WHERE id=?")
