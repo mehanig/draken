@@ -67,7 +67,7 @@ export function selectedPi() {
   const candidate = /\.cmd$/i.test(binary) ? path.join(path.dirname(binary), 'node_modules', PI_PACKAGE, 'dist', 'cli.js') : '';
   return { source: 'external' as const, binary: candidate && fs.existsSync(candidate) ? process.execPath : binary,
     prefix: candidate && fs.existsSync(candidate) ? [candidate] : [], env,
-    agent: process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent') };
+    agent: config.piAgentDir || path.join(os.homedir(), '.pi', 'agent') };
 }
 
 const checks = new Set<ChildProcess>();
@@ -129,7 +129,7 @@ async function diagnose(): Promise<PiSetupStatus> {
 }
 let cached: { key: string; until: number; pending: boolean; value: Promise<PiSetupStatus> } | undefined;
 export function piSetupStatus(fresh = false): Promise<PiSetupStatus> {
-  const key = JSON.stringify([getDataDir(), config.piBin, process.env.PATH, process.env.PI_CODING_AGENT_DIR, defaultModels()]);
+  const key = JSON.stringify([getDataDir(), config.piBin, process.env.PATH, config.piAgentDir, defaultModels()]);
   if (cached?.key === key && (cached.pending || !fresh && cached.until > Date.now())) return cached.value;
   const value = diagnose();
   const entry = { key, until: Date.now() + 30_000, pending: true, value }; cached = entry;

@@ -10,11 +10,11 @@ export type RootInput = string | SourceRoots;
 export interface SourceIdentity { agent: AgentKind; external_id: string; parser_version: 1 }
 export const AGENTS: AgentKind[] = ['pi', 'codex', 'claude'];
 export function getSourceRoots(): SourceRoots {
-  const home = os.homedir(), codex = path.resolve(process.env.CODEX_HOME || path.join(home, '.codex'));
+  const home = os.homedir(), codex = path.resolve(config.codexDataHome || path.join(home, '.codex'));
   return {
     pi: [path.resolve(config.piSessionsDir || path.join(home, '.pi/agent/sessions'))],
     codex: config.codexSessionsDir ? [path.resolve(config.codexSessionsDir)] : [path.join(codex, 'sessions'), path.join(codex, 'archived_sessions')],
-    claude: [path.resolve(config.claudeSessionsDir || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'))],
+    claude: [path.resolve(config.claudeSessionsDir || path.join(config.claudeConfigDir || path.join(home, '.claude'), 'projects'))],
   };
 }
 export function sourceRoots(value: RootInput = getSourceRoots()): SourceRoots {

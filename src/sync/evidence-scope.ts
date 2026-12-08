@@ -55,7 +55,7 @@ export class EvidenceScope {
       if (session && session.agent === (metadata.agent || 'pi')) return;
     } else {
       const pointer = metadata.source_pointer;
-      const current = this.current.get(metadata.session_id, metadata.entry_id) as any;
+      const current = this.current.get(metadata.session_id, metadata.entry_id) as { event_key: string; record_hash: string | null; cwd: string; agent: string; edit_hash: string | null } | undefined;
       if (current && current.cwd === metadata.cwd && current.agent === (metadata.agent || 'pi') && current.event_key === metadata.event_key &&
         current.record_hash === pointer?.original?.record_hash && (current.edit_hash || undefined) === pointer?.edit?.record_hash) return;
     }
