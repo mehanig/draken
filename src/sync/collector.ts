@@ -4,12 +4,13 @@ import { getDb } from '../db/schema';
 import { getDataDir } from '../data-dir';
 import { ScanResult, type AgentKind } from '../types';
 import { cleanText, digest, NormalizedEntry } from './normalize';
-import { fileRecords, RECORD_BYTES, type RecordPointer } from './jsonl';
+import { fileRecords, RECORD_BYTES, type PointerRecord, type RecordPointer } from './jsonl';
 import { getSourceRoots } from '../sources/registry';
 import { activityMetadata } from '../sources/activity-metadata';
 import { activityDays, withinActivityWindow } from '../sources/activity-window';
 import { identifySource, normalizeSource } from '../sources/adapters';
 import type { AgentEntryRow } from '../db/rows';
+import type { ClaudeRecord, CodexRecord, PiRecord } from '../sources/records';
 
 interface Source {
   id: string; agent: AgentKind; external_id: string; path: string; cwd: string; name: string; byte_offset: number;
@@ -47,7 +48,7 @@ async function hashRegion(file: fs.promises.FileHandle, start: number, length: n
 }
 
 async function readRecords(handle: fs.promises.FileHandle, file: string, offset: number, size: number, warnings: string[], signal?: AbortSignal) {
-  const records: (RecordPointer & { value: any })[] = [];
+  const records: PointerRecord[] = [];
   let pending = Buffer.alloc(0);
   let consumed = offset;
   const end = Math.min(size, offset + 32 * 1024 * 1024);
@@ -175,7 +176,8 @@ async function indexFile(filePath: string, agent: AgentKind, root: string, warni
     let leaf = reset ? null : previous!.leaf_id;
     const identities = new Map<string, string>(agent === 'claude' && previous && !reset
       ? (db.prepare('SELECT entry_id,event_key FROM agent_entries WHERE session_id=? AND present=1').all(previous.id) as {entry_id:string;event_key:string}[]).map(row => [row.entry_id, row.event_key]) : []);
-    for (const { value: record, ...pointer } of result.records) {
+    for (const { value, ...pointer } of result.records) {
+      const record = value as (PiRecord & ClaudeRecord) | null | undefined;
       if (agent === 'pi' && record?.type === 'session') continue;
       if (agent === 'pi' && record?.type === 'session_info' && typeof record.name === 'string') name = cleanText(record.name, 200);
       if (agent === 'claude' && record?.type === 'custom-title' && typeof record.customTitle === 'string') name = cleanText(record.customTitle, 200);
@@ -186,11 +188,11 @@ async function indexFile(filePath: string, agent: AgentKind, root: string, warni
         entries.push({ ...entry, ...pointer });
         // Claude progress/request metadata can carry UUIDs without selecting a
         // new conversation branch. Keep them as structural links only.
-        if (agent !== 'claude' || ['user', 'assistant'].includes(record.type) || (record.type === 'system' && record.subtype === 'compact_boundary')) leaf = entry.entry_id;
+        if (agent !== 'claude' || ['user', 'assistant'].includes(record?.type as string) || (record?.type === 'system' && record.subtype === 'compact_boundary')) leaf = entry.entry_id;
         if (!name && entry.role === 'user' && entry.text) name = cleanText(entry.text.replace(/\s+/g, ' '), 100);
       }
     }
-    if (agent === 'codex' && !entries.some(entry => entry.is_activity) && (!previous || reset) && result.records.some(record => record.value?.type === 'event_msg' && ['user_message', 'agent_message'].includes(record.value?.payload?.type))) {
+    if (agent === 'codex' && !entries.some(entry => entry.is_activity) && (!previous || reset) && result.records.some(({ value }) => { const record = value as CodexRecord | null | undefined; return record?.type === 'event_msg' && ['user_message', 'agent_message'].includes(record.payload?.type as string); })) {
       throw new Error('Codex event-only transcript layout is unsupported or not yet complete; response_item evidence is required');
     }
     const boundary = await hashRegion(file, Math.max(0, result.offset - 256), Math.min(256, result.offset));

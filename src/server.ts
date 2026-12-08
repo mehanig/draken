@@ -31,6 +31,7 @@ import { stopManagerProcesses } from './sync/pi';
 import { stopPiChecks } from './pi/runtime';
 import { config } from './config';
 import { logFailure } from './log';
+import type { TrayToServer } from './server-status';
 
 export function createApp(options: { staticDir?: string; instanceId?: string } = {}) {
   const app = express();
@@ -64,10 +65,12 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
   app.use(express.static(staticDir));
   app.get('*', (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
-  app.use((error: any, req: Request, res: Response, _next: NextFunction) => {
-    const status = error instanceof HttpError ? error.status : error.status === 400 || error.status === 413 ? error.status : 500;
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    // Express's own body-parser errors carry a status; anything else unexpected is a 500.
+    const parser = (error as { status?: unknown } | null)?.status;
+    const status = error instanceof HttpError ? error.status : parser === 400 || parser === 413 ? parser : 500;
     if (status === 500) logFailure('Draken request failed', { method: req.method, path: req.path }, error);
-    res.status(status).json({ error: status === 500 ? 'Internal error. See the local server log.' : error.message });
+    res.status(status).json({ error: status === 500 || !(error instanceof Error) ? 'Internal error. See the local server log.' : error.message });
   });
   return app;
 }
@@ -142,7 +145,8 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
   };
   server.once('error', failed); secureServer?.once('error', failed);
   if (trayOwned) {
-    process.on('message', (message: any) => {
+    process.on('message', (received: unknown) => {
+      const message = received as TrayToServer | null;
       if (message?.type === 'draken-shutdown' && message.instance === instanceId) shutdown();
     });
     process.once('disconnect', () => shutdown());

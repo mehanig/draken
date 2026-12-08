@@ -3,6 +3,7 @@ import type { Evidence } from '../types';
 import { admittedAgent } from '../sources/registry';
 import { assertRecentSessions } from '../sources/activity-window';
 import { HttpError } from '../errors';
+import type { SavedEvidence } from '../db/evidence';
 
 /** Only the original planning refs are initial C. Persist before any adoption;
  * retry/reopen must never promote added dependencies to the frozen scope. */
@@ -16,7 +17,7 @@ export function planningContext<T extends { ref: string }>(db: Database.Database
 /** Exact captured representation plus its only authorized metadata reduction.
  * Canonical body IDs alone cannot identify a selected edit/projection. Ref labels
  * and paths are deliberately excluded; the full selected pointer is not. */
-export function evidenceIdentities(metadata: Record<string, any>): [string, string] {
+export function evidenceIdentities(metadata: SavedEvidence): [string, string] {
   const identity = (sequence: unknown) => JSON.stringify([metadata.agent || 'pi', metadata.session_id, metadata.entry_id, metadata.event_key,
     metadata.cwd, metadata.timestamp, sequence, metadata.role, metadata.source_key, metadata.source_pointer]);
   return [identity(metadata.sequence), identity(undefined)];
@@ -28,7 +29,7 @@ export class EvidenceScope {
   private readonly frozen = new Set<string>();
   private readonly current;
   private readonly consent;
-  constructor(db: Database.Database, initial: Iterable<Record<string, any>>) {
+  constructor(db: Database.Database, initial: Iterable<SavedEvidence>) {
     for (const item of initial) {
       const [exact, reduced] = evidenceIdentities(item);
       this.frozen.add(exact);
@@ -44,11 +45,11 @@ export class EvidenceScope {
           AND x.type='context_edit' AND x.target_id=e.entry_id))`);
   }
   /** Prepared results need current access, not another comparison of original content. */
-  assertAccess(metadata: any) {
+  assertAccess(metadata: Pick<SavedEvidence, 'session_id' | 'entry_id' | 'agent'>) {
     const current = this.current.get(metadata.session_id, metadata.entry_id) as { agent: string } | undefined;
     if (!current || current.agent !== (metadata.agent || 'pi')) throw new Error('Original leaf evidence is unavailable or excluded; no paid replacement was requested.');
   }
-  assert(metadata: any) {
+  assert(metadata: SavedEvidence) {
     if (this.frozen.has(evidenceIdentities(metadata)[0])) {
       const session = this.consent.get(metadata.session_id) as { agent: string } | undefined;
       if (session && session.agent === (metadata.agent || 'pi')) return;

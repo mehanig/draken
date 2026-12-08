@@ -1,6 +1,7 @@
 import { VoicePeer } from '../../../voice/realtime/peer.mjs';
 import { INITIAL_CALL, voiceRequest } from './api';
 import type { CallState, CallOptions } from './api';
+import type { SequencedLiveEvent } from '../../../src/voice/types';
 
 /** One persistent cloud-audio peer. No local STT/TTS and no per-question pi process. */
 export class LiveVoiceSession {
@@ -82,7 +83,7 @@ export class LiveVoiceSession {
       if (this.alive) { this.set({ error: error instanceof Error ? error.message : 'Live voice could not start' }); await this.end(); }
     }
   }
-  private providerEvent(event: Record<string, any>) {
+  private providerEvent(event: { type?: unknown; turn?: { role?: unknown } }) {
     if (!this.alive) return;
     // WebRTC user events have no server question ID and can arrive after the
     // polled final transcript/pending state. They cannot own or reset waiting.
@@ -122,7 +123,7 @@ export class LiveVoiceSession {
   private async poll() {
     try {
       while (this.alive) {
-        const result = await this.request<{ active: boolean; events: any[] }>(`/events?after=${this.cursor}`);
+        const result = await this.request<{ active: boolean; events: SequencedLiveEvent[] }>(`/events?after=${this.cursor}`);
         if (!this.alive) return;
         for (const event of result.events) {
           this.cursor = event.sequence;

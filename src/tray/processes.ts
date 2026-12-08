@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { spawn } from 'child_process';
-import type { ServerTarget } from '../server-status';
+import type { ServerTarget, ServerToTray } from '../server-status';
 import type { OwnedServer } from './controller';
 
 export function launchServer(logPath: string): OwnedServer {
@@ -23,17 +23,19 @@ export function launchServer(logPath: string): OwnedServer {
   };
   child.stdout!.on('data', log); child.stderr!.on('data', log);
   const timer = setTimeout(() => readyReject(new Error('Server startup timed out')), 15_000);
-  child.on('message', (message: any) => {
+  child.on('message', (received: unknown) => {
+    const message = received as ServerToTray | null;
     if (message?.type !== 'draken-ready' || target) return;
-    const value = message.target;
     try {
-      if (typeof value?.instance !== 'string' || !/^[a-f0-9-]{36}$/.test(value.instance)) throw new Error('Invalid instance');
-      for (const key of ['url', 'open']) {
-        const url = new URL(value[key]);
-        if (!['http:', 'https:'].includes(url.protocol) || url.origin !== value[key]) throw new Error('Invalid address');
+      const { instance, url, open } = message.target || {};
+      if (typeof instance !== 'string' || !/^[a-f0-9-]{36}$/.test(instance)) throw new Error('Invalid instance');
+      if (typeof url !== 'string' || typeof open !== 'string') throw new Error('Invalid address');
+      for (const address of [url, open]) {
+        const parsed = new URL(address);
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.origin !== address) throw new Error('Invalid address');
       }
-      target = { url: value.url, open: value.open, instance: value.instance };
-      clearTimeout(timer); readyResolve(target);
+      const ready = { url, open, instance }; target = ready;
+      clearTimeout(timer); readyResolve(ready);
     } catch { readyReject(new Error('Invalid server readiness message')); }
   });
   const exited = new Promise<void>(resolve => {

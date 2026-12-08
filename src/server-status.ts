@@ -20,3 +20,8 @@ export async function probeServer(target: ServerTarget): Promise<{ instance?: st
     return { instance: typeof identity.instance === 'string' ? identity.instance : undefined };
   } finally { await reader.cancel().catch(() => {}); }
 }
+
+/** Messages between a tray and the server it started, and between the tray's launcher and its worker. */
+export type TrayToServer = { type: 'draken-shutdown'; instance: string };
+export type ServerToTray = { type: 'draken-ready'; target?: { [Key in keyof ServerTarget]?: unknown } };
+export type WorkerToLauncher = { type: 'tray-ready' } | { type: 'tray-error'; message?: unknown };

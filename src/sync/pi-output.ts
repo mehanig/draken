@@ -3,17 +3,26 @@ import type { PiAccounting } from '../types';
 
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number; usd: number | null };
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-function usage(value: any): Usage | undefined {
-  if (!value || !['input', 'output', 'cacheRead', 'cacheWrite'].every(key => count(value[key]))) return;
-  const reasoning = value.reasoning ?? 0;
-  if (!count(reasoning) || reasoning > value.output) return;
-  const total = value.input + value.output + value.cacheRead + value.cacheWrite;
+/** What pi prints, as far as Draken reads it. Pi's output is another program's: every field is unknown until checked. */
+interface PiUsage { input?: unknown; output?: unknown; cacheRead?: unknown; cacheWrite?: unknown; reasoning?: unknown; cost?: { [key: string]: unknown } | null }
+interface PiEvent {
+  type?: unknown; usage?: PiUsage; aborted?: unknown; result?: { usage?: PiUsage };
+  assistantMessageEvent?: { type?: unknown; delta?: unknown };
+  message?: { role?: unknown; usage?: PiUsage; provider?: unknown; model?: unknown; content?: unknown; stopReason?: unknown; errorMessage?: unknown };
+}
+function usage(value: PiUsage | null | undefined): Usage | undefined {
+  if (!value) return;
+  const { input, output, cacheRead, cacheWrite } = value, reasoning = value.reasoning ?? 0;
+  if (!count(input) || !count(output) || !count(cacheRead) || !count(cacheWrite)) return;
+  if (!count(reasoning) || reasoning > output) return;
+  const total = input + output + cacheRead + cacheWrite;
   if (!Number.isSafeInteger(total) || total === 0) return; // Pi also emits zero-filled unknown usage.
   const costs = value.cost, fields = ['input', 'output', 'cacheRead', 'cacheWrite', 'total'];
-  const valid = costs && fields.every(key => typeof costs[key] === 'number' && Number.isFinite(costs[key]) && costs[key] >= 0 && costs[key] <= 1e6);
-  const sum = valid ? costs.input + costs.output + costs.cacheRead + costs.cacheWrite : 0;
-  const usd = valid && costs.total > 0 && Math.abs(sum - costs.total) <= Math.max(1e-9, costs.total * 1e-6) ? costs.total : null;
-  return { input: value.input, output: value.output, cacheRead: value.cacheRead, cacheWrite: value.cacheWrite, reasoning, usd };
+  const amount = (key: string) => { const cost = costs?.[key]; return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 && cost <= 1e6 ? cost : undefined; };
+  const valid = Boolean(costs) && fields.every(key => amount(key) !== undefined);
+  const sum = valid ? amount('input')! + amount('output')! + amount('cacheRead')! + amount('cacheWrite')! : 0, billed = valid ? amount('total')! : 0;
+  const usd = valid && billed > 0 && Math.abs(sum - billed) <= Math.max(1e-9, billed * 1e-6) ? billed : null;
+  return { input, output, cacheRead, cacheWrite, reasoning, usd };
 }
 
 /** Strict LF-framed pi JSON protocol. Retains answer text and numeric accounting,
@@ -50,7 +59,7 @@ export class PiOutput {
       const line = this.pending.slice(0, at).replace(/\r$/, ''); this.pending = this.pending.slice(at + 1);
       if (Buffer.byteLength(line) > 8 * 1024 ** 2) throw new Error('pi JSON record exceeded its safety limit');
       if (!line.trim()) continue;
-      let event: any; try { event = JSON.parse(line); } catch { throw new Error('Invalid pi JSON event stream'); }
+      let event: PiEvent | null; try { event = JSON.parse(line); } catch { throw new Error('Invalid pi JSON event stream'); }
       this.event(event);
     }
     if (Buffer.byteLength(this.pending) > 8 * 1024 ** 2) throw new Error('pi JSON record exceeded its safety limit');
@@ -64,7 +73,7 @@ export class PiOutput {
     if (value.usd === null) this.unpriced++;
     else { this.priced++; this.usd += value.usd; }
   }
-  private event(event: any) {
+  private event(event: PiEvent | null) {
     if (!event || typeof event.type !== 'string') throw new Error('Invalid pi JSON event');
     if (event.type.startsWith('tool_execution_')) throw new Error('Unexpected tool activity in tool-free pi invocation');
     if (event.type === 'agent_start') { this.settled = false; return; }
@@ -88,11 +97,11 @@ export class PiOutput {
       this.add(usage(message.usage)); this.latest = undefined;
       if (this.models.size < 32 && [message.provider, message.model].every(value => typeof value === 'string' && /^[\w./:@+-]{1,160}$/.test(value))) this.models.add(`${message.provider}/${message.model}`);
       if (!Array.isArray(message.content)) throw new Error('Invalid pi assistant content');
-      const text = message.content.filter((part: any) => part.type === 'text').map((part: any) => {
+      const text = (message.content as { type?: unknown; text?: unknown }[]).filter(part => part.type === 'text').map(part => {
         if (typeof part.text !== 'string') throw new Error('Invalid pi assistant text'); return part.text;
       }).join('');
       this.outputLimit(text); this.answer = text;
-      this.stopReason = message.stopReason;
+      this.stopReason = typeof message.stopReason === 'string' ? message.stopReason : '';
       this.error = typeof message.errorMessage === 'string' ? message.errorMessage.slice(0, 1500) : '';
     } else if (event.type === 'compaction_end') {
       this.add(usage(event.result?.usage));
