@@ -24,7 +24,7 @@ Sending a request can start work, not just save a note. External actions such as
 
 Factory learns workflows from permitted task history and shows them as graphs of blocks, including skills used by those tasks. You can also ask in chat or voice to create a workflow from the work you discussed. Creating or viewing a workflow does not run it.
 
-Start a saved workflow from Factory, Inbox, or an explicit chat or voice request. Runs reuse saved guidance and execute one block at a time in **one Pi session with Docker workspace tools**. Follow progress, logs and results in Factory; cancel a launched run there rather than merely closing the conversation. Runs have no call or time limit by default; an optional model-call limit is available in Factory's execution settings.
+Start a saved workflow from Factory, Inbox, or an explicit chat or voice request. Runs reuse saved guidance and execute one block at a time in **one Pi session inside a Docker container**. Follow progress, logs and results in Factory; cancel a launched run there rather than merely closing the conversation. Runs have no call or time limit by default; an optional model-call limit is available in Factory's execution settings.
 
 Execution needs additional Docker, Pi SDK, repository and credential configuration. See the [Factory guide](docs/factory-enrichment.md) for setup, workflow graphs, skills and execution details. Deterministic execution tests do not establish real-model recognition or live-audio quality; those evaluations remain outstanding.
 
