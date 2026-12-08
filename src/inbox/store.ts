@@ -1,5 +1,6 @@
 import { getDb } from '../db/schema';
 import { connectorName } from '../connectors';
+import { PERIODIC_CONNECTOR, periodicFor } from '../connectors/periodic-store';
 import { recordedCost } from '../sync/cost';
 import type { IncomingMessage } from '../connectors/types';
 import type { ModelCallMetric } from '../types';
@@ -16,7 +17,7 @@ interface EventRow { id: number; message_id: number; author: 'user' | 'factory';
 export const ACTIVE: InboxStatus[] = ['selecting', 'queued', 'running'];
 const ATTENTION: InboxStatus[] = ['needs_reply', 'needs_workflow', 'cannot_start', 'interrupted'];
 /** "Needs you" is what the topbar counts. */
-const FILTERS: Record<InboxFilter, InboxStatus[]> = { needs_you: ATTENTION, working: ['new', ...ACTIVE], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
+const FILTERS: Record<Exclude<InboxFilter, 'periodic'>, InboxStatus[]> = { needs_you: ATTENTION, working: ['new', ...ACTIVE], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
 const now = () => new Date().toISOString();
 
 export function insertMessage(message: IncomingMessage): { id: number; created: boolean } {
@@ -44,20 +45,22 @@ export function readEvents(messageId: number): InboxEvent[] {
 export const queued = () => (getDb().prepare("SELECT id FROM inbox_messages WHERE status='queued' ORDER BY updated_at,id").all() as { id: number }[]).map(r => r.id);
 export const messagesIn = (statuses: InboxStatus[]) => getDb().prepare(`SELECT * FROM inbox_messages WHERE status IN (${statuses.map(() => '?').join()})`).all(...statuses) as MessageRow[];
 
-export function item(row: MessageRow, order = queued()): InboxItem {
+export function item(row: MessageRow, order = queued(), periodic = periodicFor([row])): InboxItem {
   const place = order.indexOf(row.id);
   return { id: row.id, connector: { id: row.connector, name: connectorName(row.connector) }, sender: row.sender, title: row.title, preview: row.request.slice(0, 200), status: row.status,
-    workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1 };
+    workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1,
+    periodic: periodic.get(row.source_ref) || null };
 }
 /** Latest activity first, 20 at a time. One query for the page and one for the queue order; no run folders. */
 export function listMessages(before?: string, filter?: InboxFilter): InboxPage {
   const [at, id] = before ? [before.slice(0, before.lastIndexOf('_')), Number(before.slice(before.lastIndexOf('_') + 1))] : ['', 0];
-  const statuses = filter ? FILTERS[filter] : [];
-  const conditions = [...(filter ? [`status IN (${statuses.map(() => '?').join()})`] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
+  // Periodic is a filter by connector; the others are groups of statuses.
+  const statuses = filter && filter !== 'periodic' ? FILTERS[filter] : [], connector = filter === 'periodic' ? [PERIODIC_CONNECTOR] : [];
+  const conditions = [...(statuses.length ? [`status IN (${statuses.map(() => '?').join()})`] : []), ...(connector.length ? ['connector=?'] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
   const rows = getDb().prepare(`SELECT * FROM inbox_messages ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
-    .all(...statuses, ...(before ? [at, at, id] : [])) as MessageRow[];
-  const order = queued(), page = rows.slice(0, 20);
-  return { items: page.map(row => item(row, order)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
+    .all(...statuses, ...connector, ...(before ? [at, at, id] : [])) as MessageRow[];
+  const order = queued(), page = rows.slice(0, 20), periodic = periodicFor(page);
+  return { items: page.map(row => item(row, order, periodic)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
 }
 export function summary(): InboxSummary {
   const row = getDb().prepare(`SELECT SUM(status IN (${ATTENTION.map(() => '?').join()})) attention, SUM(status IN (${ACTIVE.map(() => '?').join()})) active FROM inbox_messages`)

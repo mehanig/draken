@@ -12,7 +12,8 @@ test('Settings connector navigation preserves URLs and displays actual manual se
   await expect(page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   const manual = page.getByRole('region', { name: 'Manual', exact: true });
   await expect(manual).toContainText('No settings.');
-  await expect(page.locator('.connector-card')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Periodic', exact: true })).toContainText('Repeating now');
+  await expect(page.locator('.connector-card')).toHaveCount(2);
   await expect(page.getByRole('switch', { name: /Automatically prepare history/ })).toHaveCount(0);
   expect(generalReads).toEqual([]);
   await page.screenshot({ path: '.test-artifacts/connectors-desktop.png', fullPage: true });

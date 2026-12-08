@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, User } from 'lucide-react';
-import { cancelInbox, inbox, inboxThread, replyInbox, retryInbox, sendManualMessage } from '../api';
+import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings, User } from 'lucide-react';
+import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
-import { INBOX_FILTERS, type InboxFilter } from '../../../src/inbox/types';
-import type { InboxEvent, InboxItem, InboxStatus, InboxThread } from '../../../src/inbox/types';
+import { INBOX_FILTERS, PERIODIC_INTERVALS, type InboxFilter } from '../../../src/inbox/types';
+import type { InboxEvent, InboxItem, InboxStatus, InboxThread, Periodic, PeriodicSchedule } from '../../../src/inbox/types';
 import '../styles/factory.css';
 import '../styles/inbox.css';
 
@@ -13,12 +13,36 @@ const RETRY: InboxStatus[] = ['needs_workflow', 'cannot_start', 'interrupted', '
 const LABEL: Record<InboxStatus, string> = { new: 'New', selecting: 'Choosing workflow', needs_reply: 'Needs reply', needs_workflow: 'Needs workflow',
   cannot_start: 'Can’t start', declined: 'Declined', queued: 'Queued', running: 'Running', completed: 'Completed', blocked: 'Blocked', failed: 'Failed',
   cancelled: 'Cancelled', interrupted: 'Interrupted' };
-const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', working: 'Working', stopped: 'Stopped', done: 'Done' };
+const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', working: 'Working', stopped: 'Stopped', done: 'Done', periodic: 'Periodic' };
 const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
   completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" /> : <InboxIcon size={14} aria-hidden="true" />;
+const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" />
+  : id === 'inboxPeriodic' ? <Repeat size={14} aria-hidden="true" /> : <InboxIcon size={14} aria-hidden="true" />;
+/** "every 10 minutes", "every hour", "every 6 hours", "every day", "every week". */
+const every = (minutes: number) => {
+  const [count, unit] = minutes % 10080 === 0 ? [minutes / 10080, 'week'] : minutes % 1440 === 0 ? [minutes / 1440, 'day'] : minutes % 60 === 0 ? [minutes / 60, 'hour'] : [minutes, 'minute'];
+  return count === 1 ? `every ${unit}` : `every ${count} ${unit}s`;
+};
+
+/** How a repeating message stands, with the button to stop it or to repeat it again. Used in the opened message and in the Periodic list. */
+function Repeating({ periodic, onChange }: { periodic: Periodic; onChange: () => void }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const act = (operation: (id: number) => Promise<void>) => async () => {
+    setBusy(true);
+    try { await operation(periodic.id); setError(''); onChange(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'That did not work.'); }
+    finally { setBusy(false); }
+  };
+  return <p className="inbox-periodic small">
+    <Repeat size={14} aria-hidden="true" />
+    <span>{periodic.active ? <>Repeats {every(periodic.everyMinutes)} · next <time dateTime={periodic.nextAt}>{when(periodic.nextAt)}</time>{periodic.waiting ? ', skipped while the latest one is open' : ''}</>
+      : <>Repeated {every(periodic.everyMinutes)} · stopped</>}</span>
+    {periodic.active ? <button className="btn btn-secondary" type="button" disabled={busy} onClick={act(stopPeriodic)}>Stop repeating</button>
+      : <button className="btn btn-secondary" type="button" disabled={busy} onClick={act(resumePeriodic)}>Repeat again</button>}
+    {error && <span role="alert">{error}</span>}
+  </p>;
+}
 
 function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
   return <span className={`factory-run-status factory-run-${TONE[item.status] || 'cancelled'} inbox-status`}>
@@ -31,12 +55,14 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
   const [filter, setFilter] = useState<InboxFilter | undefined>();
   const [items, setItems] = useState<InboxItem[]>([]), [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState(''), [loading, setLoading] = useState(true);
+  const [schedules, setSchedules] = useState<PeriodicSchedule[]>([]);
   const request = useRef<AbortController | null>(null);
   const load = useCallback(async (before?: string) => {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     try {
-      const page = await inbox(before, controller.signal, filter);
+      const [page, repeating] = await Promise.all([inbox(before, controller.signal, filter), filter === 'periodic' ? periodicMessages(controller.signal) : []]);
       if (controller.signal.aborted) return;
+      setSchedules(repeating);
       setItems(previous => before ? [...previous, ...page.items] : page.items); setNext(page.next); setError('');
     } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The Inbox is unavailable.'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
@@ -54,6 +80,11 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
         {INBOX_FILTERS.map(value => <option key={value} value={value}>{FILTER_LABEL[value]}</option>)}
       </select>
       {error && <p role="alert">{error}</p>}
+      {filter === 'periodic' && !!schedules.length && <ul className="inbox-schedules" aria-label="Repeating messages">{schedules.map(schedule => <li key={schedule.id}>
+        {schedule.lastMessageId ? <a className="inbox-row-title" href={`/inbox/${schedule.lastMessageId}`} onClick={go(`/inbox/${schedule.lastMessageId}`)}>{schedule.title || schedule.preview}</a>
+          : <span className="inbox-row-title">{schedule.title || schedule.preview}</span>}
+        <Repeating periodic={schedule} onChange={() => void load()} />
+      </li>)}</ul>}
       {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">{filter ? 'No messages here.' : 'No messages yet.'}</p>}
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
@@ -74,15 +105,28 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
 
 function NewMessage({ onSent }: { onSent: (id: number) => void }) {
   const [id] = useState(requestId), [title, setTitle] = useState(''), [body, setBody] = useState(''), [sending, setSending] = useState(false), [error, setError] = useState('');
+  const [options, setOptions] = useState(false), [repeat, setRepeat] = useState<number | null>(null);
   return <form className="inbox-form" onSubmit={async event => {
     event.preventDefault(); setSending(true);
-    try { onSent((await sendManualMessage(id, title.trim() || undefined, body)).id); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send.'); setSending(false); }
+    try {
+      onSent(repeat === null ? (await sendManualMessage(id, title.trim() || undefined, body)).id : (await sendPeriodicMessage(id, title.trim() || undefined, body, repeat)).messageId);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not send.'); setSending(false); }
   }}>
-    <h2>New message</h2>
+    <div className="inbox-form-head">
+      <h2>New message{repeat !== null && <span className="inbox-form-repeat"> · repeats {every(repeat)}</span>}</h2>
+      <div className="inbox-options">
+        <button className="icon-button" type="button" aria-label="Message options" aria-haspopup="true" aria-expanded={options} onClick={() => setOptions(open => !open)}><Settings size={18} aria-hidden="true" /></button>
+        {options && <div className="inbox-options-menu">
+          <button className="btn btn-secondary" type="button" aria-pressed={repeat !== null} onClick={() => setRepeat(value => value === null ? 60 : null)}><Repeat size={16} aria-hidden="true" />Periodic</button>
+          {repeat !== null && <label>Repeat<select value={repeat} onChange={event => setRepeat(Number(event.target.value))}>
+            {PERIODIC_INTERVALS.map(minutes => <option key={minutes} value={minutes}>{every(minutes)}</option>)}</select></label>}
+        </div>}
+      </div>
+    </div>
     <label>Title (optional)<input className="input" value={title} maxLength={200} onChange={event => setTitle(event.target.value)} /></label>
     <label>Request<textarea rows={8} value={body} required onChange={event => setBody(event.target.value)} /></label>
     {error && <p role="alert">{error}</p>}
-    <button className="btn btn-primary" type="submit" disabled={sending || !body.trim()}>{sending ? 'Sending…' : 'Send'}</button>
+    <button className="btn btn-primary" type="submit" disabled={sending || !body.trim()}>{sending ? 'Sending…' : repeat === null ? 'Send' : 'Send and repeat'}</button>
   </form>;
 }
 
@@ -108,6 +152,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
       <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
+    {thread.periodic && <Repeating periodic={thread.periodic} onChange={() => { void refresh(); onChange(); }} />}
     <p className="inbox-request">{thread.request}</p>
     <ol className="inbox-events">{thread.events.map((event, index) => <Entry key={event.id} event={event} showOutsideActions={index > lastStartedIndex} openWorkflow={openWorkflow} />)}</ol>
     {thread.status === 'queued' && thread.waitingFor && <p className="inbox-waiting small" role="status">
