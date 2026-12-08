@@ -29,9 +29,6 @@ export function* fileRecords(fd: number, end: number, offset = 0): Generator<Poi
     if (pending.length >= RECORD_BYTES) throw new Error('Session record exceeds the 8 MiB safety limit');
   }
 }
-export function verifySessionHeader(fd: number, id: string): void {
-  verifySourceHeader(fd, { agent: 'pi', external_id: id, parser_version: 1 });
-}
 function verifySourceHeader(fd: number, source: SourceIdentity): void {
   const header = identifySource(source.agent, fileRecords(fd, Math.min(fs.fstatSync(fd).size, RECORD_BYTES)));
   if (header.external_id !== source.external_id || source.parser_version !== 1) throw new Error('Session header changed');

@@ -27,7 +27,6 @@ export interface SummaryNode {
 }
 interface Spec {
   key: string;
-  legacyKey?: string;
   kind: NodeKind;
   label: string;
   payload: unknown;
@@ -208,9 +207,7 @@ export class SummaryTree {
   private spec(kind: NodeKind, label: string, payload: unknown, allowed: Set<string>, sources: string[], children: string[] = [], batch = false, register = true): Spec {
     const key = digest(JSON.stringify([batch ? LUNA_BATCH.version : PROMPT_VERSION, this.sync.models.summary, kind,
       kind === 'topics' ? groupingSystem : batch ? batchSummarySystem : summarySystem, payload]));
-    const legacyKey = kind === 'chunk' && !batch
-      ? digest(JSON.stringify(['sync-tree-v1', this.sync.models.summary, kind, legacySummarySystem, payload])) : undefined;
-    const spec = { key, legacyKey, kind, label, payload, allowed, sources, children, batch };
+    const spec = { key, kind, label, payload, allowed, sources, children, batch };
     if (register) this.register(spec);
     return spec;
   }
@@ -265,23 +262,13 @@ export class SummaryTree {
     };
     let processValue: unknown, processSourceError: string | undefined;
     this.stage(spec.kind, spec.label);
-    for (const cacheKey of [spec.key, spec.legacyKey].filter((key): key is string => Boolean(key))) {
-      const cache = this.db.prepare('SELECT output_json,model,prompt_version FROM summary_cache WHERE key = ?').get(cacheKey) as { output_json: string; model: string; prompt_version: string } | undefined;
-      if (!cache) continue;
-      if (!this.compatibleCache(spec, cacheKey, cache)) { this.db.prepare('DELETE FROM summary_cache WHERE key=?').run(cacheKey); continue; }
-      let output: T;
-      try { output = validate(parseJson(cache.output_json, limits.characters), spec.allowed); }
-      catch {
-        this.db.prepare('DELETE FROM summary_cache WHERE key = ?').run(cacheKey);
-        continue;
-      }
-      verify();
-      this.db.transaction(() => {
-        if (cacheKey !== spec.key) this.db.prepare(`INSERT OR REPLACE INTO summary_cache(key, kind, model, prompt_version, output_json, created_at)
-          VALUES (?, ?, ?, ?, ?, ?)`).run(spec.key, spec.kind, this.sync.models.summary, PROMPT_VERSION, JSON.stringify(output), new Date().toISOString());
-        finish(true);
-      })();
-      return output;
+    const cache = this.db.prepare('SELECT output_json,model,prompt_version FROM summary_cache WHERE key = ?').get(spec.key) as { output_json: string; model: string; prompt_version: string } | undefined;
+    if (cache) {
+      // A saved summary that no longer fits, or no longer passes the checks, is removed and made again below.
+      let output: T | undefined;
+      if (this.compatibleCache(spec, cache)) { try { output = validate(parseJson(cache.output_json, limits.characters), spec.allowed); } catch { output = undefined; } }
+      if (output === undefined) this.db.prepare('DELETE FROM summary_cache WHERE key = ?').run(spec.key);
+      else { verify(); this.db.transaction(() => finish(true))(); return output; }
     }
     if (spec.reuseOnly) throw new HttpError(409, 'A completed leaf changed during planning. No paid replacement was requested; retry after checking the cache.');
     setStatus('running');
@@ -411,30 +398,28 @@ export class SummaryTree {
     const caches = new Map((this.db.prepare("SELECT key,model,prompt_version,output_json,created_at FROM summary_cache WHERE kind='chunk' AND model=?").all(model) as Cache[]).map(row => [row.key, row]));
     const found = new Map<string, Spec>(), blocked = new Set<string>(), reconstructed = new Set<string>();
     const receipts = store.receipts(model), durable = new Set(receipts.map(receipt => receipt.key));
-    const matchingKey = (spec: Spec, before?: string, only?: string) => (only ? [only] : [spec.key, spec.legacyKey]).find(key => {
-      const row = key && caches.get(key);
+    const valid = (spec: Spec, before?: string): boolean => {
+      const row = caches.get(spec.key);
       if (!row || blocked.has(row.key) || (before && row.created_at > before)) return false;
-      if (row.prompt_version !== (key === spec.legacyKey ? 'sync-tree-v1' : spec.batch ? LUNA_BATCH.version : PROMPT_VERSION)) return false;
+      if (row.prompt_version !== (spec.batch ? LUNA_BATCH.version : PROMPT_VERSION)) return false;
       try { validateSummary(parseJson(row.output_json, spec.batch ? BATCH_OUTPUT.characters : OUTPUT_CHARS), spec.allowed, spec.batch ? BATCH_OUTPUT : LEGACY_OUTPUT); return true; }
       catch { return false; }
-    });
-    const valid = (spec: Spec, before?: string): boolean => Boolean(matchingKey(spec, before));
+    };
     const discover = (spec: Spec, verified?: string) => {
-      const keys = [spec.key, spec.legacyKey].filter((key): key is string => Boolean(key && matchingKey(spec, undefined, key)));
-      if (!keys.length) return;
+      if (!valid(spec)) return;
       if (!verified && found.has(spec.key)) return;
-      keys.forEach(key => reconstructed.add(key));
+      reconstructed.add(spec.key);
       let frozen: string;
       let current = true;
       try { frozen = verified ?? store.encode(spec.leafInput!); }
       catch {
-        keys.forEach(key => blocked.add(key)); current = false;
+        blocked.add(spec.key); current = false;
         try { frozen = store.encode(spec.leafInput!, true); } catch { return; }
       }
       if (current && !found.has(spec.key)) found.set(spec.key, spec);
-      for (const key of keys) if (!durable.has(key)) {
-        store.save(key, model, this.leafRecipe(spec.batch), spec.batch, frozen, caches.get(key)!.output_json);
-        durable.add(key);
+      if (!durable.has(spec.key)) {
+        store.save(spec.key, model, this.leafRecipe(spec.batch), spec.batch, frozen, caches.get(spec.key)!.output_json);
+        durable.add(spec.key);
       }
     };
     const unresolvedReceipts = new Set<string>();
@@ -471,7 +456,7 @@ export class SummaryTree {
         })) unresolvedReceipt();
         continue;
       }
-      const spec: Spec = { key: receipt.key, legacyKey: row.prompt_version === 'sync-tree-v1' ? receipt.key : undefined,
+      const spec: Spec = { key: receipt.key,
         kind: 'chunk', label: `${input.evidence[0].session_name || input.workspace} · cached batch`, payload: {},
         allowed: new Set([...input.evidence, ...input.background].map(sourceKey)), sources: input.evidence.map(sourceKey),
         children: [], batch: Boolean(receipt.batch), leafInput: input, reuseOnly: true };
@@ -783,21 +768,18 @@ export class SummaryTree {
     return nodes[0];
   }
 
-  private compatibleCache(spec: Spec, key: string, row: { output_json: string; model: string; prompt_version: string }): boolean {
-    if (row.model !== this.sync.models.summary || row.prompt_version !== (key === spec.legacyKey ? 'sync-tree-v1' : spec.batch ? LUNA_BATCH.version : PROMPT_VERSION)) return false;
+  private compatibleCache(spec: Spec, row: { output_json: string; model: string; prompt_version: string }): boolean {
+    if (row.model !== this.sync.models.summary || row.prompt_version !== (spec.batch ? LUNA_BATCH.version : PROMPT_VERSION)) return false;
     if (spec.kind !== 'chunk') return true;
-    const receipt = this.db.prepare('SELECT recipe,output_hash FROM summary_leaf_inputs WHERE key=?').get(key) as { recipe: string; output_hash: string } | undefined;
+    const receipt = this.db.prepare('SELECT recipe,output_hash FROM summary_leaf_inputs WHERE key=?').get(spec.key) as { recipe: string; output_hash: string } | undefined;
     return !receipt || (receipt.recipe === this.leafRecipe(spec.batch) && receipt.output_hash === digest(row.output_json));
   }
 
   private cached(spec: Spec): boolean {
-    for (const key of [spec.key, spec.legacyKey].filter((key): key is string => Boolean(key))) {
-      const row = this.db.prepare('SELECT output_json,model,prompt_version FROM summary_cache WHERE key=?').get(key) as { output_json: string; model: string; prompt_version: string } | undefined;
-      if (!row || !this.compatibleCache(spec, key, row)) continue;
-      try { validateSummary(parseJson(row.output_json, spec.batch ? BATCH_OUTPUT.characters : OUTPUT_CHARS), spec.allowed, spec.batch ? BATCH_OUTPUT : LEGACY_OUTPUT); return true; }
-      catch { /* an invalid saved summary is not reusable; try the next key */ }
-    }
-    return false;
+    const row = this.db.prepare('SELECT output_json,model,prompt_version FROM summary_cache WHERE key=?').get(spec.key) as { output_json: string; model: string; prompt_version: string } | undefined;
+    if (!row || !this.compatibleCache(spec, row)) return false;
+    try { validateSummary(parseJson(row.output_json, spec.batch ? BATCH_OUTPUT.characters : OUTPUT_CHARS), spec.allowed, spec.batch ? BATCH_OUTPUT : LEGACY_OUTPUT); return true; }
+    catch { return false; }
   }
 
   private async tokenBatches<T>(items: T[], body: (item: T) => unknown): Promise<T[][]> {

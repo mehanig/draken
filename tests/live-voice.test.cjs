@@ -561,12 +561,9 @@ test('native API inherits authentication/origin restrictions and validates bound
   assert.equal((await request('/live/calls', 'POST', { syncId })).status, 401);
 });
 
-test('legacy call history remains intact and crash recovery conservatively marks native streams', () => {
-  const db = getDb(); db.prepare("INSERT INTO voice_calls(id, sync_id, status, started_at, model) VALUES ('legacy', ?, 'ended', ?, 'test/local')").run(syncId, new Date().toISOString());
+test('crash recovery marks cut-off calls and their unfinished messages as interrupted', () => {
+  const db = getDb();
   db.prepare("INSERT INTO live_calls(id, sync_id, started_at) VALUES ('lost-call', ?, ?)").run(syncId, new Date().toISOString());
   db.prepare("INSERT INTO live_messages(call_id, request_id, role, text, started_at) VALUES ('lost-call', 'partial', 'assistant', 'Partial generated text', ?)").run(new Date().toISOString());
   live.recoverLiveCalls(); assert.equal(live.liveHistory(syncId)[0].status, 'interrupted'); assert.equal(live.liveHistory(syncId)[0].turns[0].status, 'interrupted');
-  assert.equal(db.prepare("SELECT status FROM voice_calls WHERE id='legacy'").get().status, 'ended');
-  delete process.env.DRAKEN_VOICE_MODE; assert.doesNotThrow(live.validateVoiceConfig);
-  for (const mode of ['local', 'typo', '']) { process.env.DRAKEN_VOICE_MODE = mode; assert.throws(live.validateVoiceConfig, /Only ChatGPT voice/); }
 });

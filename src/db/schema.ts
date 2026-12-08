@@ -2,13 +2,9 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { getDataDir } from '../data-dir';
 import fs from 'fs';
-import { entryTable, migratePointers } from './pointer-migration';
-import { migrateSnapshotPointers } from './snapshot-pointers';
-import { renameAgentTables, migrateAgents } from './agent-migration';
 import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
 import { oneOf, SYNC_STATUSES } from './statuses';
-import type { Setting } from './rows';
 
 let db: Database.Database | null = null;
 
@@ -27,12 +23,24 @@ export function getDb(): Database.Database {
   return db;
 }
 
+/** Schema changes in order. A database records how many it has had in SQLite's user_version, and each start runs
+ * only the ones it lacks. To change the schema, append a function here; never edit one that has been released. */
+const MIGRATIONS: ((database: Database.Database) => void)[] = [
+  baseline,
+];
+
 export function initSchema(database: Database.Database): void {
   database.transaction(() => {
+    const version = database.pragma('user_version', { simple: true }) as number;
+    if (version > MIGRATIONS.length) throw new Error('This database was written by a newer Draken release. Install that release or a newer one; nothing was changed.');
+    for (const migrate of MIGRATIONS.slice(version)) migrate(database);
+    if (version !== MIGRATIONS.length) database.pragma(`user_version = ${MIGRATIONS.length}`);
+  })();
+}
+
+/** 1: every table as of 0.18.0. */
+function baseline(database: Database.Database): void {
   const fresh = !database.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").get();
-  renameAgentTables(database);
-  const pointerOnly = database.prepare("SELECT 1 FROM sqlite_schema WHERE name='sync_settings'").get()
-    && (database.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get() as Setting | undefined)?.value === 'pointer-v2';
   database.exec(`
     CREATE TABLE IF NOT EXISTS sync_settings (
       key TEXT PRIMARY KEY,
@@ -50,10 +58,32 @@ export function initSchema(database: Database.Database): void {
       byte_offset INTEGER NOT NULL DEFAULT 0,
       boundary_hash TEXT NOT NULL DEFAULT '',
       prefix_hash TEXT NOT NULL DEFAULT '',
-      leaf_id TEXT
+      leaf_id TEXT,
+      agent TEXT NOT NULL DEFAULT 'pi',
+      external_id TEXT,
+      scanned_bytes INTEGER NOT NULL DEFAULT -1,
+      first_message_at TEXT,
+      last_message_at TEXT,
+      last_message_preview TEXT NOT NULL DEFAULT '',
+      activity_stamp TEXT NOT NULL DEFAULT ''
     );
-    ${pointerOnly ? '' : 'CREATE TABLE IF NOT EXISTS retained_text (key TEXT PRIMARY KEY, text TEXT NOT NULL);'}
-    ${entryTable('agent_entries', !pointerOnly)};
+    CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_identity ON agent_sessions(agent,external_id);
+    CREATE TABLE IF NOT EXISTS agent_sources(id TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+    INSERT OR IGNORE INTO agent_sources VALUES('pi',1),('codex',0),('claude',0);
+    CREATE TABLE IF NOT EXISTS agent_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT NOT NULL REFERENCES agent_sessions(id),
+      entry_id TEXT NOT NULL, parent_id TEXT, timestamp TEXT NOT NULL,
+      type TEXT NOT NULL, role TEXT NOT NULL, event_key TEXT NOT NULL,
+      is_activity INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+      present INTEGER NOT NULL DEFAULT 1, target_id TEXT,
+      record_offset INTEGER, record_bytes INTEGER, record_hash TEXT,
+      text_length INTEGER NOT NULL DEFAULT 0, replacement_length INTEGER NOT NULL DEFAULT 0,
+      effective_length INTEGER NOT NULL DEFAULT 0, effective_id INTEGER,
+      normalization INTEGER NOT NULL DEFAULT 2,
+      parser_version INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(session_id,entry_id)
+    );
     CREATE INDEX IF NOT EXISTS agent_entries_pending ON agent_entries(active, is_activity, present);
     CREATE INDEX IF NOT EXISTS agent_entries_event ON agent_entries(event_key);
     CREATE TABLE IF NOT EXISTS syncs (
@@ -66,10 +96,16 @@ export function initSchema(database: Database.Database): void {
       carry_forward TEXT NOT NULL DEFAULT '',
       context_json TEXT NOT NULL DEFAULT '[]',
       memory_json TEXT NOT NULL DEFAULT '[]',
-      remaining_count INTEGER NOT NULL DEFAULT 0
+      remaining_count INTEGER NOT NULL DEFAULT 0,
+      snapshot_version INTEGER NOT NULL DEFAULT 1,
+      snapshot_at TEXT,
+      model_config_json TEXT NOT NULL DEFAULT '{}',
+      compression_complete INTEGER NOT NULL DEFAULT 0,
+      conversation_last_user_at TEXT,
+      conversation_ended_at TEXT,
+      conversation_before TEXT,
+      briefing_coverage_json TEXT
     );
-    -- Snapshots can be opened independently. Inclusion is not review/coverage.
-    DROP INDEX IF EXISTS one_open_sync;
     CREATE TABLE IF NOT EXISTS sync_items (
       sync_id INTEGER NOT NULL REFERENCES syncs(id),
       event_key TEXT NOT NULL,
@@ -139,6 +175,7 @@ export function initSchema(database: Database.Database): void {
       children_json TEXT NOT NULL,
       source_count INTEGER NOT NULL,
       error TEXT NOT NULL DEFAULT '',
+      last_run_id INTEGER,
       PRIMARY KEY(sync_id, key)
     );
     CREATE TABLE IF NOT EXISTS sync_runs (
@@ -156,8 +193,11 @@ export function initSchema(database: Database.Database): void {
       error TEXT NOT NULL DEFAULT '',
       question TEXT,
       started_at TEXT NOT NULL,
-      completed_at TEXT
+      completed_at TEXT,
+      metrics_json TEXT NOT NULL DEFAULT '[]',
+      request_id TEXT
     );
+    CREATE UNIQUE INDEX IF NOT EXISTS sync_run_request ON sync_runs(request_id) WHERE request_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS sync_runs_sync ON sync_runs(sync_id, id);
     -- Paid cache preparation has no snapshot, reservation or coverage identity.
     CREATE TABLE IF NOT EXISTS background_runs (
@@ -181,34 +221,6 @@ export function initSchema(database: Database.Database): void {
       failure_events_json TEXT NOT NULL DEFAULT '[]'
     );
     CREATE INDEX IF NOT EXISTS background_runs_input ON background_runs(input_key, id);
-    CREATE TABLE IF NOT EXISTS voice_calls (
-      id TEXT PRIMARY KEY,
-      sync_id INTEGER NOT NULL REFERENCES syncs(id),
-      status TEXT NOT NULL DEFAULT 'active',
-      model TEXT NOT NULL,
-      started_at TEXT NOT NULL,
-      ended_at TEXT,
-      end_reason TEXT NOT NULL DEFAULT ''
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS one_voice_call ON voice_calls(status) WHERE status = 'active';
-    CREATE TABLE IF NOT EXISTS voice_turns (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      call_id TEXT NOT NULL REFERENCES voice_calls(id),
-      request_id TEXT NOT NULL,
-      question TEXT NOT NULL,
-      answer TEXT NOT NULL DEFAULT '',
-      evidence_json TEXT NOT NULL DEFAULT '[]',
-      heard_text TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'thinking',
-      error TEXT NOT NULL DEFAULT '',
-      messages_saved INTEGER NOT NULL DEFAULT 0,
-      started_at TEXT NOT NULL,
-      completed_at TEXT,
-      model_ms INTEGER,
-      first_audio_ms INTEGER,
-      UNIQUE(call_id, request_id)
-    );
-    CREATE INDEX IF NOT EXISTS voice_turns_call ON voice_turns(call_id, id);
     CREATE TABLE IF NOT EXISTS live_calls (
       id TEXT PRIMARY KEY,
       sync_id INTEGER NOT NULL REFERENCES syncs(id),
@@ -240,74 +252,10 @@ export function initSchema(database: Database.Database): void {
       created_at TEXT NOT NULL
     );
   `);
-  const columns = new Set((database.prepare('PRAGMA table_info(syncs)').all() as { name: string }[]).map(column => column.name));
-  for (const [name, definition] of Object.entries({
-    snapshot_version: 'INTEGER NOT NULL DEFAULT 1',
-    snapshot_at: 'TEXT',
-    model_config_json: "TEXT NOT NULL DEFAULT '{}'",
-    compression_complete: 'INTEGER NOT NULL DEFAULT 0',
-    conversation_last_user_at: 'TEXT',
-    conversation_ended_at: 'TEXT',
-    conversation_before: 'TEXT',
-    briefing_coverage_json: 'TEXT',
-  })) {
-    if (!columns.has(name)) database.exec(`ALTER TABLE syncs ADD COLUMN ${name} ${definition}`);
-  }
-  const nodeColumns = new Set((database.prepare('PRAGMA table_info(sync_tree_nodes)').all() as { name: string }[]).map(column => column.name));
-  if (!nodeColumns.has('last_run_id')) {
-    database.exec(`ALTER TABLE sync_tree_nodes ADD COLUMN last_run_id INTEGER;
-      UPDATE sync_tree_nodes SET last_run_id=(SELECT MAX(id) FROM sync_runs WHERE sync_id=sync_tree_nodes.sync_id)`);
-  }
-  const runColumns = new Set((database.prepare('PRAGMA table_info(sync_runs)').all() as { name: string }[]).map(column => column.name));
-  if (!runColumns.has('metrics_json')) database.exec("ALTER TABLE sync_runs ADD COLUMN metrics_json TEXT NOT NULL DEFAULT '[]'");
-  if (!runColumns.has('request_id')) database.exec('ALTER TABLE sync_runs ADD COLUMN request_id TEXT');
-  database.exec('CREATE UNIQUE INDEX IF NOT EXISTS sync_run_request ON sync_runs(request_id) WHERE request_id IS NOT NULL');
-  database.prepare('UPDATE syncs SET snapshot_at = created_at WHERE snapshot_at IS NULL').run();
-  if (!columns.has('conversation_last_user_at')) {
-    database.exec(`UPDATE syncs SET conversation_last_user_at=MAX(created_at,
-      COALESCE((SELECT MAX(created_at) FROM sync_messages WHERE sync_id=syncs.id AND role='user'),created_at),
-      COALESCE((SELECT MAX(m.started_at) FROM live_messages m JOIN live_calls c ON c.id=m.call_id
-        WHERE c.sync_id=syncs.id AND m.role='user' AND TRIM(m.text)!=''),created_at)) WHERE status='open'`);
-    database.exec(`UPDATE syncs SET conversation_before=snapshot_at WHERE status='open'
-      AND briefing!='' AND compression_complete=1 AND (
-        EXISTS(SELECT 1 FROM sync_runs WHERE sync_id=syncs.id AND request_id IS NOT NULL)
-        OR EXISTS(SELECT 1 FROM live_calls WHERE sync_id=syncs.id))`);
-    const file = path.join(getDataDir(), 'memory', 'index.sqlite');
-    let memory: Database.Database | undefined;
-    try {
-      if (fs.existsSync(file)) {
-        memory = new Database(file, { readonly: true, fileMustExist: true });
-        const raw = memory.prepare("SELECT value FROM meta WHERE key='call-history-ready-v1'").get() as { value: string } | undefined;
-        const marker = raw && raw.value.length <= 1024 ? JSON.parse(raw.value) : null;
-        if (marker && typeof marker.before === 'string' && Number.isFinite(Date.parse(marker.before))
-          && new Date(marker.before).toISOString() === marker.before && marker.before <= new Date().toISOString()
-          && typeof marker.stamp === 'string' && /^[a-f0-9]{64}$/.test(marker.stamp)
-          && typeof marker.model === 'string' && marker.model.length > 0
-          && marker.model === (memory.prepare("SELECT value FROM meta WHERE key='model'").get() as { value: string } | undefined)?.value
-          && (memory.prepare("SELECT value FROM meta WHERE key='schema'").get() as { value: string } | undefined)?.value === 'history-index-v3-contentless') {
-          database.prepare(`UPDATE syncs SET conversation_before=? WHERE status='open' AND conversation_before IS NULL
-            AND briefing!='' AND compression_complete=1 AND snapshot_at<=?`).run(marker.before, marker.before);
-        }
-      }
-    } catch { /* an unreadable search index leaves these conversations without a cutoff */ }
-    finally { memory?.close(); }
-  }
-  migratePointers(database); migrateSnapshotPointers(database); migrateAgents(database);
   initProcessSchema(database);
   initInboxSchema(database);
-  const sessionColumns = new Set((database.prepare('PRAGMA table_info(agent_sessions)').all() as { name: string }[]).map(column => column.name));
-  if (!sessionColumns.has('scanned_bytes')) database.exec('ALTER TABLE agent_sessions ADD COLUMN scanned_bytes INTEGER NOT NULL DEFAULT -1');
-  for (const [name, type] of Object.entries({ first_message_at: 'TEXT', last_message_at: 'TEXT', last_message_preview: "TEXT NOT NULL DEFAULT ''", activity_stamp: "TEXT NOT NULL DEFAULT ''" })) {
-    if (!sessionColumns.has(name)) database.exec(`ALTER TABLE agent_sessions ADD COLUMN ${name} ${type}`);
-  }
-  if (fresh) {
-    const seed = database.prepare('INSERT INTO sync_settings(key,value) VALUES (?,?)');
-    seed.run('auto_index', 'true');
-  }
-  database.exec(`INSERT OR IGNORE INTO sync_settings(key,value)
-    SELECT 'auto_index',value FROM sync_settings WHERE key='auto_prepare_conversations';
-    DELETE FROM sync_settings WHERE key IN ('auto_prepare_conversations','auto_preparing_sync','auto_briefing_failed');`);
-  })();
+  // Automatic preparation is on for a new installation; an existing one keeps what it has.
+  if (fresh) database.prepare("INSERT INTO sync_settings(key,value) VALUES ('auto_index','true')").run();
 }
 
 export function closeDb(): void {

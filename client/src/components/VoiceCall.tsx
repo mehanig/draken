@@ -170,12 +170,11 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
       <details className="voice-history" onToggle={event => { if (event.currentTarget.open) void loadHistory(); }}>
         <summary>Call history</summary>
         {history?.length === 0 && <p className="muted small">No calls yet.</p>}
-        {history?.map(item => <details key={item.id} className="voice-history-call"><summary>{new Date(item.started_at).toLocaleString()} · {item.turns.length} {item.mode === 'native' ? 'messages' : 'turns'} · {item.status}</summary>
+        {history?.map(item => <details key={item.id} className="voice-history-call"><summary>{new Date(item.started_at).toLocaleString()} · {item.turns.length} messages · {item.status}</summary>
           <p className="small muted">{item.end_reason || 'Call in progress'}</p>
-          {item.mode !== 'native' && <p className="small muted">Call from the retired local speech engine.</p>}
           {item.turns.map(turn => <div className="voice-history-turn" key={turn.id}>
             {turn.question && <><strong className="message-author">You</strong><p className="prose">{turn.question}</p></>}
-            {(turn.answer || !turn.question || item.mode !== 'native') && <><strong className="message-author">Draken · {turn.status}</strong>
+            {(turn.answer || !turn.question) && <><strong className="message-author">Draken · {turn.status}</strong>
             <CitedText text={`${turn.answer || turn.error || 'No reply generated.'} ${JSON.parse(turn.evidence_json).map((ref: string) => `[${ref}]`).join(' ')}`} />
             {turn.status !== 'completed' && <p className="small muted">Generated text is shown above. {turn.heard_text ? `Confirmed played: ${turn.heard_text}` : 'Playback was not confirmed.'}</p>}</>}
           </div>)}

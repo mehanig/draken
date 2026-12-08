@@ -13,7 +13,6 @@ export interface FrozenPointer {
   edit?: RecordPointer & { entry_id: string; event_key: string; normalization: NormalizationVersion };
   clip?: { limit: number; normalization: NormalizationVersion };
   text_hash: string;
-  legacy_edit_match?: true;
 }
 const pointers = new WeakMap<Evidence, FrozenPointer>();
 export function withEvidenceRef(item: Evidence, ref: string): Evidence {

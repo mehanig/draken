@@ -8,7 +8,7 @@ export interface CallState {
   error: string; notice: string; startedAt: number; turnId: number; replyPendingSince: number; historyReady: boolean;
 }
 export const INITIAL_CALL: CallState = { phase: 'connecting', muted: false, microphone: false, voiceInterruption: false, question: '', answer: '', evidence: [], error: '', notice: '', startedAt: 0, turnId: 0, replyPendingSince: 0, historyReady: false };
-export interface CallHistory { mode: 'native' | 'legacy'; id: string; status: string; started_at: string; ended_at: string | null; end_reason: string;
+export interface CallHistory { id: string; status: string; started_at: string; ended_at: string | null; end_reason: string;
   turns: { id: number; question: string; answer: string; heard_text: string; status: string; error: string; evidence_json: string }[] }
 export interface CallOptions { onState: (state: CallState) => void; onTurn: (question: string, answer: string, refs: string[], messageId: number) => void; onPlayback?: (cue: PlaybackCue | null) => void }
 

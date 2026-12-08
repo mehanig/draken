@@ -244,24 +244,3 @@ test('status bridge replacement cleanup cannot remove the current owner', () => 
   old(); assert.equal(bridge.backgroundUpdateStatus().phase, 'waiting');
   replacement(); assert.equal(bridge.backgroundUpdateStatus(), null);
 });
-
-test('upgrade seeds user activity only and preserves previously used chat preparation', () => {
-  const db = new Database(':memory:');
-  try {
-    initSchema(db);
-    db.exec('ALTER TABLE syncs DROP COLUMN conversation_last_user_at; ALTER TABLE syncs DROP COLUMN conversation_ended_at; ALTER TABLE syncs DROP COLUMN conversation_before;');
-    db.prepare("INSERT INTO syncs(id,created_at,snapshot_at,briefing,compression_complete) VALUES (1,'2026-01-01','2026-01-01','Initial briefing',1)").run();
-    db.prepare("INSERT INTO sync_messages(sync_id,role,content,created_at) VALUES (1,'user','Question','2026-01-02'),(1,'assistant','Reply','2026-01-05')").run();
-    db.prepare("INSERT INTO live_calls(id,sync_id,started_at) VALUES ('call',1,'2026-01-03')").run();
-    db.prepare("INSERT INTO live_messages(call_id,request_id,role,text,started_at) VALUES ('call','user','user','Spoken question','2026-01-03'),('call','assistant','assistant','Output','2026-01-06')").run();
-    db.prepare("INSERT INTO syncs(id,status,created_at,completed_at,decisions) VALUES (2,'completed','2026-01-01','2026-01-02','Explicit review')").run();
-    initSchema(db);
-    const migrated = db.prepare('SELECT * FROM syncs WHERE id=1').get();
-    assert.equal(migrated.conversation_last_user_at, '2026-01-03'); assert.equal(migrated.conversation_before, '2026-01-01');
-    assert.equal(migrated.status, 'open'); assert.equal(migrated.briefing, 'Initial briefing');
-    const closed = db.prepare('SELECT * FROM syncs WHERE id=2').get();
-    assert.equal(closed.conversation_last_user_at, null); assert.equal(closed.status, 'completed'); assert.equal(closed.decisions, 'Explicit review');
-    db.prepare("UPDATE syncs SET conversation_ended_at='2026-01-03T00:30:00.000Z' WHERE id=1").run(); initSchema(db);
-    assert.equal(db.prepare('SELECT conversation_ended_at FROM syncs WHERE id=1').get().conversation_ended_at, '2026-01-03T00:30:00.000Z');
-  } finally { db.close(); }
-});

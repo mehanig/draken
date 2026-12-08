@@ -62,7 +62,6 @@ export const progress = (id: number) => request<TreeProgress>(`/syncs/${id}/prog
 export const callReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/call-readiness`, 'GET', undefined, signal);
 export const chatReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/chat-readiness`, 'GET', undefined, signal);
 export const prepareCall = (id: number) => request<SyncDetail>(`/syncs/${id}/prepare-call`, 'POST');
-export const expand = (id: number) => request<{ sync: SyncDetail; scan: ScanResult }>(`/syncs/${id}/expand`, 'POST');
 export const cancel = (id: number) => request<TreeProgress>(`/syncs/${id}/cancel`, 'POST');
 export const brief = (id: number) => request<SyncDetail>(`/syncs/${id}/briefing`, 'POST');
 export const discuss = (id: number, message: string) => request<SyncDetail>(`/syncs/${id}/messages`, 'POST', { message });

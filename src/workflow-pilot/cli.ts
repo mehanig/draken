@@ -49,8 +49,6 @@ No --all option or background processing. Use --resume for the SAME captured sam
   const stop = () => controller.abort(new Error('Workflow pilot cancelled.'));
   try {
     source.pragma('query_only = ON'); source.pragma('busy_timeout = 5000');
-    const schema = source.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get() as { value: string } | undefined;
-    if (schema?.value !== 'pointer-v2') throw new Error('Pilot requires an already prepared pointer-v2 database; it will not migrate the application.');
     if (flags.has('--list')) { console.log(JSON.stringify(listPilotSessions(source), null, 2)); return; }
     const dir = path.join(getDataDir(), 'workflow-pilot'); privateDirectory(dir, true);
     for (const name of ['owner.sqlite', 'pilot.sqlite']) {
