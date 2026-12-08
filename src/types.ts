@@ -1,3 +1,4 @@
+import type { SyncStatus } from './db/statuses';
 export interface CallReadiness { ready: boolean; briefingReady: boolean; historyReady: boolean; preparing: boolean; before: string | null; error: string }
 export type AgentKind = 'pi' | 'codex' | 'claude';
 export interface AgentSource { id: AgentKind; name: string; enabled: boolean; roots: { path: string; status: 'present' | 'missing' | 'unavailable' }[] }
@@ -87,7 +88,7 @@ export interface ConversationState {
 export interface SyncSummary {
   conversation?: ConversationState;
   id: number;
-  status: 'open' | 'completed' | 'discarded';
+  status: SyncStatus;
   created_at: string;
   completed_at: string | null;
   briefing: string;

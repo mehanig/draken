@@ -5,13 +5,14 @@ import { activity } from './activity';
 import { HttpError } from '../errors';
 import { historyPreparationStatus, historyReadiness, prepareHistory } from '../memory/service';
 import { assertConversationActive, conversationStatus, expireConversations, markConversationPrepared } from './conversation';
+import type { SyncStatus } from '../db/statuses';
 
 const jobs = new Map<number, { done: Promise<void> }>();
 const failures = new WeakMap<ReturnType<typeof getDb>, Map<number, string>>();
 function errors() { const db = getDb(); let map = failures.get(db); if (!map) { map = new Map(); failures.set(db, map); } return map; }
 
 export function callReadiness(id: number, _capturedOnly = false): CallReadiness {
-  const row = getDb().prepare('SELECT status,briefing,compression_complete FROM syncs WHERE id=?').get(id) as { status: string; briefing: string; compression_complete: number } | undefined;
+  const row = getDb().prepare('SELECT status,briefing,compression_complete FROM syncs WHERE id=?').get(id) as { status: SyncStatus; briefing: string; compression_complete: number } | undefined;
   if (!row) throw new HttpError(404, 'Sync not found');
   const conversation = conversationStatus(id);
   const briefingReady = row.status === 'open' && !conversation.ended_at && Boolean(row.briefing) && Boolean(row.compression_complete);

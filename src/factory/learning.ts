@@ -6,6 +6,7 @@ import { digest, cleanText } from '../sync/normalize';
 import { CANDIDATE_PROMPT, candidateSelection, CONTRACT_MATCH_PROMPT, validateContractAssessment, decideContractMatch, sameWorkflowDefinition, type WorkflowCandidate } from '../workflow-learning';
 import { COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, savedWorkflowCandidates, workflowTaskFailures } from './learning-store';
 import { reconstructPendingTasks, readLearningParent, readLearningParents, independentTasks, type EpisodeParent } from './episode-store';
+import type { WorkStatus } from '../db/statuses';
 
 type Ask = (payload: unknown, system: string) => Promise<string>;
 type Episode = EpisodeParent;
@@ -22,7 +23,7 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
     if (before.some(value => value.location.kind === 'unavailable' || value.location.key !== locationKey)) throw Error('Workflow locations changed before inference');
     const deps = { format: COMPARISON_FORMAT, phase, parents, identities, location: before[0].location, ...(pair ? { pair } : {}), ...(saved.length ? { savedWorkflows: saved } : {}) };
     const key = learningInputKey(deps, payload, model), recipe = digest(prompt);
-    const previous = db.prepare('SELECT id,status,output_json,usage_json FROM process_extractions WHERE input_key=? AND recipe_version=? AND model=? ORDER BY rowid DESC LIMIT 1').get(key, recipe, model) as { id: string; status: string; output_json: string; usage_json: string } | undefined;
+    const previous = db.prepare('SELECT id,status,output_json,usage_json FROM process_extractions WHERE input_key=? AND recipe_version=? AND model=? ORDER BY rowid DESC LIMIT 1').get(key, recipe, model) as { id: string; status: WorkStatus; output_json: string; usage_json: string } | undefined;
     if (previous?.status === 'completed') return validate(previous.output_json);
     if (phase === 'match' && pair) {
       const [left, right] = pair.map(index => identities[index]);
@@ -31,13 +32,13 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
         AND json_extract(source_dependencies_json,'$.phase')='match'
         AND json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[0]')||']') IN (?,?)
         AND json_extract(source_dependencies_json,'$.identities['||json_extract(source_dependencies_json,'$.pair[1]')||']') IN (?,?) ORDER BY rowid DESC LIMIT 1`)
-        .get(recipe, model, left, right, left, right) as { status: string; output_json: string } | undefined;
+        .get(recipe, model, left, right, left, right) as { status: WorkStatus; output_json: string } | undefined;
       if (prior?.status === 'failed' && !preparationRetryRequested('comparison', operationKey)) throw Error(JSON.parse(prior.output_json).failure?.message || 'Previously failed comparison retained without automatic retry');
     }
     if (phase === 'select') {
       const prior = db.prepare(`SELECT status,output_json FROM process_extractions WHERE kind='comparison' AND recipe_version=? AND model=?
         AND json_extract(source_dependencies_json,'$.phase')='select' AND json_extract(source_dependencies_json,'$.parents[0].episode')=?
-        AND json_extract(source_dependencies_json,'$.parents[0].revision')=? ORDER BY rowid DESC LIMIT 1`).get(recipe, model, parents[0].episode, parents[0].revision) as { status: string; output_json: string } | undefined;
+        AND json_extract(source_dependencies_json,'$.parents[0].revision')=? ORDER BY rowid DESC LIMIT 1`).get(recipe, model, parents[0].episode, parents[0].revision) as { status: WorkStatus; output_json: string } | undefined;
       if (prior?.status === 'failed' && !preparationRetryRequested('workflow-task', `${model}:${parents[0].episode}:${parents[0].revision}`)) throw Error(JSON.parse(prior.output_json).failure?.message || 'Previously failed selection retained without automatic retry');
     }
     if (previous?.status === 'running') throw Error('Workflow comparison still has a running owner');

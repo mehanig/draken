@@ -6,6 +6,7 @@ import { recentSession } from '../sources/activity-window';
 import { isBatchSummaryModel, LUNA_BATCH, promptTokens } from '../sync/summary-budget';
 import { readProcessParent, readProcessParents, learningInputKey, LEARNING_FORMAT, type ProcessParent } from './process-store';
 import { TASK_RECONSTRUCTION_PROMPT, reconstructTask, assembledTaskInput, reconstructionEvidence, type TaskFragment } from '../workflow-learning';
+import type { WorkStatus } from '../db/statuses';
 
 export interface EpisodeParent { episode: string; revision: number }
 export type LearningParent = ProcessParent | EpisodeParent;
@@ -145,7 +146,7 @@ export async function reconstructPendingTasks(run: number, model: string, ask: (
     } finally { for (const { id, error } of contextErrors) recordPreparationError(run, 'reconstruction-context', id, error, undefined, {}, 2); }
     const identities = loaded.map(v => v.identity), deps = { format: FORMAT, projection: 'task-excerpts-v2', prompt: TASK_RECONSTRUCTION_PROMPT, parents, identities, location: first.location.key };
     const input = payload(loaded, existingTasks(groups, parents)), inputKey = learningInputKey(deps, input, model), recipe = digest(TASK_RECONSTRUCTION_PROMPT);
-    const previous = db.prepare('SELECT status,input_key,error FROM episode_reconstructions WHERE current_extraction=? AND current_fragment=? AND model=? ORDER BY rowid DESC LIMIT 1').get(current.extraction, current.fragment, model) as { status: string; input_key: string; error?: string } | undefined;
+    const previous = db.prepare('SELECT status,input_key,error FROM episode_reconstructions WHERE current_extraction=? AND current_fragment=? AND model=? ORDER BY rowid DESC LIMIT 1').get(current.extraction, current.fragment, model) as { status: WorkStatus; input_key: string; error?: string } | undefined;
     if (previous?.status === 'failed' && !preparationRetryRequested('reconstruction', `${model}:${current.extraction}:${current.fragment}`)) throw Error(previous.error || 'Previously failed task reconstruction retained without automatic retry');
     if (previous?.status === 'running') throw Error('Task reconstruction still has a running owner');
     if (previous?.status === 'completed' && previous.input_key === inputKey) { db.prepare("UPDATE work_episodes SET learning_status='completed' WHERE id=?").run(current.id); return; }

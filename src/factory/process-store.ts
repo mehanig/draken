@@ -5,6 +5,7 @@ import { digest } from '../sync/normalize';
 import { readWorkflowOriginals } from '../evidence-adapter';
 import { EvidenceScope } from '../sync/evidence-scope';
 import { SUMMARY_PROCESS_PROMPT, PROCESS_PROMPT, preparedProcess, contractMatchInput, type ProcessExtraction, type ContractMatchInput, type WorkflowCandidate } from '../workflow-learning';
+import type { WorkStatus } from '../db/statuses';
 
 export const LEARNING_FORMAT = 'summary-workflows-v1';
 export const COMPARISON_FORMAT = 'workflow-comparison-v1';
@@ -20,7 +21,7 @@ interface ProcessRow { output_json: string; source_dependencies_json: string }
 export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], called: ReadonlySet<string>, options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[] } = {}): boolean {
   const db = getDb(), recipe = digest(options.separateCall ? PROCESS_PROMPT : SUMMARY_PROCESS_PROMPT);
   const base = digest(JSON.stringify([LEARNING_FORMAT, leaf, model, recipe]));
-  const previous = db.prepare('SELECT status FROM process_extractions WHERE id=?').get(base) as { status: string } | undefined;
+  const previous = db.prepare('SELECT status FROM process_extractions WHERE id=?').get(base) as { status: WorkStatus } | undefined;
   if (previous && (!options.separateCall || previous.status === 'completed')) return previous.status === 'completed';
   const attempt = (db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE recipe_version=? AND model=? AND json_extract(source_dependencies_json,'$.leaf')=?").get(recipe, model, leaf) as { n: number }).n;
   const id = previous ? digest(JSON.stringify([base, run, attempt])) : base;

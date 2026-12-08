@@ -4,11 +4,12 @@ import { PLAIN_ENGLISH } from '../plain-english';
 import { PROCESS_RECIPE, PROCESS_PROMPT, MATCH_PROMPT, validateProcess, validateProcessEvidence, validateProcessMatch, processMatchInput, type ProcessExtraction, type ProcessFragment, type ProcessMatch } from '../workflow-learning';
 import { readPilotBatch, type PilotCapture } from './evidence-host';
 import type { PilotModel } from './backfill';
+import type { WorkStatus } from '../db/statuses';
 
 export const PROCESS_PILOT_LIMIT = 7;
 
 interface Dependencies { source: string; captures: PilotCapture[]; parents?: string[] }
-interface Row { id: string; status: string; output_json: string | null; source_dependencies_json: string; model: string }
+interface Row { id: string; status: WorkStatus; output_json: string | null; source_dependencies_json: string; model: string }
 async function read(source: Database.Database, dependencies: Dependencies, signal: AbortSignal) {
   if (dependencies.source !== source.name) throw Error('Process sample belongs to another source database');
   const packets = [];

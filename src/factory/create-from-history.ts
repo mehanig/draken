@@ -12,6 +12,7 @@ import { workflowLocation } from './location';
 import { taskDiscoveryId, readTaskProposal } from './task-store';
 import type { Discovery } from '../factory-enrichment';
 import type { FactoryPage } from './types';
+import type { WorkStatus } from '../db/statuses';
 
 type Selection = NonNullable<Extract<EvidenceResult, { kind: 'ready' }>['workflowCreation']>;
 export interface WorkflowCreationResult { kind: 'ready' | 'reused' | 'saved' | 'clarify' | 'insufficient' | 'failed'; message: string; id?: string; url?: string }
@@ -37,7 +38,7 @@ export async function createWorkflowFromHistory(input: {
   const owner = db.prepare('SELECT sync_id,question FROM sync_runs WHERE id=?').get(runId) as { sync_id: number; question: string } | undefined;
   if (!user || !owner || owner.sync_id !== syncId || owner.question !== user.question) throw Error('Workflow creation requires the actual user turn and its accounting owner');
   const turnKey = `${turn.kind}:${turn.id}`, requestId = digest(JSON.stringify([syncId, turnKey]));
-  const previous = db.prepare('SELECT * FROM workflow_requests WHERE request_id=?').get(requestId) as { result_json: string | null; workflow_id: string | null; status: string } | undefined;
+  const previous = db.prepare('SELECT * FROM workflow_requests WHERE request_id=?').get(requestId) as { result_json: string | null; workflow_id: string | null; status: WorkStatus } | undefined;
   if (previous) {
     if (previous.workflow_id) await readDiscovery(previous.workflow_id, signal);
     check();

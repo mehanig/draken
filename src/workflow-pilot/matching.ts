@@ -6,6 +6,7 @@ import { MATCHING_RECIPE, CONTRACT_MATCH_PROMPT, contractMatchInput, validateCon
   validateProcess, validateProcessEvidence, type ContractMatchInput, type ContractDecision, type ContractAssessment } from '../workflow-learning';
 import { readPilotBatch, type PilotCapture } from './evidence-host';
 import type { PilotModel } from './backfill';
+import type { WorkStatus } from '../db/statuses';
 
 interface HistoricalSide { kind: 'historical'; store: string; extraction: string; fragment: string }
 interface SyntheticSide { kind: 'synthetic'; fragment: unknown; records: { ref: string; role: string }[] }
@@ -72,7 +73,7 @@ export async function evaluateMatchingCase(store: Database.Database, file: strin
   const expected = c.expected;
   const finish = (decision: ContractDecision, cached: boolean) => ({ id, name: c.name, origin: [c.left.kind, c.right.kind], expected,
     passed: decision.sameWorkflow === expected.sameWorkflow && expected.relations.includes(decision.relation), decision, cached });
-  const cached = store.prepare('SELECT status,output_json FROM process_extractions WHERE id=?').get(id) as { status: string; output_json: string } | undefined;
+  const cached = store.prepare('SELECT status,output_json FROM process_extractions WHERE id=?').get(id) as { status: WorkStatus; output_json: string } | undefined;
   if (cached) {
     if (cached.status !== 'completed') throw Error('Comparison attempt failed/interrupted; no automatic retry');
     const saved = JSON.parse(cached.output_json);

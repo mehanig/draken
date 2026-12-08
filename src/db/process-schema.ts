@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { oneOf, RUN_TABLES, WORK_STATUSES } from './statuses';
 
 export function initProcessSchema(db: Database.Database): void {
   const migrateErrors = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='preparation_errors'").get();
@@ -15,7 +16,7 @@ export function initProcessSchema(db: Database.Database): void {
       input_key TEXT NOT NULL,
       recipe_version TEXT NOT NULL,
       model TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       source_dependencies_json TEXT NOT NULL,
       output_json TEXT,
       usage_json TEXT,
@@ -30,7 +31,7 @@ export function initProcessSchema(db: Database.Database): void {
       recipe_version TEXT NOT NULL,
       model TEXT NOT NULL,
       run_id INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       raw_output TEXT,
       output_json TEXT,
       created_at TEXT NOT NULL,
@@ -60,7 +61,7 @@ export function initProcessSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY, input_key TEXT NOT NULL, recipe_version TEXT NOT NULL, model TEXT NOT NULL,
       current_extraction TEXT NOT NULL REFERENCES process_extractions(id), current_fragment TEXT NOT NULL,
       run_id INTEGER NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       source_dependencies_json TEXT NOT NULL, raw_output TEXT, output_json TEXT, error TEXT,
       created_at TEXT NOT NULL, completed_at TEXT
     );
@@ -93,7 +94,7 @@ export function initProcessSchema(db: Database.Database): void {
     );
     CREATE TABLE IF NOT EXISTS workflow_consolidation_batches (
       id TEXT PRIMARY KEY, run_id INTEGER NOT NULL, model TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       source_json TEXT NOT NULL, raw_output TEXT, output_json TEXT, error TEXT,
       request TEXT NOT NULL, created_at TEXT NOT NULL, completed_at TEXT
     );
@@ -118,7 +119,7 @@ export function initProcessSchema(db: Database.Database): void {
       sync_id INTEGER NOT NULL REFERENCES syncs(id),
       turn_key TEXT NOT NULL,
       run_id INTEGER NOT NULL REFERENCES sync_runs(id),
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       raw_output TEXT,
       selection_json TEXT,
       result_json TEXT,
@@ -132,7 +133,7 @@ export function initProcessSchema(db: Database.Database): void {
       turn_key TEXT NOT NULL,
       request_json TEXT NOT NULL,
       run_id INTEGER NOT NULL REFERENCES sync_runs(id),
-      status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       workflow_id TEXT REFERENCES workflow_discoveries(id),
       raw_output TEXT,
       result_json TEXT,
@@ -159,8 +160,8 @@ export function initProcessSchema(db: Database.Database): void {
     id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflow_discoveries(id),
     kind TEXT NOT NULL CHECK(kind IN ('learn','rebuild','update','edit')),
     recipe_version TEXT NOT NULL, model TEXT NOT NULL, run_id INTEGER NOT NULL,
-    run_table TEXT NOT NULL DEFAULT 'background_runs' CHECK(run_table IN ('background_runs','sync_runs')),
-    status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+    run_table TEXT NOT NULL DEFAULT 'background_runs' ${oneOf('run_table', RUN_TABLES)},
+    status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
     raw_outputs_json TEXT NOT NULL DEFAULT '[]', counts_json TEXT, graph_json TEXT, path TEXT, revision TEXT,
     task_keys_json TEXT NOT NULL DEFAULT '[]', receipts_json TEXT NOT NULL DEFAULT '[]', reason TEXT,
     error TEXT, created_at TEXT NOT NULL, completed_at TEXT
@@ -186,9 +187,9 @@ export function initProcessSchema(db: Database.Database): void {
     db.exec(`CREATE TABLE workflow_enrichments_next (
       id INTEGER PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES workflow_discoveries(id),
       revision TEXT NOT NULL, policy_version TEXT NOT NULL, recipe_version TEXT NOT NULL,
-      model TEXT NOT NULL, run_id INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled')),
+      model TEXT NOT NULL, run_id INTEGER NOT NULL, status TEXT NOT NULL ${oneOf('status', WORK_STATUSES)},
       raw_output TEXT, output_json TEXT, created_at TEXT NOT NULL, completed_at TEXT,
-      run_table TEXT NOT NULL DEFAULT 'background_runs' CHECK(run_table IN ('background_runs','sync_runs'))
+      run_table TEXT NOT NULL DEFAULT 'background_runs' ${oneOf('run_table', RUN_TABLES)}
     );
     INSERT INTO workflow_enrichments_next SELECT id,workflow_id,revision,policy_version,recipe_version,model,run_id,status,raw_output,output_json,created_at,completed_at,run_table FROM workflow_enrichments;
     DROP TABLE workflow_enrichments;

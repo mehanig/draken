@@ -1,10 +1,11 @@
 import { getDb } from '../db/schema';
 import { cleanText, digest } from './normalize';
 import type { RecapValidation, SyncDetail } from '../types';
+import type { SyncStatus } from '../db/statuses';
 
 const VERSION = 'sync-recap-v1';
 export interface RecapInput {
-  sync_id: number; status: string; snapshot_at: string; briefing: string;
+  sync_id: number; status: SyncStatus; snapshot_at: string; briefing: string;
   decisions: string; carry_forward: string;
   messages: { role: string; content: string; created_at: string }[];
 }
