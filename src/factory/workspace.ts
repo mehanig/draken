@@ -13,6 +13,8 @@ import { loadRunGraph, recordRunRevision } from './graph-store';
 import { parseGraphDot } from '../workflow-learning';
 
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
+import { config as env } from '../config';
+import { logFailure } from '../log';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[]; continueFrom?: string }
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
 const stopListeners = new Set<() => void>();
@@ -38,15 +40,15 @@ export function saveExecutionSettings(body: unknown): void {
   })();
 }
 function config() {
-  const repository = process.env.DRAKEN_WORKSPACE_REPO || '';
+  const repository = env.workspaceRepo;
   const location = repository ? workflowLocation(repository) : null;
-  const available = process.platform !== 'win32' && location?.kind === 'repository' && !!process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES
-    && !!process.env.DRAKEN_DOCKER_BIN && !!process.env.DRAKEN_DOCKER_HOST && fs.existsSync(entry);
+  const available = process.platform !== 'win32' && location?.kind === 'repository' && !!env.workspaceAllowedImages
+    && !!env.dockerBin && !!env.dockerHost && fs.existsSync(entry);
   const saved = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get() as {value: string} | undefined;
   const maxCalls = saved ? Number(saved.value) : null;
   if (maxCalls !== null && (!Number.isInteger(maxCalls) || maxCalls < 1)) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
   const parallel = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_parallel_runs'").get() as {value: string} | undefined;
-  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repository, location, available: !!available, agentAvailable: !!available && !!process.env.DRAKEN_FACTORY_PI_SDK && fs.existsSync(process.env.DRAKEN_FACTORY_PI_SDK) };
+  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repository, location, available: !!available, agentAvailable: !!available && !!env.factoryPiSdk && fs.existsSync(env.factoryPiSdk) };
 }
 function requests(): Request[] {
   return fs.existsSync(root()) ? fs.readdirSync(root()).filter(validId).map(id => read<Request>(path.join(root(), id, 'request.json'))).filter((r): r is Request => !!r).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
@@ -198,18 +200,18 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     recordRunRevision(proposal.id, runGraph.revision);
     // The run keeps the exact workflow files it used; later edits or updates do not change its record.
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
-    const host = process.env.DRAKEN_HOST || '127.0.0.1', address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
-    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${process.env.DRAKEN_PORT || 40333}` } });
+    const host = env.host, address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
+    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const log = fs.openSync(path.join(dir, 'run.log'), 'wx', 0o600);
     const child = spawn(process.execPath, [entry, settings.repository, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
       env: { ...process.env, DRAKEN_WORKSPACE_LOCATION_KEY: request.location, DRAKEN_FACTORY_TOKEN: token }, stdio: ['ignore', log, log] }); fs.closeSync(log);
     let cancelled = false; const releaseRun = release; release = undefined;
     const stopped = new Promise<void>(resolve => {
-      const done = (code: number | null) => { try { if (!fs.existsSync(path.join(dir, 'exit.json'))) save(path.join(dir, 'exit.json'), { code, cancelled }); } catch { console.error('Workspace exit could not be recorded.'); } jobs.delete(request.id); releaseRun?.(); resolve(); };
+      const done = (code: number | null) => { try { if (!fs.existsSync(path.join(dir, 'exit.json'))) save(path.join(dir, 'exit.json'), { code, cancelled }); } catch (error) { logFailure('Workspace exit could not be recorded', { factory_run: request.id }, error); } jobs.delete(request.id); releaseRun?.(); resolve(); };
       child.once('error', () => done(1)); child.once('close', done);
     });
     jobs.set(request.id, { stopped, cancel: () => { cancelled = true; child.kill('SIGTERM'); } });
-    if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(error => console.error('Workspace result could not be reported:', error instanceof Error ? error.message : error));
+    if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(error => logFailure('Workspace result could not be reported', { factory_run: request.id }, error));
     void stopped.then(() => { if (!stopping) for (const listener of stopListeners) listener(); });
     return view(request);
   } finally { release?.(); starting = false; }

@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import type Database from 'better-sqlite3';
 import type { AgentKind, AgentSource } from '../types';
+import { config } from '../config';
 
 export type SourceRoots = Record<AgentKind, string[]>;
 export type RootInput = string | SourceRoots;
@@ -11,9 +12,9 @@ export const AGENTS: AgentKind[] = ['pi', 'codex', 'claude'];
 export function getSourceRoots(): SourceRoots {
   const home = os.homedir(), codex = path.resolve(process.env.CODEX_HOME || path.join(home, '.codex'));
   return {
-    pi: [path.resolve(process.env.DRAKEN_PI_SESSIONS_DIR || path.join(home, '.pi/agent/sessions'))],
-    codex: process.env.DRAKEN_CODEX_SESSIONS_DIR ? [path.resolve(process.env.DRAKEN_CODEX_SESSIONS_DIR)] : [path.join(codex, 'sessions'), path.join(codex, 'archived_sessions')],
-    claude: [path.resolve(process.env.DRAKEN_CLAUDE_SESSIONS_DIR || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'))],
+    pi: [path.resolve(config.piSessionsDir || path.join(home, '.pi/agent/sessions'))],
+    codex: config.codexSessionsDir ? [path.resolve(config.codexSessionsDir)] : [path.join(codex, 'sessions'), path.join(codex, 'archived_sessions')],
+    claude: [path.resolve(config.claudeSessionsDir || path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'))],
   };
 }
 export function sourceRoots(value: RootInput = getSourceRoots()): SourceRoots {

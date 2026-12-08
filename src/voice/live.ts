@@ -20,6 +20,7 @@ import { historyDelivery, type EvidencePacket } from './history-delivery';
 import { historyProgress, stopHistory } from '../memory/service';
 import { ReplyContinuation } from './continuation';
 import type { SyncStatus } from '../db/statuses';
+import { config } from '../config';
 
 const CALL_LIMITS = { minutes: 30, turns: 60, leaseSeconds: 90 };
 const COMPLETION_TIMEOUT_MS = 45_000;
@@ -43,17 +44,17 @@ function pruneReservations() {
 let sweepTimer: NodeJS.Timeout | undefined;
 /** Do not silently turn an old local-audio configuration into cloud audio. */
 export function validateVoiceConfig(): void {
-  if (process.env.DRAKEN_VOICE_MODE !== undefined && process.env.DRAKEN_VOICE_MODE !== 'native') {
+  if (config.voiceMode !== undefined && config.voiceMode !== 'native') {
     throw new Error('Only ChatGPT voice is supported. Remove DRAKEN_VOICE_MODE or set it to native; local speech has been removed.');
   }
 }
 const endQuietly = (id: string, reason: string) => { void endLiveCall(id, reason).catch(() => {}); };
-const nativeOptions = () => ({ ...(process.env.DRAKEN_CODEX_BIN ? { binary: process.env.DRAKEN_CODEX_BIN } : {}), ...(process.env.DRAKEN_CODEX_HOME ? { home: process.env.DRAKEN_CODEX_HOME } : {}) });
+const nativeOptions = () => ({ ...(config.codexBin ? { binary: config.codexBin } : {}), ...(config.codexHome ? { home: config.codexHome } : {}) });
 export async function liveStatus() {
   validateVoiceConfig();
   sweep(); const status = await runtime().nativeStatus(nativeOptions()); const call = [...calls.values()].find(item => item.state !== 'released');
   return { mode: 'native', installed: status.readyForProbe, state: call?.state === 'closed' ? 'cleanup_pending' : status.readyForProbe ? 'ready' : 'setup_required', error: call?.state === 'closed' ? 'Waiting for native helper cleanup. No new call will start until its exit is confirmed.' : '',
-    httpsPort: Number(process.env.DRAKEN_HTTPS_PORT || 0) || null, activeCall: call ? { id: call.id, syncId: call.sync.id } : null };
+    httpsPort: config.httpsPort || null, activeCall: call ? { id: call.id, syncId: call.sync.id } : null };
 }
 function emit(call: Call, event: any) { call.events.push({ ...event, sequence: ++call.sequence }); if (call.events.length > 256) call.events.shift(); }
 function sweep() {

@@ -3,6 +3,7 @@ import path from 'path';
 import { isIP } from 'net';
 import { randomUUID } from 'crypto';
 import { getDataDir } from './data-dir';
+import { config } from './config';
 
 interface ServerState {
   version: 1;
@@ -62,10 +63,8 @@ export function rememberServer(instance: string, http: { address: string; port: 
 
 /** Where a new server would bind with this process's environment, not saved state. */
 export function configuredServerTarget() {
-  const host = process.env.DRAKEN_HOST || '127.0.0.1';
-  const url = endpoint(host, Number(process.env.DRAKEN_PORT || 40333));
-  return { url, open: process.env.DRAKEN_HTTPS_PORT && process.env.DRAKEN_HTTPS_PORT !== '0'
-    ? endpoint(host, Number(process.env.DRAKEN_HTTPS_PORT), true) : url, instance: undefined };
+  const host = config.host, url = endpoint(host, config.port);
+  return { url, open: config.httpsPort ? endpoint(host, config.httpsPort, true) : url, instance: undefined };
 }
 
 export function recordedServerTarget() {
@@ -74,13 +73,13 @@ export function recordedServerTarget() {
 }
 
 export function serverTarget() {
-  const explicit = Boolean(process.env.DRAKEN_HOST || process.env.DRAKEN_PORT);
+  const explicit = Boolean(config.configuredHost || config.configuredPort);
   let saved: ServerState | undefined;
   try { saved = readState(); } catch (error) { if (!explicit) throw error; }
   if (explicit) {
     const last = saved && new URL(saved.http_url);
-    const host = process.env.DRAKEN_HOST || last?.hostname || '127.0.0.1';
-    const port = Number(process.env.DRAKEN_PORT || last?.port || (last ? '80' : '40333'));
+    const host = config.configuredHost || last?.hostname || '127.0.0.1';
+    const port = Number(config.configuredPort || last?.port || (last ? '80' : '40333'));
     const url = endpoint(host, port), same = url === saved?.http_url;
     return { url, open: same ? saved!.https_url || url : url, instance: same ? saved!.instance : undefined };
   }

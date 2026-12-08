@@ -6,6 +6,7 @@ import { createInterface } from 'readline/promises';
 import { getDataDir } from '../data-dir';
 import { npmCli } from '../npm-cli';
 import { executable, isolatedFlags, managedEnvironment, PI_PACKAGE, PI_VERSION, piPaths, piSetupStatus, privateDirectory, selectedPi } from './runtime';
+import { config } from '../config';
 
 function run(binary: string, args: string[], env: NodeJS.ProcessEnv, cwd: string, timeout = 0): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -21,7 +22,7 @@ function run(binary: string, args: string[], env: NodeJS.ProcessEnv, cwd: string
 }
 
 export async function installPi(yes: boolean): Promise<void> {
-  if (process.env.DRAKEN_PI_BIN) throw new Error('DRAKEN_PI_BIN is explicitly configured. Keep using it, or unset it before selecting Draken’s private pi. No installation was changed.');
+  if (config.piBin) throw new Error('DRAKEN_PI_BIN is explicitly configured. Keep using it, or unset it before selecting Draken’s private pi. No installation was changed.');
   const paths = piPaths(), bundle = path.resolve(__dirname, '../../runtime/pi');
   const lock = fs.readFileSync(path.join(bundle, 'package-lock.json')), manifest = JSON.parse(fs.readFileSync(path.join(bundle, 'package.json'), 'utf8'));
   if (manifest.dependencies?.[PI_PACKAGE] !== PI_VERSION) throw new Error('The packaged pi manifest does not match this Draken version. Reinstall Draken.');

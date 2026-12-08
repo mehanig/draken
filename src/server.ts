@@ -29,6 +29,8 @@ import { recoverInterruptedRuns } from './sync/store';
 import { HttpError } from './errors';
 import { stopManagerProcesses } from './sync/pi';
 import { stopPiChecks } from './pi/runtime';
+import { config } from './config';
+import { logFailure } from './log';
 
 export function createApp(options: { staticDir?: string; instanceId?: string } = {}) {
   const app = express();
@@ -61,9 +63,9 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
   app.use(express.static(staticDir));
   app.get('*', (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
-  app.use((error: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: any, req: Request, res: Response, _next: NextFunction) => {
     const status = error instanceof HttpError ? error.status : error.status === 400 || error.status === 413 ? error.status : 500;
-    if (status === 500) console.error('Draken request failed:', error.message);
+    if (status === 500) logFailure('Draken request failed', { method: req.method, path: req.path }, error);
     res.status(status).json({ error: status === 500 ? 'Internal error. See the local server log.' : error.message });
   });
   return app;
@@ -73,15 +75,15 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
   if (trayOwned && (!process.send || !process.connected)) throw new Error('The tray launcher disconnected. No server was started.');
   validateAuthConfig();
   validateVoiceConfig();
-  const host = process.env.DRAKEN_HOST || '127.0.0.1';
-  const port = Number(process.env.DRAKEN_PORT || 40333);
+  const host = config.host;
+  const port = config.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DRAKEN_PORT must be between 1 and 65535');
   if (isNoAuthMode() && !isLoopbackHost(host)) {
     throw new Error('No-auth mode may only bind to loopback. Configure authentication before exposing Draken.');
   }
-  const httpsPort = Number(process.env.DRAKEN_HTTPS_PORT || 0);
+  const httpsPort = config.httpsPort;
   if (!Number.isInteger(httpsPort) || httpsPort < 0 || httpsPort > 65535 || (httpsPort !== 0 && httpsPort === port)) throw new Error('DRAKEN_HTTPS_PORT must be a different valid port');
-  const tls = httpsPort ? { cert: fs.readFileSync(process.env.DRAKEN_TLS_CERT || ''), key: fs.readFileSync(process.env.DRAKEN_TLS_KEY || '') } : null;
+  const tls = httpsPort ? { cert: fs.readFileSync(config.tlsCert || ''), key: fs.readFileSync(config.tlsKey || '') } : null;
   let ready = false, listening = 0, stopping = false;
   let releaseDirectory: (() => void) | undefined;
   const instanceId = randomUUID();
@@ -107,7 +109,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       if (tls) console.log(`Draken voice page: https://${display}:${httpsPort}`);
       console.log((trayOwned ? 'Managed by Draken tray. Use its menu to stop the server; closing the browser does not.\n' : 'Keep this terminal open. Ctrl+C stops the server; closing the browser does not.\n') + 'First use / missing pi: draken setup → draken login (inside pi, type /login, then /quit).\nAlready have pi? Keep your configured installation; draken doctor checks summary setup.\nVoice: draken voice setup → draken voice login (separate ChatGPT sign-in).\nUse the same server user and environment for these commands. Select history in Settings → Agents & sessions, then Sync with Draken.\nCheck server connectivity with draken status. No startup login, model download, provider call or microphone capture is performed.');
       startBackgroundIndexing();
-      void startInbox().catch(error => console.error('Inbox could not resume:', error instanceof Error ? error.message : error));
+      void startInbox().catch(error => logFailure('Inbox could not resume', {}, error));
     } catch (error) { console.error(error instanceof Error ? error.message : 'Draken startup failed'); shutdown(1); }
   };
   const secureServer = tls ? https.createServer(tls, app).listen(httpsPort, host, bound) : null;

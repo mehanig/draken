@@ -10,6 +10,7 @@ import { NO_FREE_PLACE } from '../factory/execution-owner';
 import type { WorkspaceRun } from '../factory/workspace-types';
 import { ACTIVE, addEvent, messagesIn, queued, readEvents, readMessage, setStatus, type MessageRow, type Usage } from './store';
 import type { InboxEvent, InboxStatus } from './types';
+import { logFailure } from '../log';
 
 const selecting = new Map<number, AbortController>();
 let stopping = false, draining = false, again = false, unsubscribe: (() => void) | undefined;
@@ -72,7 +73,7 @@ export function pickUp(id: number): void {
       if (controller.signal.aborted) { addEvent(id, 'factory', 'cancelled', 'Cancelled while choosing a workflow.', {}, usage); setStatus(id, 'cancelled'); return; }
       addEvent(id, 'factory', 'failed', `Choosing a workflow failed: ${cleanText(error instanceof Error ? error.message : String(error), 2000)}`, raw ? { note: cleanText(raw, 4000) } : {}, usage);
       setStatus(id, 'failed');
-    } catch (failure) { console.error(`Inbox message ${id}: the selection outcome could not be recorded:`, failure instanceof Error ? failure.message : failure); }
+    } catch (failure) { logFailure('The workflow selection outcome for an inbox message could not be recorded', { inbox_message: id }, failure); }
   }).finally(() => selecting.delete(id));
 }
 
@@ -137,7 +138,7 @@ export function cancel(id: number): void {
 /** After a restart: nothing is replayed that was paid for. Cut-off selections wait for Retry; finished runs are recorded; the queue continues. */
 export async function startInbox(): Promise<void> {
   stopping = false;
-  unsubscribe = onRunStopped(() => void drain().catch(error => console.error('Inbox could not record a run result:', error instanceof Error ? error.message : error)));
+  unsubscribe = onRunStopped(() => void drain().catch(error => logFailure('Inbox could not record a run result', {}, error)));
   for (const message of messagesIn(['selecting'])) { addEvent(message.id, 'factory', 'interrupted', 'Choosing a workflow was cut off by a restart. Press Retry.'); setStatus(message.id, 'interrupted'); }
   for (const message of messagesIn(['new'])) pickUp(message.id);
   await drain();
