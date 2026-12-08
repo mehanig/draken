@@ -92,7 +92,7 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^22.10.5",
+    "@types/node": "^26.6.11",
     "eslint": "10.16.0",
     "fast-check": "4.11.0",
     "knip": "6.44.1",
