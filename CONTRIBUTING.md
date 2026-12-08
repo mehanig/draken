@@ -83,6 +83,16 @@ The local-model check uses temporary synthetic records, real offline embeddings 
 
 The performance check compares the prior single-session runtime with the bounded pool on 48 synthetic passages plus long-window/query-prefix cases. It reports wall time, RSS, cosine similarity and byte equality. It does not download weights, inspect production history or guarantee whole-sync speed or retrieval quality.
 
+## Prompt evaluation against a real model
+
+```sh
+npm run build:server
+npm run eval:matching            # print the eight cases; no model call
+npm run eval:matching -- --run   # at most sixteen model calls through your configured pi
+```
+
+This checks the prompt that decides whether two pieces of past work are the same workflow. The eight synthetic pairs and their expected answers live in `tests/fixtures/workflow-identity-cases.cjs`; the expected answers are never sent to the model. The run prints each decision and `passed`/`total`, and exits with an error if any case fails. Results are saved in `workflow-pilot/matching-identity.sqlite` in the data directory, so a repeat with the same prompt and model reuses the saved answers. It is not part of CI: it needs a signed-in model provider and spends real requests. Run it after changing `CONTRACT_MATCH_PROMPT` or the default summary model. `draken process-pilot` and `draken workflow-pilot` do the same for extraction prompts on your own history.
+
 ## Desktop tray qualification
 
 On an interactive macOS/Windows desktop, after building:
