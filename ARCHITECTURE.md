@@ -168,7 +168,7 @@ Bounded summaries + selected original excerpts + saved notes
 Opening briefing, or an answer to a text question
 ```
 
-`src/sync/tree.ts` handles batching, reconciliation and saved results; `src/sync/summary-budget.ts` supplies the default Luna planning estimates and safety budgets. The planner targets 96,000 estimated tokens per batch, checks the complete framed request, and keeps a compact root plus raw verification excerpts for Astra. It uses a pinned local text tokenizer—not the embedding model—and does not modify pi's catalog or assume its million-token path works. Operator-selected unknown summary models retain the conservative older tree. See [README.md](README.md#summary-tree) for exact bounds and estimate qualifications. `src/sync/manager.ts` chooses the final input, runs the final model, and saves the validated reply. Text chat and voice gather up to 64 original-source candidates using keyword/vector search, then the internal evidence-preparation module asks the configured summary model for a project-relevance decision and up to eight source IDs. Selected originals are reread with nearby request/result context before the final model answers. There is no intermediate generated answer. Selection uses shared paid-call accounting in `src/sync/model-call.ts`. Text selection leaves one invocation for its final answer; voice selection does not reserve a pi answer because native voice supplies it. In both paths, invalid IDs fail the message without a fallback or automatic retry.
+The summary tree is built in four files, each using only the ones before it: `src/sync/tree-state.ts` (the snapshot, the run and the shared small steps), `tree-node.ts` (one node: reuse a saved summary or ask the model, check and save), `tree-leaves.ts` (cutting records into leaves and reusing completed leaves from earlier snapshots) and `tree.ts` (merging and reconciling leaves into the nodes the briefing is written from); `src/sync/summary-budget.ts` supplies the default Luna planning estimates and safety budgets. The planner targets 96,000 estimated tokens per batch, checks the complete framed request, and keeps a compact root plus raw verification excerpts for Astra. It uses a pinned local text tokenizer—not the embedding model—and does not modify pi's catalog or assume its million-token path works. Operator-selected unknown summary models retain the conservative older tree. See [README.md](README.md#summary-tree) for exact bounds and estimate qualifications. `src/sync/manager.ts` chooses the final input, runs the final model, and saves the validated reply. Text chat and voice gather up to 64 original-source candidates using keyword/vector search, then the internal evidence-preparation module asks the configured summary model for a project-relevance decision and up to eight source IDs. Selected originals are reread with nearby request/result context before the final model answers. There is no intermediate generated answer. Selection uses shared paid-call accounting in `src/sync/model-call.ts`. Text selection leaves one invocation for its final answer; voice selection does not reserve a pi answer because native voice supplies it. In both paths, invalid IDs fail the message without a fallback or automatic retry.
 
 Within a tree, model requests run one after another. Each run limits how many times Draken can start pi, including repairs and the final answer; this is not an exact spending limit. A summary gets at most one repair attempt using the same model. There is no automatic switch to a more expensive model.
 
@@ -291,7 +291,6 @@ Calls use only subscription-backed ChatGPT live voice. There is no mode to choos
 
 **Why:** the product uses ChatGPT voice. Keeping a second reachable engine only added code, dependencies, setup instructions and tests for a feature we no longer wanted. An unused-code tool cannot make that product decision: old routes and settings made the old engine look used.
 
-Existing `DRAKEN_VOICE_MODE=native` settings are accepted for older launchers. A `local` or unknown setting stops startup instead of silently sending an old local-audio installation's microphone to OpenAI.
 
 ```text
 Browser <========== live audio ==========> OpenAI
@@ -322,7 +321,6 @@ The helper cannot run coding work. Requests to execute tools or grant approvals 
 - Mute, stop reply and end call are different actions. In native mode, muting local playback does not prove remote generation stopped immediately.
 - A call cannot save decisions by model instruction or mark a sync reviewed.
 
-Old local-engine call records remain readable. `src/voice/legacy-history.ts` reads those records and closes unfinished historical calls after an upgrade; it cannot start speech, transcribe audio or run a model. Keeping history is not keeping another voice path.
 
 ## 8. What is saved, and what survives a restart
 
@@ -343,18 +341,17 @@ By default, private state lives under `~/.draken/`, outside the source checkout.
 | `summary_replay_attempts` | Derived memoization of exhausted historical reconstruction attempts, not successful preparation or review |
 | `background_runs` | Paid preparation input hashes, durable invocation counters, state and content-free metrics; no source text or snapshot ownership |
 | `sync_presentations`, `sync_recap_cache` | Card recaps, frozen earlier-conversation inputs and reusable recap parts |
-| `voice_calls`, `voice_turns` | Preserved records from the retired local engine; no new calls are created here |
 | `live_calls`, `live_messages` | Native calls and separately recorded user/assistant messages |
 
 SQLite transactions keep related changes together. Creating a snapshot freezes verified pointers and attributed memberships; finishing a review records its coverage. Original agent logs are the authoritative text archive even for older snapshots. If originals disappear or change, Draken keeps the conversation, notes and reference identities visible but labels affected excerpts unavailable; it cannot prepare replies/calls or mark that snapshot reviewed. Back up all enabled agent log directories and Draken's private state. The one-way source-only migration verifies exact reconstruction before removing retained bodies, and rolls back rather than guessing when that cannot be proved.
 
-The derived search database stores attribution metadata, passage hashes, unique vectors, occurrence links and contentless FTS5 postings—not original passage bodies. Its `chunks` and `embedding_cache` names are read views, not second content/vector stores. The one-way source-only migration preserves compatible embeddings without inference and stops if legacy evidence cannot be verified, rather than deleting or guessing it. See [MEMORY.md](MEMORY.md) for the format, failure behavior and separate offline compaction step.
+The derived search database stores attribution metadata, passage hashes, unique vectors, occurrence links and contentless FTS5 postings—not original passage bodies. Its `chunks` and `embedding_cache` names are read views, not second content/vector stores. See [MEMORY.md](MEMORY.md) for the format, failure behavior and separate offline compaction step.
 
 Closing a page does not cancel an ordinary server-side preparation job. Restarting the server interrupts work still in progress, and startup records unfinished runs and calls as stopped or interrupted. Calls and foreground preparation do not automatically restart; a microphone always requires fresh browser intent. Saved snapshot membership, conversations and successful summary parts remain available, while snapshot text still requires the original agent files. Conversation last-user activity and ended state survive restart; restarting cannot revive an ended session. Retry of interrupted preparation remains explicit and does not reset user-idle timing. Enabled automatic indexing continues accumulating local history under the [indexing policy above](#6-memory-is-not-the-same-as-a-decision); it never resumes snapshot or briefing work. Previously automatic snapshots remain accessible as ordinary history. Enabled summary cache preparation can resume interrupted input with its durable spending and valid cache, while skipping failed paid operations until an explicit retry. Failures never set a global preparation pause. Absent summary preferences default on; saved opt-outs remain off.
 
 **Why:** the database preserves what happened. Restart recovery must respect each saved permission separately: indexing is not paid consent; paid cache permission is not snapshot, final-briefing, recap or microphone permission.
 
-The `agents-v1` source migration renames legacy `pi_sessions`/`pi_entries` to generic `agent_sessions`/`agent_entries`, retaining IDs, event keys, sequences, frozen references and compatible embeddings. New Codex/Claude readers and their opt-in boundaries are described in [SOURCES.md](SOURCES.md); the tool-free pi summarization runner is unchanged. Schema updates preserve historical evidence, including old project/task tables that the current app no longer uses. Pointer migration changes its physical representation; older binaries cannot read the new schema. Keep a current database backup before deployment. Do not restore an old database to update voice code, or run the old single-open-sync schema against newer multiple-snapshot data.
+Schema changes are numbered in `src/db/schema.ts`. The database records how many it has had in SQLite's `user_version`; each start runs only the missing ones, in order, in one transaction. The first one creates every table as of 0.18.0. A database written by a newer release is refused. New Codex/Claude readers and their opt-in boundaries are described in [SOURCES.md](SOURCES.md); the tool-free pi summarization runner is unchanged. Schema updates preserve historical evidence, including old project/task tables that the current app no longer uses. Keep a current database backup before deployment. Do not restore an old database to update voice code, or run the old single-open-sync schema against newer multiple-snapshot data.
 
 ## 9. Trust and privacy boundaries
 
@@ -390,7 +387,7 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | HTTP request checks and route wiring | [`src/server.ts`](src/server.ts), [`src/routes/`](src/routes/); async dispatch and opt-in disconnect cancellation in [`src/routes/http.ts`](src/routes/http.ts), shared errors in [`src/errors.ts`](src/errors.ts) |
 | Reading agent histories and cleaning excerpts | [`src/sources/adapters.ts`](src/sources/adapters.ts), [`src/sources/registry.ts`](src/sources/registry.ts), [`src/sync/collector.ts`](src/sync/collector.ts), [`normalize.ts`](src/sync/normalize.ts) |
 | Snapshot selection, review and saved notes | [`src/sync/store.ts`](src/sync/store.ts) |
-| Summary steps, caching and source-label validation | [`src/sync/tree.ts`](src/sync/tree.ts), [`summary-prompts.ts`](src/sync/summary-prompts.ts), [`summary-validation.ts`](src/sync/summary-validation.ts), [`references.ts`](src/sync/references.ts) |
+| Summary steps, caching and source-label validation | [`src/sync/tree.ts`](src/sync/tree.ts), [`tree-leaves.ts`](src/sync/tree-leaves.ts), [`tree-node.ts`](src/sync/tree-node.ts), [`tree-state.ts`](src/sync/tree-state.ts), [`summary-prompts.ts`](src/sync/summary-prompts.ts), [`summary-validation.ts`](src/sync/summary-validation.ts), [`references.ts`](src/sync/references.ts) |
 | Final answers and separate local/paid background orchestration | [`src/sync/manager.ts`](src/sync/manager.ts), [`pi.ts`](src/sync/pi.ts), [`background.ts`](src/sync/background.ts) |
 | Conversation idle lifecycle and reservation release | [`src/sync/conversation.ts`](src/sync/conversation.ts), [`src/sync/store.ts`](src/sync/store.ts) |
 | Active job/call ownership and shared history preparation | [`src/sync/activity.ts`](src/sync/activity.ts), [`preparation.ts`](src/sync/preparation.ts) |
@@ -401,7 +398,6 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Historical evidence packing and indexed passage format | [`src/memory/packet.ts`](src/memory/packet.ts), [`passages.ts`](src/memory/passages.ts) |
 | Pinned embedding files, inference lanes and vector format | [`src/memory/model-assets.ts`](src/memory/model-assets.ts), [`embedding-pool.ts`](src/memory/embedding-pool.ts), [`model.ts`](src/memory/model.ts), [`embedding-contract.ts`](src/memory/embedding-contract.ts) |
 | Data directory and model defaults (no database initialization) | [`src/data-dir.ts`](src/data-dir.ts), [`src/sync/models.ts`](src/sync/models.ts) |
-| Reading old call records without keeping the retired engine | [`src/voice/legacy-history.ts`](src/voice/legacy-history.ts) |
 | Native voice server / browser / helper | [`src/voice/live.ts`](src/voice/live.ts), [`client/src/voice/live-session.ts`](client/src/voice/live-session.ts), [`voice/realtime/`](voice/realtime/) |
 | What evidence native voice receives | [`src/voice/live-context.ts`](src/voice/live-context.ts) |
 | Database tables and shared data types | [`src/db/schema.ts`](src/db/schema.ts), [`src/types.ts`](src/types.ts) |
@@ -410,7 +406,7 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Factory page, graph drawing and Run form | [`client/src/pages/Factory.tsx`](client/src/pages/Factory.tsx), [`WorkflowGraphDrawing.tsx`](client/src/components/WorkflowGraphDrawing.tsx), [`FactoryWorkspace.tsx`](client/src/components/FactoryWorkspace.tsx) |
 | Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts); choosing the workflow (chat and Inbox) [`select-workflow.ts`](src/factory/select-workflow.ts) |
 | Inbox: messages, pickup, queue and threads | [`src/inbox/`](src/inbox/), page [`client/src/pages/Inbox.tsx`](client/src/pages/Inbox.tsx), shared run view [`RunView.tsx`](client/src/components/RunView.tsx) |
-| Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (first: `inboxManual`, the New message form) |
+| Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (`inboxManual`, the New message form; `inboxPeriodic`, the same form set to repeat) |
 | The run itself: images, container, model login, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`host-pi.cjs`](scripts/factory-workspace/host-pi.cjs) |
 | The agent inside the container: pi session, block-by-block graph walk, accounting | [`scripts/factory-workspace/runner.cjs`](scripts/factory-workspace/runner.cjs); the pi version it runs with: [`runtime/factory-pi/`](runtime/factory-pi/) |
 | Call appearance or the public landing page | [`client/src/persona/`](client/src/persona/) or [`site/`](site/), respectively |
@@ -468,6 +464,7 @@ Run ───────────────────────── 
 
 ```text
 connector (inboxManual: New message form) ──receive()──> Inbox message
+connector (inboxPeriodic: a saved repeating message, checked once a minute) ──receive() when due──> a new Inbox message
 Inbox ──select workflow (same as chat)──> question | declined | needs workflow | can't start | queued
 queued ──when no run is active──> Factory run ──result──> the message's thread
 ```

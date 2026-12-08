@@ -4,7 +4,7 @@ import { Worker } from 'worker_threads';
 import { MODEL_ID } from './model-files';
 import { modelFilesPresent, prepareModelFiles } from './model-assets';
 import { EMBEDDING_BYTES, EMBEDDING_TEXT_LIMIT, validEmbedding } from './embedding-contract';
-import type { Embedder, ReportHistory } from './types';
+import type { EmbedReply, Embedder, ReportHistory } from './types';
 
 type Pending = { id: number; resolve(vector: Float32Array): void; reject(error: Error): void };
 type Lane = { worker: Worker; pending?: Pending; dead?: boolean };
@@ -37,10 +37,10 @@ export class EmbeddingPool implements Embedder {
     const lane: Lane = { worker }; this.lanes[index] = lane;
     const fail = () => { lane.dead = true; const pending = lane.pending; lane.pending = undefined; pending?.reject(failure()); };
     worker.on('error', fail); worker.on('exit', fail);
-    worker.on('message', (message: any) => {
+    worker.on('message', (message: EmbedReply | null) => {
       const pending = lane.pending;
       if (!pending) return;
-      if (message?.id !== pending.id || message.error || !(message.vector instanceof ArrayBuffer) || message.vector.byteLength !== EMBEDDING_BYTES) { fail(); return; }
+      if (!message || message.id !== pending.id || message.error || !(message.vector instanceof ArrayBuffer) || message.vector.byteLength !== EMBEDDING_BYTES) { fail(); return; }
       const vector = new Float32Array(message.vector);
       if (!validEmbedding(vector)) { fail(); return; }
       lane.pending = undefined; pending.resolve(vector);

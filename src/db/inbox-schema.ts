@@ -32,5 +32,19 @@ export function initInboxSchema(db: Database.Database): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS inbox_events_message ON inbox_events(message_id,id);
+    -- Messages that repeat. The Periodic connector delivers each due one to the Inbox as a new message.
+    CREATE TABLE IF NOT EXISTS inbox_periodic (
+      id INTEGER PRIMARY KEY,
+      request_id TEXT NOT NULL UNIQUE,
+      sender TEXT NOT NULL,
+      title TEXT,
+      request TEXT NOT NULL,
+      every_minutes INTEGER NOT NULL CHECK(every_minutes >= 10),
+      active INTEGER NOT NULL DEFAULT 1,
+      next_at TEXT NOT NULL,
+      last_message_id INTEGER REFERENCES inbox_messages(id),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS inbox_periodic_due ON inbox_periodic(active,next_at);
   `);
 }

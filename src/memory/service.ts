@@ -4,7 +4,7 @@ import { getDb } from '../db/schema';
 import { getDataDir } from '../data-dir';
 import { getSourceRoots } from '../sources/registry';
 import { HttpError } from '../errors';
-import { historyUpdate, type HistoryPage, type HistoryProgress, type HistoryQuery, type HistoryResults, type HistoryUpdate } from './types';
+import { historyUpdate, type HistoryPage, type HistoryProgress, type HistoryQuery, type HistoryReply, type HistoryResults, type HistoryUpdate } from './types';
 import { storedHistoryReadiness } from './readiness';
 import { scanSessions } from '../sync/collector';
 
@@ -37,13 +37,14 @@ function watch(work: Work) {
   clearTimeout(work.timer);
   work.timer = setTimeout(() => { if (active === work) { settle(work, failure()); retire(); } }, work.method.startsWith('read') ? 30000 : 10 * 60000);
 }
-function progressValue(value: any): HistoryUpdate | undefined {
-  if (!value || !['scanning', 'downloading', 'loading', 'indexing', 'searching', 'reading'].includes(value.stage)) return;
-  for (const name of ['completed', 'total', 'downloaded_bytes', 'download_total_bytes']) if (!Number.isSafeInteger(value[name]) || value[name] < 0) return;
-  if (value.completed > value.total || value.downloaded_bytes > value.download_total_bytes) return;
-  if (value.remaining_seconds !== null && (!Number.isSafeInteger(value.remaining_seconds) || value.remaining_seconds < 0)) return;
-  return historyUpdate(value.stage, { completed: value.completed, total: value.total,
-    remaining_seconds: value.remaining_seconds, downloaded_bytes: value.downloaded_bytes, download_total_bytes: value.download_total_bytes });
+const whole = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+function progressValue(value: Partial<HistoryUpdate> | null | undefined): HistoryUpdate | undefined {
+  if (!value || !value.stage || !['scanning', 'downloading', 'loading', 'indexing', 'searching', 'reading'].includes(value.stage)) return;
+  const { completed, total, downloaded_bytes, download_total_bytes, remaining_seconds } = value;
+  if (!whole(completed) || !whole(total) || !whole(downloaded_bytes) || !whole(download_total_bytes)) return;
+  if (completed > total || downloaded_bytes > download_total_bytes) return;
+  if (remaining_seconds !== null && !whole(remaining_seconds)) return;
+  return historyUpdate(value.stage, { completed, total, remaining_seconds, downloaded_bytes, download_total_bytes });
 }
 export function historyProgress(): HistoryProgress {
   return { active: Boolean(active), background: active?.background || false, queued: queue.length, elapsed_ms: active?.started ? Date.now() - active.started : 0,
@@ -55,7 +56,8 @@ function start() {
     env: { PATH: process.env.PATH, LANG: process.env.LANG, SYSTEMROOT: process.env.SYSTEMROOT },
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   child = processChild;
-  processChild.on('message', (message: any) => {
+  processChild.on('message', (received: unknown) => {
+    const message = received as HistoryReply | null;
     if (child !== processChild || !message || !active || message.id !== active.id) return;
     if (message.progress !== undefined) {
       const value = progressValue(message.progress);

@@ -3,7 +3,6 @@ import { route } from './http';
 import fs from 'fs';
 import { X509Certificate } from 'crypto';
 import { HttpError } from '../errors';
-import { legacyCallHistory } from '../voice/legacy-history';
 import { liveStatus, liveHistory } from '../voice/live';
 import liveRouter from './live-voice';
 import { config } from '../config';
@@ -25,7 +24,7 @@ router.get('/certificate', route((_req, res) => {
 router.get('/syncs/:syncId/history', route((req, res) => {
   const syncId = Number(req.params.syncId);
   if (!Number.isSafeInteger(syncId) || syncId < 1) throw new HttpError(400, 'Invalid sync ID');
-  res.json([...legacyCallHistory(syncId), ...liveHistory(syncId)].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 10));
+  res.json(liveHistory(syncId));
 }));
 
 export default router;

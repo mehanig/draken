@@ -6,7 +6,7 @@ import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from 
 import { authorizationHeaders, clearSession } from '../auth/session';
 import type { FactoryPage } from '../../../src/factory/types';
 import type { WorkspacePage, WorkspaceRun, RunsPage, RunDetail } from '../../../src/factory/workspace-types';
-import type { InboxFilter, InboxPage, InboxSummary, InboxThread } from '../../../src/inbox/types';
+import type { InboxFilter, InboxPage, InboxSummary, InboxThread, PeriodicSchedule } from '../../../src/inbox/types';
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -62,7 +62,6 @@ export const progress = (id: number) => request<TreeProgress>(`/syncs/${id}/prog
 export const callReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/call-readiness`, 'GET', undefined, signal);
 export const chatReadiness = (id: number, signal?: AbortSignal) => request<CallReadiness>(`/syncs/${id}/chat-readiness`, 'GET', undefined, signal);
 export const prepareCall = (id: number) => request<SyncDetail>(`/syncs/${id}/prepare-call`, 'POST');
-export const expand = (id: number) => request<{ sync: SyncDetail; scan: ScanResult }>(`/syncs/${id}/expand`, 'POST');
 export const cancel = (id: number) => request<TreeProgress>(`/syncs/${id}/cancel`, 'POST');
 export const brief = (id: number) => request<SyncDetail>(`/syncs/${id}/briefing`, 'POST');
 export const discuss = (id: number, message: string) => request<SyncDetail>(`/syncs/${id}/messages`, 'POST', { message });
@@ -84,5 +83,10 @@ export const replyInbox = (id: number, text: string) => request<void>(`/inbox/${
 export const retryInbox = (id: number) => request<void>(`/inbox/${id}/retry`, 'POST');
 export const cancelInbox = (id: number) => request<void>(`/inbox/${id}/cancel`, 'POST');
 export const sendManualMessage = (requestId: string, title: string | undefined, body: string) => request<{ id: number }>('/connectors/inbox-manual/messages', 'POST', { requestId, title, request: body });
+export const sendPeriodicMessage = (requestId: string, title: string | undefined, body: string, everyMinutes: number) =>
+  request<{ id: number; messageId: number }>('/connectors/inbox-periodic/schedules', 'POST', { requestId, title, request: body, everyMinutes });
+export const periodicMessages = (signal?: AbortSignal) => request<PeriodicSchedule[]>('/connectors/inbox-periodic/schedules', 'GET', undefined, signal);
+export const stopPeriodic = (id: number) => request<void>(`/connectors/inbox-periodic/schedules/${id}/stop`, 'POST');
+export const resumePeriodic = (id: number) => request<void>(`/connectors/inbox-periodic/schedules/${id}/resume`, 'POST');
 
 export const connectors = (signal?: AbortSignal) => request<ConnectorSettings[]>('/connectors', 'GET', undefined, signal);

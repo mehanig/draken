@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import type { Evidence } from '../types';
+import type { ContentPart, PiRecord } from '../sources/records';
 
 export function digest(value: string | Buffer): string {
   return createHash('sha256').update(value).digest('hex');
@@ -57,14 +58,15 @@ function contentText(content: unknown, version: NormalizationVersion): string {
   if (typeof content === 'string') return cleanText(content, 6000, version);
   if (!Array.isArray(content)) return '';
   const blocks: string[] = [];
-  for (const block of content) {
+  for (const block of content as (ContentPart | null)[]) {
     if (!block || typeof block !== 'object') continue;
     if (block.type === 'text' && typeof block.text === 'string') blocks.push(block.text);
     if (block.type === 'toolCall') {
       const args = block.arguments || {};
       const selected: Record<string, unknown> = {};
       for (const key of ['path', 'file_path', 'command', 'pattern', 'query', 'description']) {
-        if (typeof args[key] === 'string') selected[key] = cleanText(args[key], 1200, version);
+        const value = args[key];
+        if (typeof value === 'string') selected[key] = cleanText(value, 1200, version);
       }
       blocks.push(`Tool requested: ${String(block.name)} ${JSON.stringify(selected)}`);
     }
@@ -85,7 +87,7 @@ export interface NormalizedEntry {
   replacement: string | null;
 }
 
-export function normalizeEntry(entry: any, version: NormalizationVersion = 2): NormalizedEntry | null {
+export function normalizeEntry(entry: PiRecord | null | undefined, version: NormalizationVersion = 2): NormalizedEntry | null {
   if (!entry || typeof entry.id !== 'string' || typeof entry.type !== 'string') return null;
   const type = entry.type;
   let role = type;
@@ -99,7 +101,7 @@ export function normalizeEntry(entry: any, version: NormalizationVersion = 2): N
       if (role === 'toolResult' && text) {
         text = `Tool result (${String(message.toolName || 'unknown')}; ${message.isError ? 'error' : 'not flagged as error'}):\n${text}`;
       }
-      if (role === 'assistant' && ['error', 'aborted', 'length'].includes(message.stopReason)) {
+      if (role === 'assistant' && ['error', 'aborted', 'length'].includes(message.stopReason as string)) {
         text += `\n[Assistant stop reason: ${message.stopReason}]`;
       }
     } else if (role === 'bashExecution' && !message.excludeFromContext) {

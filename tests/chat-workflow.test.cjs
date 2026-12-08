@@ -85,10 +85,20 @@ test('revoking an uncited original blocks new evidence use but leaves the saved 
  db.prepare("UPDATE agent_sessions SET included=0 WHERE id='parser-finish'").run();
  assert.equal((await readFactory(undefined,signal())).proposals.length,1);await assert.rejects(readDiscovery(id,signal()));
 });
-test('changed original bytes invalidate the task receipt without inference',async()=>{
+test('creating a workflow from history reads each selected record once for selection and once for creation, not again around every model call',async()=>{
+ const read=service.readHistory;let reads=0;service.readHistory=async(...args)=>{reads++;return read(...args);};
+ try{await chat();}finally{service.readHistory=read;}
+ const selected=JSON.parse(db.prepare("SELECT source_json FROM workflow_discoveries WHERE origin='requested'").get().source_json).selections.length;
+ assert.ok(selected>0);assert.equal(reads,selected*2);
+});
+test('reading a saved task workflow opens no session file; excluding its session makes it unavailable without inference',async()=>{
  await chat();const beforeCalls=calls().length;
- const files=fs.readdirSync(process.env.DRAKEN_PI_SESSIONS_DIR);for(const file of files){const p=path.join(process.env.DRAKEN_PI_SESSIONS_DIR,file);if(fs.statSync(p).isFile())fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace('Uncited task context','Changed task context'));}
- const page=await readFactory(undefined,signal());assert.equal(page.proposals.length,1);await assert.rejects(readDiscovery(page.proposals[0].id,signal()));assert.equal(calls().length,beforeCalls);
+ const page=await readFactory(undefined,signal());assert.equal(page.proposals.length,1);const id=page.proposals[0].id;
+ // The session files are gone: a saved workflow is still read, from what was saved when it was created.
+ const sessions=process.env.DRAKEN_PI_SESSIONS_DIR,moved=sessions+'-moved';fs.renameSync(sessions,moved);
+ assert.equal((await readDiscovery(id,signal())).id,id);fs.renameSync(moved,sessions);
+ db.prepare('UPDATE agent_sessions SET included=0').run();
+ await assert.rejects(readDiscovery(id,signal()),/excluded, missing or from a disabled agent/);assert.equal(calls().length,beforeCalls);
 });
 test('creation cannot substitute a model-supplied turn or accounting owner',async()=>{
  await chat();const run=db.prepare('SELECT id FROM sync_runs').get().id;

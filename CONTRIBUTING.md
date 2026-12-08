@@ -138,7 +138,7 @@ Merging `site/**` changes into `master` triggers `.github/workflows/web-deploy.y
 | --- | --- |
 | Runtime selection, private setup and pi-owned auth | `src/pi/`, `src/npm-cli.ts` |
 | Agent registry and supported log readers | `src/sources/`, `src/sync/collector.ts` |
-| Source-only evidence and migrations | `src/db/`, `src/sync/source-files.ts` |
+| Source-only evidence and numbered schema changes (append a function to `MIGRATIONS` in `src/db/schema.ts`; never edit a released one) | `src/db/`, `src/sync/source-files.ts` |
 | Frozen snapshots, notes and review | `src/sync/store.ts` |
 | Summary trees, references and accounting | `src/sync/{tree,pi,pi-output,cost,references}.ts` |
 | Recaps and conversation orchestration | `src/sync/{recap,manager}.ts` |

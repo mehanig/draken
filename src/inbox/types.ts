@@ -1,13 +1,28 @@
 export type InboxStatus = 'new' | 'selecting' | 'needs_reply' | 'needs_workflow' | 'cannot_start' | 'declined' | 'queued' | 'running'
   | 'completed' | 'blocked' | 'failed' | 'cancelled' | 'interrupted';
 /** Inbox list filters; each covers several statuses. */
-export const INBOX_FILTERS = ['needs_you', 'working', 'stopped', 'done'] as const;
+export const INBOX_FILTERS = ['needs_you', 'working', 'stopped', 'done', 'periodic'] as const;
 export type InboxFilter = typeof INBOX_FILTERS[number];
+/** How often a repeating message may run, in minutes. The shortest is 10 minutes. */
+export const PERIODIC_INTERVALS = [10, 30, 60, 360, 720, 1440, 10080] as const;
+export const PERIODIC_MINIMUM_MINUTES = 10;
+/** The repeating message an Inbox message came from. */
+export interface Periodic {
+  id: number; everyMinutes: number; active: boolean;
+  /** When the next message is due. It is skipped while `waiting`. */
+  nextAt: string;
+  /** Its latest message is still being worked on or waits for the user, so the next one is not sent. */
+  waiting: boolean;
+}
+/** A repeating message as listed with the Periodic filter. */
+export interface PeriodicSchedule extends Periodic { title: string | null; preview: string; lastMessageId: number | null }
 export interface InboxItem {
   id: number; connector: { id: string; name: string }; sender: string; title: string | null; preview: string; status: InboxStatus;
   workflowName: string | null; createdAt: string; updatedAt: string;
   /** Place in the queue (1 = next), only while queued. */
   place: number | null;
+  /** Set when the Periodic connector sent this message. */
+  periodic: Periodic | null;
 }
 export interface InboxPage { items: InboxItem[]; next: string | null }
 /** For the topbar: messages that need the user, and whether Factory is working on any message. */

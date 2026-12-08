@@ -3,7 +3,7 @@ import path from 'path';
 import Database from 'better-sqlite3';
 import { HistoryIndex } from './index';
 import { EmbeddingPool } from './embedding-pool';
-import { historyUpdate, type ReportHistory } from './types';
+import { historyUpdate, type HistoryRequest, type ReportHistory } from './types';
 import { sourceRoots } from '../sources/registry';
 
 process.umask(0o077);
@@ -19,7 +19,8 @@ fs.chmodSync(file, 0o600);
 const model = new EmbeddingPool(path.join(folder, 'model'));
 const index = new HistoryIndex(db, source, model, roots);
 let busy = false;
-process.on('message', async (message: any) => {
+process.on('message', async (received: unknown) => {
+  const message = received as HistoryRequest | null;
   if (busy || !message || !Number.isSafeInteger(message.id)) return;
   busy = true;
   try {

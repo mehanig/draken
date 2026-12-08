@@ -142,15 +142,6 @@ test('sync-owned enrichment retains invalid paid output and cannot bypass source
  assert.equal(calls,2);await storedButNotValidEvidence();
  assert.equal(db.prepare("SELECT COUNT(*) n FROM workflow_enrichments WHERE status='failed'").get().n,2);
 });
-test('existing enrichment receipts keep their background ownership across the additive migration',async()=>{
- const {id}=await seed(),{readDiscovery}=require('../dist/factory/discovery'),{prepareEnrichment}=require('../dist/factory/enrichment');
- const discovery=await readDiscovery(id,signal());
- await prepareEnrichment(id,{table:'background_runs',id:7},'fixture',async()=>JSON.stringify(require('./fixtures/workflow-enrichment.cjs')(discovery).guidance),signal());
- const before=db.prepare('SELECT * FROM workflow_enrichments').get();
- db.exec('ALTER TABLE workflow_enrichments DROP COLUMN run_table');
- const {initProcessSchema}=require('../dist/db/process-schema');initProcessSchema(db);initProcessSchema(db);
- assert.deepEqual(db.prepare('SELECT * FROM workflow_enrichments').get(),before);
-});
 test('saved workflows do not depend on filesystem metadata after preparation',async()=>{
  const {id}=await seed(),before=await readDiscovery(id,signal());require('node:child_process').execFileSync('git',['init','-q',path.join(dir,'work')]);assert.deepEqual(await readDiscovery(id,signal()),before);
 });

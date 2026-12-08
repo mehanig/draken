@@ -7,8 +7,7 @@ const { summaryPreparationSettings } = require('../dist/sync/summary-preparation
 let root;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'draken-default-auto-')); process.env.DRAKEN_DATA_DIR = root; process.env.DRAKEN_PI_SESSIONS_DIR = root + '/sessions'; });
 afterEach(() => { closeDb(); fs.rmSync(root, { recursive: true, force: true }); });
-const obsolete = ['auto_prepare_conversations', 'auto_preparing_sync', 'auto_briefing_failed'];
-function legacy(settings = []) {
+function existing(settings = []) {
   const db = new Database(path.join(root, 'draken.db'));
   db.exec('CREATE TABLE sync_settings(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   for (const [key, value] of settings) db.prepare('INSERT INTO sync_settings VALUES(?,?)').run(key, value);
@@ -25,7 +24,6 @@ function readOnlySettings(expected, summaries = true) {
     assert.equal(summaryPreparationSettings().enabled, summaries);
   }
   assert.equal(db.prepare('SELECT total_changes() n').get().n, changes, 'settings reads do not migrate, seed or start work');
-  for (const key of obsolete) assert.equal(db.prepare('SELECT value FROM sync_settings WHERE key=?').get(key), undefined);
   noActivity(db);
 }
 test('fresh initialization seeds only canonical auto_index true once; settings reads are read-only', () => {
@@ -37,17 +35,9 @@ test('fresh initialization seeds only canonical auto_index true once; settings r
   for (const id of ['codex', 'claude']) assert.equal(sources.find(s => s.id === id).enabled, 0);
   closeDb(); readOnlySettings(true);
 });
-for (const settings of [
-  [], [['auto_index', 'true']], [['auto_index', 'false']],
-  [['auto_prepare_conversations', 'false']], [['auto_prepare_conversations', 'true']],
-  [['auto_prepare_conversations', 'invalid']],
-  [['auto_index', 'true'], ['auto_prepare_conversations', 'false']],
-  [['auto_index', 'false'], ['auto_prepare_conversations', 'true']],
-  [['auto_index', 'invalid'], ['auto_prepare_conversations', 'true']],
-]) {
-  test(`canonical preference wins; legacy-only preference migrates across restart: ${JSON.stringify(settings)}`, () => {
-    legacy([...settings, ['auto_preparing_sync', '42'], ['auto_briefing_failed', 'Legacy provider failure'], ['unrelated_preference', 'keep me']]);
-    const saved = new Map(settings), value = saved.has('auto_index') ? saved.get('auto_index') : saved.get('auto_prepare_conversations');
+for (const value of [undefined, 'true', 'false']) {
+  test(`an existing database keeps its saved automatic-preparation choice across restarts: ${value}`, () => {
+    existing([...(value === undefined ? [] : [['auto_index', value]]), ['unrelated_preference', 'keep me']]);
     for (let n = 0; n < 2; n++) {
       readOnlySettings(value === 'true');
       assert.deepEqual(getDb().prepare("SELECT key,value FROM sync_settings WHERE key LIKE 'auto_%'").all(), value === undefined ? [] : [{ key: 'auto_index', value }]);
@@ -57,10 +47,10 @@ for (const settings of [
   });
 }
 test('explicit summary opt-out survives initialization and restart', () => {
-  legacy([['auto_index', 'true'], ['auto_summary', 'false']]);
+  existing([['auto_index', 'true'], ['auto_summary', 'false']]);
   readOnlySettings(true, false); closeDb(); readOnlySettings(true, false);
 });
-test('an older nonempty database without sync settings keeps indexing off and is never seeded on restart', () => {
+test('a database that already holds other tables keeps indexing off and is never seeded on restart', () => {
   const old = new Database(path.join(root, 'draken.db'));
   old.exec("CREATE TABLE sqliteX_prior_data(id INTEGER PRIMARY KEY,note TEXT); INSERT INTO sqliteX_prior_data VALUES(1,'keep me')"); old.close();
   for (let n = 0; n < 2; n++) {

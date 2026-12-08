@@ -64,3 +64,13 @@ export interface Embedder {
   embed(text: string, query: boolean): Promise<Float32Array>;
   embedMany?(texts: string[], parallel?: boolean): Promise<Float32Array[]>;
 }
+
+/** Messages between the server and its history worker process. Both ends are Draken's own code. */
+export type HistoryRequest = { id: number } & (
+  | { method: 'prepare'; before?: string }
+  | { method: 'search' | 'search-prepared'; query: HistoryQuery }
+  | { method: 'read' | 'read-prepared'; ref: string; offset: number; before?: string });
+export type HistoryReply = { id: number; progress?: Partial<HistoryUpdate> | null; value?: unknown; error?: true };
+/** Messages between the history worker and one embedding thread. */
+export type EmbedRequest = { id: number; text: string; query: boolean };
+export type EmbedReply = { id: number; vector?: ArrayBuffer; error?: true };

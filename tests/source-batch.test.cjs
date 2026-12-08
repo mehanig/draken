@@ -35,7 +35,7 @@ function scheduler(){return createAutoIndexer({enabled:()=>true,idle:()=>true,no
  prepare:async(before,signal)=>{assert.equal(signal.aborted,false);jobs++;await history().prepare({before},undefined,true);},
  completed:()=>{}});}
 function noAutomaticSyncs(){
- for(const table of ['syncs','sync_items','sync_presentations','sync_runs','summary_cache','sync_coverage','sync_messages','live_calls','voice_calls'])assert.equal(getDb().prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0,table);
+ for(const table of ['syncs','sync_items','sync_presentations','sync_runs','summary_cache','sync_coverage','sync_messages','live_calls'])assert.equal(getDb().prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0,table);
  assert.equal(fs.existsSync(root+'/calls.jsonl'),false,'local indexing never invokes the provider');
 }
 

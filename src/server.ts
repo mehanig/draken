@@ -18,19 +18,20 @@ import factoryRouter from './routes/factory';
 import inboxRouter from './routes/inbox';
 import { connectorSettings } from './connectors';
 import inboxManualRouter from './connectors/inbox-manual';
+import inboxPeriodicRouter, { startPeriodic, stopPeriodic } from './connectors/inbox-periodic';
 import { startInbox, stopInbox } from './inbox';
 import { stopWorkspaces, recordPastRunRevisions } from './factory/workspace';
 import { shutdownHistory } from './memory/service';
 import { startBackgroundIndexing, stopBackgroundIndexing } from './sync/background';
 import voiceRouter from './routes/voice';
-import { recoverLegacyCalls } from './voice/legacy-history';
-import { validateVoiceConfig, recoverLiveCalls, shutdownLiveVoice } from './voice/live';
+import { recoverLiveCalls, shutdownLiveVoice } from './voice/live';
 import { recoverInterruptedRuns } from './sync/store';
 import { HttpError } from './errors';
 import { stopManagerProcesses } from './sync/pi';
 import { stopPiChecks } from './pi/runtime';
 import { config } from './config';
 import { logFailure } from './log';
+import type { TrayToServer } from './server-status';
 
 export function createApp(options: { staticDir?: string; instanceId?: string } = {}) {
   const app = express();
@@ -59,14 +60,17 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api/inbox', authMiddleware, inboxRouter);
   app.get('/api/connectors', authMiddleware, (_req, res) => res.json(connectorSettings()));
   app.use('/api/connectors/inbox-manual', authMiddleware, inboxManualRouter);
+  app.use('/api/connectors/inbox-periodic', authMiddleware, inboxPeriodicRouter);
   app.use('/api', authMiddleware, syncRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
   app.use(express.static(staticDir));
   app.get('*', (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
-  app.use((error: any, req: Request, res: Response, _next: NextFunction) => {
-    const status = error instanceof HttpError ? error.status : error.status === 400 || error.status === 413 ? error.status : 500;
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    // Express's own body-parser errors carry a status; anything else unexpected is a 500.
+    const parser = (error as { status?: unknown } | null)?.status;
+    const status = error instanceof HttpError ? error.status : parser === 400 || parser === 413 ? parser : 500;
     if (status === 500) logFailure('Draken request failed', { method: req.method, path: req.path }, error);
-    res.status(status).json({ error: status === 500 ? 'Internal error. See the local server log.' : error.message });
+    res.status(status).json({ error: status === 500 || !(error instanceof Error) ? 'Internal error. See the local server log.' : error.message });
   });
   return app;
 }
@@ -74,7 +78,6 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
 export function startServer(trayOwned = false, options: { historyDays?: number | null; yes?: boolean } = {}): void {
   if (trayOwned && (!process.send || !process.connected)) throw new Error('The tray launcher disconnected. No server was started.');
   validateAuthConfig();
-  validateVoiceConfig();
   const host = config.host;
   const port = config.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DRAKEN_PORT must be between 1 and 65535');
@@ -98,7 +101,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       saveMissingWorkflowDisplays();
       if (options.historyDays !== undefined) await configureStartupWindow(db, options.historyDays, options.yes);
       if (stopping) return;
-      recoverInterruptedRuns(); recoverLegacyCalls(); recoverLiveCalls(); recordPastRunRevisions();
+      recoverInterruptedRuns(); recoverLiveCalls(); recordPastRunRevisions();
       const httpAddress = server.address(), secureAddress = secureServer?.address();
       if (!httpAddress || typeof httpAddress === 'string' || typeof secureAddress === 'string') throw new Error('Cannot record the listening address');
       const target = rememberServer(instanceId, httpAddress, secureAddress || undefined);
@@ -109,14 +112,14 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       if (tls) console.log(`Draken voice page: https://${display}:${httpsPort}`);
       console.log((trayOwned ? 'Managed by Draken tray. Use its menu to stop the server; closing the browser does not.\n' : 'Keep this terminal open. Ctrl+C stops the server; closing the browser does not.\n') + 'First use / missing pi: draken setup → draken login (inside pi, type /login, then /quit).\nAlready have pi? Keep your configured installation; draken doctor checks summary setup.\nVoice: draken voice setup → draken voice login (separate ChatGPT sign-in).\nUse the same server user and environment for these commands. Select history in Settings → Agents & sessions, then Sync with Draken.\nCheck server connectivity with draken status. No startup login, model download, provider call or microphone capture is performed.');
       startBackgroundIndexing();
-      void startInbox().catch(error => logFailure('Inbox could not resume', {}, error));
+      void startInbox().then(startPeriodic).catch(error => logFailure('Inbox could not resume', {}, error));
     } catch (error) { console.error(error instanceof Error ? error.message : 'Draken startup failed'); shutdown(1); }
   };
   const secureServer = tls ? https.createServer(tls, app).listen(httpsPort, host, bound) : null;
   const server = app.listen(port, host, bound);
   const shutdown = (code = 0) => {
     if (stopping) return; stopping = true; ready = false;
-    stopInbox();
+    stopPeriodic(); stopInbox();
     const activityStopped = activity.shutdown();
     // SQLite ownership alone does not keep Node's event loop alive.
     const keepAlive = setInterval(() => {}, 60_000);
@@ -142,7 +145,8 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
   };
   server.once('error', failed); secureServer?.once('error', failed);
   if (trayOwned) {
-    process.on('message', (message: any) => {
+    process.on('message', (received: unknown) => {
+      const message = received as TrayToServer | null;
       if (message?.type === 'draken-shutdown' && message.instance === instanceId) shutdown();
     });
     process.once('disconnect', () => shutdown());

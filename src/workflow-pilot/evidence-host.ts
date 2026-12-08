@@ -28,6 +28,16 @@ function original(db: Database.Database, id: number) {
   const edit = row.effective_id === null ? null : db.prepare('SELECT * FROM agent_entries WHERE id=?').get(row.effective_id);
   return { row, identity: digest(JSON.stringify([row, edit])) };
 }
+/** Whether a captured sample may still be used: its session is still allowed and each captured record is still the
+ * same active record, by saved metadata. No session file is opened. */
+export function assertPilotAccess(db: Database.Database, capture: PilotCapture): void {
+  allowed(db, capture.sessionId);
+  const since = baseline(db);
+  for (const item of capture.originals) {
+    const { row, identity } = original(db, item.id);
+    if (row.session_id !== capture.sessionId || row.timestamp < since || row.timestamp > capture.before || identity !== item.identity) throw new Error('Captured original identity or scope changed; it is no longer available.');
+  }
+}
 export function listPilotSessions(db: Database.Database) {
   return db.prepare(`SELECT s.id,s.cwd,s.name,s.last_message_at,
     (SELECT COUNT(*) FROM agent_entries e WHERE e.session_id=s.id AND e.active=1 AND e.present=1 AND e.is_activity=1 AND e.effective_length>0 AND e.timestamp>=?) records
