@@ -83,6 +83,19 @@ The local-model check uses temporary synthetic records, real offline embeddings 
 
 The performance check compares the prior single-session runtime with the bounded pool on 48 synthetic passages plus long-window/query-prefix cases. It reports wall time, RSS, cosine similarity and byte equality. It does not download weights, inspect production history or guarantee whole-sync speed or retrieval quality.
 
+## Checking that tests would notice a mistake
+
+```sh
+npm run test:mutation -- src/workflow-learning/graph.ts tests/workflow-graph.test.cjs
+npm run test:mutation -- src/workflow-learning/graph.ts:86-114 tests/workflow-graph.test.cjs   # only those lines
+```
+
+This makes small wrong edits to the source file, one at a time (flip a comparison, delete a check, swap "or" for "and"), runs the given tests after each, and lists the edits no test noticed. Run it by hand on a new or rewritten file of pure logic: a check on model output, a parser, a state machine. It is not part of CI.
+
+- Pass only the tests that exercise that file. Every edit re-runs all of them, so time is edits × test time. Measured: all of `graph.ts` (1,207 edits) with its own test file took under 3 minutes; adding one 1.3-second test file made it 16 minutes and noticed 8 more edits. Lines 86–114 alone took 46 seconds.
+- Read the unnoticed edits and add a test where one is a real rule, such as a check that refuses bad model output. Ignore size limits moved by one and similar. Do not chase the percentage.
+- It does not suit files that are only tested through the database or HTTP: each round takes seconds.
+
 ## Prompt evaluation against a real model
 
 ```sh
