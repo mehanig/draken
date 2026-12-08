@@ -3,6 +3,8 @@ import { getDb } from '../db/schema';
 import { preparationOperation } from '../sync/preparation-errors';
 import { digest } from '../sync/normalize';
 import { readWorkflowOriginals } from '../evidence-adapter';
+import { EvidenceScope } from '../sync/evidence-scope';
+import { assertRecentSessions } from '../sources/activity-window';
 import { PROCESS_PROMPT, calledSkills } from '../workflow-learning';
 import { LEARNING_FORMAT, saveSummaryProcess } from './learning-store';
 
@@ -18,19 +20,29 @@ export async function prepareCachedProcesses(keys: readonly string[], run: numbe
     const location = workflowLocation(input.workspace);
     if (location.kind === 'unavailable') throw Error('Working folder is unavailable');
     const records = await readWorkflowOriginals(pointers, signal);
+    // Session files are append-only: the records just read are not read again around the model call.
+    // Only current access to them is rechecked, from saved metadata.
+    const scope = new EvidenceScope(db, []);
+    const sessions = [...new Set(records.map(record => record.sessionId))];
+    const assertAccess = () => {
+      for (const pointer of pointers) scope.assertAccess(pointer);
+      assertRecentSessions(db, sessions);
+      const since = (db.prepare("SELECT value FROM sync_settings WHERE key='history_since'").get() as { value: string } | undefined)?.value || '';
+      if (records.some(record => record.at < since)) throw Error('Workflow history baseline changed');
+    };
     if (db.prepare("SELECT 1 FROM process_extractions WHERE kind='summary' AND status='completed' AND json_extract(source_dependencies_json,'$.format')=? AND json_extract(source_dependencies_json,'$.leaf')=?").get(LEARNING_FORMAT, key)) return;
     const unique = [...new Map(records.map(record => [record.ref, record])).values()];
     const references = unique.map(record => record.ref), roles = unique.map(record => record.role);
     let repair: { validation_error: string; previous_output: string } | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (JSON.stringify(await readWorkflowOriginals(pointers, signal)) !== JSON.stringify(records) || workflowLocation(input.workspace).key !== location.key) throw Error('Process originals or location changed before inference');
+      assertAccess();
+      if (workflowLocation(input.workspace).key !== location.key) throw Error('Process location changed before inference');
       const raw = await ask({ task: 'prepare_workflow_process', stage: 'workflow_process',
         records: unique.map((record, i) => ({ ...record, ref: `S${i + 1}` })), ...(repair ? { repair } : {}) }, PROCESS_PROMPT);
       signal.throwIfAborted();
       let sourceError: string | undefined;
-      try {
-        if (JSON.stringify(await readWorkflowOriginals(pointers, signal)) !== JSON.stringify(records)) throw Error('Process originals changed during inference');
-      } catch (error) { signal.throwIfAborted(); sourceError = error instanceof Error ? error.message : 'Original verification failed'; }
+      try { assertAccess(); }
+      catch (error) { sourceError = error instanceof Error ? error.message : 'Source access changed during inference'; }
       let value: unknown;
       try { value = JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')); }
       catch { value = undefined; }
