@@ -16,8 +16,7 @@ export function Connectors() {
     });
     return () => controller.abort();
   }, [attempt]);
-  return <section aria-labelledby="connectors-title">
-    <h2 id="connectors-title">Connectors</h2>
+  return <section aria-label="Connectors">
     {error ? <><p role="alert">{error}</p><button type="button" className="btn btn-secondary" onClick={() => setAttempt(value => value + 1)}>Retry</button></>
       : items === null ? <p role="status">Loading connectors…</p>
       : items.length === 0 ? <p>No connectors available.</p>
@@ -25,8 +24,8 @@ export function Connectors() {
         <section className="connector-card" aria-labelledby={`connector-${connector.id}`}>
           <h3 id={`connector-${connector.id}`}>{connector.name}</h3>
           <p>{connector.description}</p>
-          <dl>{connector.settings.map(setting => <div key={setting.label}><dt>{setting.label}</dt><dd>{setting.value}</dd></div>)}</dl>
-          <p className="muted small">{connector.configurationNote}</p>
+          {connector.settings.length ? <dl>{connector.settings.map(setting => <div key={setting.label}><dt>{setting.label}</dt><dd>{setting.value}</dd></div>)}</dl>
+            : <p className="muted small">No settings.</p>}
         </section>
       </li>)}</ul>}
   </section>;

@@ -14,5 +14,4 @@ export interface ConnectorSettings {
   name: string;
   description: string;
   settings: { label: string; value: string }[];
-  configurationNote: string;
 }

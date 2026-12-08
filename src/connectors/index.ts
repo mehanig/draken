@@ -5,11 +5,7 @@ const CONNECTORS: ConnectorSettings[] = [{
   id: 'inboxManual',
   name: 'Manual',
   description: 'Send a message from the Inbox’s New message form.',
-  settings: [
-    { label: 'Destination', value: 'Inbox' },
-    { label: 'Sender', value: 'Signed-in user (local when authentication is off)' },
-  ],
-  configurationNote: 'No configuration required.',
+  settings: [],
 }];
 
 export const connectorName = (id: string) => CONNECTORS.find(connector => connector.id === id)?.name || id;

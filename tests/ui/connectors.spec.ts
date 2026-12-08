@@ -11,9 +11,7 @@ test('Settings connector navigation preserves URLs and displays actual manual se
   await expect(nav.getByRole('link', { name: 'Connectors' })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   const manual = page.getByRole('region', { name: 'Manual', exact: true });
-  await expect(manual).toContainText('No configuration required.');
-  await expect(manual).toContainText('Inbox');
-  await expect(manual).toContainText('Signed-in user (local when authentication is off)');
+  await expect(manual).toContainText('No settings.');
   await expect(page.locator('.connector-card')).toHaveCount(1);
   await expect(page.getByRole('switch', { name: /Automatically prepare history/ })).toHaveCount(0);
   expect(generalReads).toEqual([]);
@@ -36,7 +34,7 @@ test('Settings connector navigation preserves URLs and displays actual manual se
 
 test('connector rendering is registry-driven and handles failed and empty reads', async ({ page }) => {
   let failed = true;
-  let items = [{ id: 'fixture', name: 'Fixture connector', description: 'Synthetic future connector', settings: [{ label: 'Channel', value: 'Synthetic inbox' }], configurationNote: 'Fixture configuration' }];
+  let items = [{ id: 'fixture', name: 'Fixture connector', description: 'Synthetic future connector', settings: [{ label: 'Channel', value: 'Synthetic inbox' }] }];
   await page.route('**/api/connectors', route => failed
     ? route.fulfill({ status: 503, json: { error: 'Synthetic connector failure' } })
     : route.fulfill({ json: items }));
