@@ -168,3 +168,27 @@ test('a run result that cannot be recorded when the run ends is recorded at the 
  assert.deepEqual((await inbox.readThread(id)).events.map(e=>e.kind),['selected','started','finished'],'recorded once');
  stopListener();await new Promise(r=>setTimeout(r,50));assert.equal((await inbox.readThread(id)).events.filter(e=>e.kind==='finished').length,1);
 });
+
+test('status filters apply before pagination, use current status, and reject unknown API statuses',async()=>{
+ inbox.stopInbox();
+ const {insertMessage,setStatus}=require('../dist/inbox/store');
+ const ids=[];
+ for(let i=0;i<50;i++){
+  const {id}=insertMessage({connector:'inboxManual',sourceRef:`filter-${i}`,sender:'admin',title:`Filter ${i}`,request:'Synthetic filter fixture'});
+  setStatus(id,i%2?'completed':'failed'); ids.push(id);
+ }
+ const first=inbox.listMessages(undefined,'failed');
+ assert.equal(first.items.length,20); assert.ok(first.items.every(m=>m.status==='failed')); assert.ok(first.next);
+ const second=inbox.listMessages(first.next,'failed');
+ assert.equal(second.items.length,5); assert.equal(second.next,null);
+ assert.equal(new Set([...first.items,...second.items].map(m=>m.id)).size,25);
+ assert.equal(inbox.listMessages().items.length,20);
+ setStatus(ids[0],'running');
+ assert.deepEqual(inbox.listMessages(undefined,'running').items.map(m=>m.id),[ids[0]]);
+ assert.equal(inbox.listMessages(undefined,'needs_reply').items.length,0);
+ const call=await api();
+ const response=await call('/inbox?status=failed'); assert.equal(response.status,200);
+ assert.ok((await response.json()).items.every(m=>m.status==='failed'));
+ assert.equal((await call('/inbox?status=unknown')).status,400);
+ assert.equal((await call('/inbox?status=failed&status=running')).status,400);
+});

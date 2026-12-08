@@ -3,6 +3,7 @@ import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, User } from 'luc
 import { cancelInbox, inbox, inboxThread, replyInbox, retryInbox, sendManualMessage } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
+import { INBOX_STATUSES } from '../../../src/inbox/types';
 import type { InboxEvent, InboxItem, InboxStatus, InboxThread } from '../../../src/inbox/types';
 import '../styles/factory.css';
 import '../styles/inbox.css';
@@ -26,28 +27,34 @@ function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
 
 /** Work requests from connectors, each with what Factory decided and did. The list on the left, the open message on the right. */
 export function Inbox({ selected, navigate }: { selected: number | 'new' | null; navigate: (to: string) => void }) {
+  const [filter, setFilter] = useState<InboxStatus | undefined>();
   const [items, setItems] = useState<InboxItem[]>([]), [next, setNext] = useState<string | null>(null);
   const [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const request = useRef<AbortController | null>(null);
   const load = useCallback(async (before?: string) => {
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     try {
-      const page = await inbox(before, controller.signal);
+      const page = await inbox(before, controller.signal, filter);
       if (controller.signal.aborted) return;
       setItems(previous => before ? [...previous, ...page.items] : page.items); setNext(page.next); setError('');
     } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The Inbox is unavailable.'); }
     finally { if (!controller.signal.aborted) setLoading(false); }
-  }, []);
-  useEffect(() => { void load(); return () => request.current?.abort(); }, [load]);
-  const working = items.some(item => ACTIVE.includes(item.status));
+  }, [filter]);
+  useEffect(() => { setItems([]); setNext(null); setLoading(true); void load(); return () => request.current?.abort(); }, [load]);
+  const working = filter !== undefined || items.some(item => ACTIVE.includes(item.status));
   useEffect(() => { if (!working) return; const timer = setInterval(() => void load(), 3000); return () => clearInterval(timer); }, [working, load]);
   const go = (to: string) => (event: React.MouseEvent) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(to); };
   return <main className={`inbox-page${selected === null ? '' : ' has-selection'}`} aria-label="Inbox">
     <section className="inbox-list" aria-label="Messages">
       <div className="factory-heading inbox-heading"><h1>Inbox</h1>
         <a className="btn btn-primary" href="/inbox/new" onClick={go('/inbox/new')}><Plus size={16} aria-hidden="true" />New message</a></div>
+      <div className="inbox-filters" role="group" aria-label="Filter by status">
+        {[undefined, ...INBOX_STATUSES].map(status => <button key={status ?? 'all'} type="button"
+          className="btn btn-secondary" aria-pressed={filter === status} onClick={() => setFilter(status)}>
+          {status ? LABEL[status] : 'All'}</button>)}
+      </div>
       {error && <p role="alert">{error}</p>}
-      {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">No messages yet.</p>}
+      {loading ? <p role="status">Loading…</p> : !items.length && <p className="muted">{filter ? 'No messages with this status.' : 'No messages yet.'}</p>}
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
           <span className="inbox-row-title">{item.title || item.preview}</span>

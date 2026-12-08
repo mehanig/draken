@@ -48,10 +48,11 @@ export function item(row: MessageRow, order = queued()): InboxItem {
     workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1 };
 }
 /** Latest activity first, 20 at a time. One query for the page and one for the queue order; no run folders. */
-export function listMessages(before?: string): InboxPage {
+export function listMessages(before?: string, status?: InboxStatus): InboxPage {
   const [at, id] = before ? [before.slice(0, before.lastIndexOf('_')), Number(before.slice(before.lastIndexOf('_') + 1))] : ['', 0];
-  const rows = getDb().prepare(`SELECT * FROM inbox_messages ${before ? 'WHERE updated_at<? OR (updated_at=? AND id<?)' : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
-    .all(...(before ? [at, at, id] : [])) as MessageRow[];
+  const conditions = [...(status ? ['status=?'] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
+  const rows = getDb().prepare(`SELECT * FROM inbox_messages ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
+    .all(...(status ? [status] : []), ...(before ? [at, at, id] : [])) as MessageRow[];
   const order = queued(), page = rows.slice(0, 20);
   return { items: page.map(row => item(row, order)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
 }

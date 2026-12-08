@@ -1,5 +1,6 @@
-export type InboxStatus = 'new' | 'selecting' | 'needs_reply' | 'needs_workflow' | 'cannot_start' | 'declined' | 'queued' | 'running'
-  | 'completed' | 'blocked' | 'failed' | 'cancelled' | 'interrupted';
+export const INBOX_STATUSES = ['new', 'selecting', 'needs_reply', 'needs_workflow', 'cannot_start', 'declined', 'queued', 'running',
+  'completed', 'blocked', 'failed', 'cancelled', 'interrupted'] as const;
+export type InboxStatus = typeof INBOX_STATUSES[number];
 export interface InboxItem {
   id: number; connector: { id: string; name: string }; sender: string; title: string | null; preview: string; status: InboxStatus;
   workflowName: string | null; createdAt: string; updatedAt: string;

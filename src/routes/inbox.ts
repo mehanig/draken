@@ -3,9 +3,15 @@ import { route } from './http';
 import { HttpError } from '../errors';
 import { cancel, listMessages, readThread, reply, retry, summary } from '../inbox';
 
+import { INBOX_STATUSES, type InboxStatus } from '../inbox/types';
+
 const router = Router();
 const id = (value: string) => { const n = Number(value); if (!Number.isSafeInteger(n) || n < 1) throw new HttpError(400, 'Invalid message ID.'); return n; };
-router.get('/', route((req, res) => { res.json(listMessages(req.query.before === undefined ? undefined : String(req.query.before))); }));
+router.get('/', route((req, res) => {
+  const status = req.query.status;
+  if (status !== undefined && (typeof status !== 'string' || !INBOX_STATUSES.includes(status as InboxStatus))) throw new HttpError(400, 'Invalid Inbox status.');
+  res.json(listMessages(req.query.before === undefined ? undefined : String(req.query.before), status as InboxStatus | undefined));
+}));
 router.get('/summary', route((_req, res) => { res.json(summary()); }));
 router.get('/:id', route(async (req, res) => { res.json(await readThread(id(String(req.params.id)))); }));
 router.post('/:id/reply', route((req, res) => {
