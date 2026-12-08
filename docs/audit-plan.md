@@ -1,0 +1,110 @@
+# Audit plan
+
+An audit of the repository's checks, layer by layer, and a ranked list of what to add. Cheapest first. Tick items as they land.
+
+Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.4k lines, `client/src` 3.2k, `tests` 18k. `npm run check` took 17s. The backend suite took 1m55s (992 tests). Grep counts are approximate.
+
+## Ranked list
+
+- [ ] 1. Protect `master` and require the `Application qualification` check. This is a GitHub setting, not code.
+- [x] 2. Turn on `noImplicitOverride`, `noFallthroughCasesInSwitch` and `noImplicitReturns` on server and client.
+- [x] 3. Add `.nvmrc` and Dependabot for npm and actions. Pin actions to commits.
+- [x] 4. Add a PR template. Reconcile `ACCEPTANCE.md` with `AGENTS.md`: decided that records already processed are not re-verified, and the acceptance checklist now says so.
+- [x] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
+- [ ] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. Fix or comment the 23 empty `catch {}` blocks.
+- [ ] 7. Add a test that hashes each prompt and fails when the text changed but its version did not.
+- [ ] 8. Add `fast-check` tests on the pure validators and parsers: `validateSummary`, `validateGraph`, `parseGraphDot`, `sync/jsonl.ts`, `sync/normalize.ts`, and plan parsing in `evidence/index.ts`.
+- [ ] 9. Export one union per status and reuse it in the row type and the `CHECK` text. Make `Call` in `src/voice/live.ts` a single state union instead of four booleans.
+- [ ] 10. Add one `config.ts` that reads all `DRAKEN_*` variables once at startup, and one JSON-lines logger with run IDs.
+- [ ] 11. Add typed row helpers per table and remove the `as any` row casts file by file.
+- [ ] 12. Turn on `exactOptionalPropertyTypes` (50 errors), then `noUncheckedIndexedAccess` (287 errors).
+- [ ] 13. Delete unsupported old-format code and move to numbered migrations.
+- [ ] 14. Publish to an npm `next` tag before `latest`.
+- [ ] 15. Add a saved eval set (20–50 cases) run on demand against a real model.
+- [ ] 16. Split `src/sync/tree.ts` into grouping, caching and model-call parts.
+- [ ] 17. Run Stryker on `src/evidence` and `src/workflow-learning`, by hand.
+- [ ] 18. Add a test that tries every ordering of start, crash and takeover for server and tray ownership.
+- [ ] 19. Follow the item 4 decision through. `SOURCES.md`, `ARCHITECTURE.md` and `MEMORY.md` still describe hash verification on every read, and `src/db/evidence.ts` still compares hashes when it reads a saved pointer. Decide which reads are first-time preparation (keep the check) and which are saved-result reads (remove it), then update code, tests and docs together.
+
+Not recommended: TLA+, Lean, Z3, tracing, feature flags.
+
+## Findings by layer
+
+### 1. Shape
+
+Have:
+- `strict` TypeScript on server and client, zero `@ts-ignore`.
+- Three modules with one public entry each: `src/evidence`, `src/workflow-learning`, `src/factory-enrichment`.
+- The client imports server types directly, so API shapes cannot drift silently.
+- Literal unions in `src/types.ts`, and about 18 hand-written `validate*` functions for model output.
+
+Missing:
+- About 600 `db.prepare(...)` calls with about 330 inline casts on results, many `as any`. Worst: `memory/storage.ts`, `db/snapshot-pointers.ts`, `db/pointer-migration.ts`.
+- About 40 fields typed `status: string` or `kind: string`, although the database has `CHECK(...)` lists for them.
+- `Call` in `src/voice/live.ts` has `connecting`, `connected`, `closed` and `released` as four booleans.
+- No `switch` statements and no `never` checks, so a new status value produces no compile error.
+- `src/sync/tree.ts` is 1,229 lines, mostly one class.
+- Old-format code still live: `legacyKey` and `LEGACY_OUTPUT` in `tree.ts`, `voice/legacy-history.ts`, the `'legacy'` call mode in the client, about 240 lines of migrations that detect state by column checks.
+- 1,061 lines in `src` are over 160 characters and 151 are over 300.
+
+### 2. Static analysis
+
+Have: `tsc` on both projects, Knip in CI, import boundaries enforced by tests that walk the TypeScript syntax tree.
+
+Missing:
+- No linter: nothing catches unhandled promises, `any`, or empty `catch {}` (23 in `src`).
+- No formatter.
+- About 1,800 lines of shipped `.cjs`/`.mjs` (`scripts/factory-workspace*`, `voice/realtime/*`) and all tests are not type-checked.
+- The boundary tests each carry their own copy of the import walker.
+
+Stricter flags, measured:
+
+| Flag | Server errors | Client errors |
+|---|---|---|
+| `noImplicitOverride` | 0 | 0 |
+| `noFallthroughCasesInSwitch` | 0 | 0 |
+| `noImplicitReturns` | 3 | 0 |
+| `exactOptionalPropertyTypes` | 47 | 3 |
+| `noUncheckedIndexedAccess` | 203 | 84 |
+
+### 3. Tests
+
+Have: 86 backend test files against the built `dist` with real SQLite and fake providers; 24 Playwright specs; voice and site browser tests; package and runtime smoke tests; macOS and Windows tray checks; contract fixtures; live-provider tests run by hand.
+
+Missing:
+- No property-based tests, fuzzing or mutation testing.
+- Nothing fails if a prompt changes without a version bump.
+- About 120 real `setTimeout`/sleep calls in tests; only 6 files use fake timers.
+- Not checked: whether `tests/fixtures/legacy-storage.cjs` covers every migration path.
+
+### 4. Formal
+
+Nothing, and mostly not worth it for a single-user local app. The one candidate is server and tray ownership, where two processes can race; an every-ordering test (item 18) is cheaper than TLA+.
+
+### 5. Runtime
+
+Have: about 700 `throw` sites, strict request-body checks, `AbortSignal` passed through, SQLite with WAL, foreign keys, `CHECK` constraints and transactions, saved model usage and cost, Factory containers run read-only as non-root with dropped capabilities and memory/process limits, npm publish with provenance.
+
+Missing:
+- About 45 `console.*` calls with no request or run ID.
+- 23 empty `catch {}` blocks; some swallow JSON parse failures (`factory/execution-owner.ts`, `sync/tree.ts`).
+- About 35 `DRAKEN_*` variables read where they are used.
+- A release goes straight to `latest`.
+
+### 6. Loop
+
+Have: `qualification.yml` on every PR (typecheck, Knip, build, backend tests, Playwright, audits, package and runtime smoke); the release workflow re-runs it; Node pinned in CI; lockfiles and `npm ci`.
+
+Missing:
+- `master` is not protected and there are no rulesets.
+- CI is one serial job with a 25-minute limit.
+- No automated evals: prompt-quality results are hand-run reports in `docs/`.
+
+### 7. Agent judgment
+
+Have: `AGENTS.md`, `ACCEPTANCE.md`, `docs/factory-plan.md`.
+
+Missing:
+- Rules that a tool could decide are still prose: "CI must pass" (branch protection), "no hidden errors" (lint).
+- The dead-code rule is partly judgment, because Knip cannot see exports whose only callers are tests.
+- `ACCEPTANCE.md` said changing a frozen original "fails visibly"; `AGENTS.md` says not to re-verify processed records. Decided in favour of `AGENTS.md`; other docs and the read path still need to follow (item 19).

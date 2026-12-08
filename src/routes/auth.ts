@@ -41,7 +41,7 @@ router.post('/login', (req: Request, res: Response) => {
   const token = generateToken(username);
   const config = getAuthConfig();
 
-  res.json({
+  return res.json({
     token,
     expiresIn: config?.tokenExpiry || '7d',
     username,
@@ -53,7 +53,7 @@ router.get('/verify', authMiddleware, (req: AuthenticatedRequest, res: Response)
     return res.json({ valid: true, authEnabled: false });
   }
 
-  res.json({
+  return res.json({
     valid: true,
     authEnabled: true,
     username: req.user?.username,
