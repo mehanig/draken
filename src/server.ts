@@ -48,7 +48,7 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
       if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return res.status(403).json({ error: 'Local mode requires a loopback host' });
     }
     res.setHeader('Cache-Control', 'no-store');
-    next();
+    return next();
   });
   app.use('/api/auth', authRouter);
   app.use('/api/voice', authMiddleware, voiceRouter);
