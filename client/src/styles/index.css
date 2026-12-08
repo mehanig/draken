@@ -386,3 +386,11 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.8 ui-monospac
   .history-progress progress { appearance: auto; }
   .voice-captions { background: Canvas; color: CanvasText; text-shadow: none; }
 }
+
+:is(.factory-tabs, .section-tabs) { display: flex; gap: 10px; margin: 4px 0 24px; padding-bottom: 14px; border-bottom: 2px solid var(--line); }
+:is(.factory-tabs, .section-tabs) a { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 10px 18px; border: 2px solid var(--line); background: var(--panel); color: var(--ink);
+  text-decoration: none; font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; transition: background-color .12s, transform .12s, box-shadow .12s; }
+:is(.factory-tabs, .section-tabs) a:hover { background: var(--yellow); transform: translate(-2px, -2px); box-shadow: 4px 4px 0 var(--ink); }
+:is(.factory-tabs, .section-tabs) a[aria-current="page"] { background: var(--ink); color: var(--panel); box-shadow: 4px 4px 0 var(--accent); }
+
+@media (max-width: 760px) { .section-tabs a { flex: 1; justify-content: center; } }

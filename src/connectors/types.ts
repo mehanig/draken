@@ -7,3 +7,12 @@ export interface IncomingMessage {
   title?: string;
   request: string;
 }
+
+/** Public configuration summary. Never include credentials or message content. */
+export interface ConnectorSettings {
+  id: string;
+  name: string;
+  description: string;
+  settings: { label: string; value: string }[];
+  configurationNote: string;
+}

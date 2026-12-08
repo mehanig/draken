@@ -1,3 +1,4 @@
+import type { ConnectorSettings } from '../../../src/connectors/types';
 import type { ActivityWindowSettings } from '../../../src/types';
 import type { Evidence, ConversationState, PreparationUsage, UsageRange, UsageBucket, CallReadiness, PiSetupStatus, AutoIndexSettings, Overview, HomeOverview, ScanResult, SyncDetail, TreeProgress } from '../types';
 import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from '../../../src/memory/types';
@@ -83,3 +84,5 @@ export const replyInbox = (id: number, text: string) => request<void>(`/inbox/${
 export const retryInbox = (id: number) => request<void>(`/inbox/${id}/retry`, 'POST');
 export const cancelInbox = (id: number) => request<void>(`/inbox/${id}/cancel`, 'POST');
 export const sendManualMessage = (requestId: string, title: string | undefined, body: string) => request<{ id: number }>('/connectors/inbox-manual/messages', 'POST', { requestId, title, request: body });
+
+export const connectors = (signal?: AbortSignal) => request<ConnectorSettings[]>('/connectors', 'GET', undefined, signal);
