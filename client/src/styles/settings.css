@@ -1,0 +1,6 @@
+.connector-list { list-style: none; padding: 0; display: grid; gap: 16px; }
+.connector-card { border: 2px solid var(--line); background: var(--panel); padding: 20px; overflow-wrap: anywhere; }
+.connector-card h3 { margin-top: 0; }
+.connector-card dl { display: grid; gap: 12px; }
+.connector-card dt { font-weight: 700; }
+.connector-card dd { margin: 4px 0 0; }

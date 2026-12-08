@@ -1,3 +1,6 @@
+import { linkClick } from '../navigation';
+import { Connectors } from '../components/Connectors';
+import '../styles/settings.css';
 import { InfoDisclosure } from '../components/InfoDisclosure';
 import { useEffect, useState } from 'react';
 import { autoIndexSettings, setAutoIndex } from '../api';
@@ -7,7 +10,18 @@ import { AgentSources } from '../components/AgentSources';
 import { SetupPanel } from '../components/SetupPanel';
 import { PreparationUsageDashboard } from '../components/PreparationUsage';
 
-export function Settings() {
+export function Settings({ tab, navigate }: { tab: 'general' | 'connectors'; navigate: (path: string) => void }) {
+  return <main className="settings-page" aria-labelledby="settings-title">
+    <h1 id="settings-title">Settings</h1>
+    <nav className="section-tabs" aria-label="Settings sections">
+      <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={tab === 'general' ? 'page' : undefined}>General</a>
+      <a href="/settings/connectors" onClick={event => linkClick(event, navigate, '/settings/connectors')} aria-current={tab === 'connectors' ? 'page' : undefined}>Connectors</a>
+    </nav>
+    {tab === 'connectors' ? <Connectors /> : <GeneralSettings />}
+  </main>;
+}
+
+function GeneralSettings() {
   const [settings, setSettings] = useState<AutoIndexSettings | null>(null);
   const [saving, setSaving] = useState(false), [error, setError] = useState(''), [readError, setReadError] = useState('');
   useEffect(() => {
@@ -18,8 +32,7 @@ export function Settings() {
     void poll(); const timer = setInterval(() => void poll(), 4000);
     return () => { alive = false; clearInterval(timer); };
   }, [saving]);
-  return <main className="settings-page" aria-labelledby="settings-title">
-    <h1 id="settings-title">Settings</h1>
+  return <>
     <PreparationUsageDashboard active />
     <div className="info-row"><label className="index-toggle"><input type="checkbox" role="switch" checked={Boolean(settings?.enabled && settings.summary_enabled)} disabled={!settings || saving}
       onChange={async event => { const enabled = event.target.checked, previous = settings; setSaving(true); setError('');
@@ -40,5 +53,5 @@ export function Settings() {
     }}>Retry failed operations</button></>}
     <AgentSources open />
     <SetupPanel always />
-  </main>;
+  </>;
 }

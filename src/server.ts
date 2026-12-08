@@ -16,6 +16,7 @@ import syncRouter from './routes/sync';
 import memoryRouter from './routes/memory';
 import factoryRouter from './routes/factory';
 import inboxRouter from './routes/inbox';
+import { connectorSettings } from './connectors';
 import inboxManualRouter from './connectors/inbox-manual';
 import { startInbox, stopInbox } from './inbox';
 import { stopWorkspaces, recordPastRunRevisions } from './factory/workspace';
@@ -54,6 +55,7 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api/memory', authMiddleware, memoryRouter);
   app.use('/api/factory', authMiddleware, factoryRouter);
   app.use('/api/inbox', authMiddleware, inboxRouter);
+  app.get('/api/connectors', authMiddleware, (_req, res) => res.json(connectorSettings()));
   app.use('/api/connectors/inbox-manual', authMiddleware, inboxManualRouter);
   app.use('/api', authMiddleware, syncRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
