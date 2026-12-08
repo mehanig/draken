@@ -10,6 +10,12 @@ on:
         description: 'Committed stable version to publish (must match package.json)'
         required: true
         type: string
+      channel:
+        description: 'npm tag to publish under. "next" keeps "latest" unchanged until promoted by hand.'
+        required: true
+        type: choice
+        options: [latest, next]
+        default: latest
 
 permissions:
   contents: read
@@ -65,7 +71,11 @@ jobs:
       - run: npm --prefix client ci
       - run: npm run build
       - name: Publish only after qualification
-        run: npm publish --provenance --access public
+        env:
+          CHANNEL: ${{ inputs.channel || 'latest' }}
+        run: |
+          case "$CHANNEL" in latest|next) ;; *) echo "Unknown npm tag"; exit 1 ;; esac
+          npm publish --provenance --access public --tag "$CHANNEL"
       - name: Create GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
