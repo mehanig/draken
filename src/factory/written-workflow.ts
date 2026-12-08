@@ -1,0 +1,45 @@
+import { getDb } from '../db/schema';
+import { config } from '../config';
+import { HttpError } from '../errors';
+import { digest } from '../sync/normalize';
+import { parseWrittenWorkflow } from '../workflow-learning';
+import { discoveryFromProposal } from './discovery';
+import { saveWorkflowDisplay } from './display-store';
+import { saveWrittenGuidance } from './enrichment';
+import { saveWrittenGraph } from './graph-store';
+import { workflowLocation } from './location';
+import type { FactoryPage } from './types';
+
+/** Save a workflow written by hand as a DOT file, for the repository Factory runs in. It becomes a saved workflow like
+ * a learned one: shown in Factory, chosen for Inbox messages and run block by block. Nothing is learned and no model is
+ * asked. The repository and the purpose (the graph's label) name the workflow, so saving a file with the same purpose
+ * again updates that workflow. It takes no inputs: what a run should do is all in the blocks. */
+export function saveWrittenWorkflow(source: unknown): { id: string; created: boolean; file: string } {
+  if (typeof source !== 'string' || !source.trim()) throw new HttpError(400, 'Provide the workflow file.');
+  const location = workflowLocation(config.workspaceRepo);
+  if (location.kind !== 'repository') throw new HttpError(409, 'Factory has no repository to run in. Set DRAKEN_WORKSPACE_REPO before adding a workflow.');
+  let written;
+  try { written = parseWrittenWorkflow(source); } catch (error) { throw new HttpError(400, (error as Error).message); }
+  const db = getDb(), id = digest(JSON.stringify(['written-workflow', location.path, written.purpose]));
+  const blocks = new Map(written.blocks.map(block => [block.id, block])), path = written.mainPath.map(blockId => blocks.get(blockId)!);
+  return db.transaction(() => {
+    const existing = db.prepare('SELECT origin,created_at,source_json FROM workflow_discoveries WHERE id=?').get(id) as { origin: string; created_at: string; source_json: string | null } | undefined;
+    const createdAt = existing?.created_at || new Date().toISOString();
+    if (!existing) {
+      db.prepare("INSERT INTO workflow_discoveries(id,origin,model,created_at,source_json) VALUES (?,'requested','written-by-hand',?,?)")
+        .run(id, createdAt, JSON.stringify({ written: true, sessions: [], location }));
+    }
+    const proposal: FactoryPage['proposals'][number] = { id, model: 'written-by-hand', createdAt, location, decision: null, evidence: [],
+      task: { workflow: { purpose: written.purpose, appliesWhen: written.appliesWhen || `When asked to: ${written.purpose}`, method: path.map(block => block.instruction) },
+        limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
+    saveWorkflowDisplay(proposal);
+    saveWrittenGuidance(discoveryFromProposal(proposal), {
+      inputs: [],
+      steps: path.map((block, index) => ({ step: index + 1, approach: block.instruction, checks: [written.checks[block.id] || `The result of "${block.label}" is stated in the run's report.`] })),
+      review: ['Before finishing, compare what each block reported with what its instruction asked for.'],
+      completion: [written.done || 'Every block on the path taken reported its result.'],
+      risks: [],
+    });
+    return { id, created: !existing, file: saveWrittenGraph(proposal, written) };
+  })();
+}

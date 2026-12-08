@@ -1,0 +1,112 @@
+const { test, beforeEach, afterEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { getDb, closeDb } = require('../dist/db/schema');
+const { saveWrittenWorkflow } = require('../dist/factory/written-workflow');
+const { readFactory } = require('../dist/factory/service');
+const { readDiscovery } = require('../dist/factory/discovery');
+const { requireEnrichment } = require('../dist/factory/enrichment');
+const { loadRunGraph, pendingWorkflowGraphs } = require('../dist/factory/graph-store');
+const { parseGraphDot } = require('../dist/workflow-learning');
+const { createApp } = require('../dist/server');
+
+const example = fs.readFileSync(path.join(__dirname, '../docs/workflows/example.dot'), 'utf8');
+const small = (label, extra = '') => `digraph workflow {
+  graph [label="${label}"]
+  start [shape=Mdiamond]
+  done [shape=Msquare]
+  look [label="Look", prompt="Look at the thing."]
+  act [label="Act", prompt="Change the thing.", draken_external=true${extra}]
+  start -> look
+  look -> act
+  act -> done
+}`;
+let root, repo, db, prior, server;
+const signal = () => new AbortController().signal;
+const count = table => db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
+beforeEach(() => {
+  closeDb(); prior = { ...process.env }; root = fs.mkdtempSync(path.join(os.tmpdir(), 'draken-written-')); repo = path.join(root, 'repo');
+  fs.mkdirSync(repo); execFileSync('git', ['init', '-q', repo]);
+  Object.assign(process.env, { DRAKEN_DATA_DIR: path.join(root, 'data'), DRAKEN_PI_SESSIONS_DIR: path.join(root, 'sessions'), DRAKEN_WORKSPACE_REPO: repo, DRAKEN_NO_AUTH: 'true', DRAKEN_HOST: '127.0.0.1' });
+  db = getDb();
+});
+afterEach(async () => {
+  if (server) { await new Promise(resolve => server.close(resolve)); server = undefined; }
+  closeDb(); for (const key of Object.keys(process.env)) if (!(key in prior)) delete process.env[key]; Object.assign(process.env, prior);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a workflow written by hand is saved ready to run: shown in Factory with its steps, checks and outside actions, with no model call and no learning', async () => {
+  const saved = saveWrittenWorkflow(example);
+  assert.equal(saved.created, true); assert.match(saved.id, /^[a-f0-9]{64}$/);
+  const page = await readFactory(undefined, signal());
+  assert.equal(page.proposals.length, 1); assert.equal(page.unavailable, 0);
+  const proposal = page.proposals[0], workflow = proposal.task.workflow;
+  assert.equal(proposal.id, saved.id); assert.equal(proposal.model, 'written-by-hand'); assert.deepEqual(proposal.evidence, []);
+  assert.equal(workflow.purpose, 'Check the links in the documentation and report the broken ones');
+  assert.equal(workflow.appliesWhen, 'When asked to check documentation links of this repository.');
+  assert.equal(workflow.method.length, 4); assert.match(workflow.method[0], /^List every link in the Markdown files/);
+  assert.equal(proposal.enrichment.status, 'ready');
+  const guidance = proposal.enrichment.value.guidance;
+  assert.deepEqual(guidance.inputs, []); assert.equal(guidance.steps.length, 4);
+  assert.deepEqual(guidance.steps[2].checks, ["The issue's address is in the report."]);
+  assert.deepEqual(guidance.steps[3].checks, ['The result of "Report" is stated in the run\'s report.'], 'a block without its own check gets a plain one');
+  assert.match(guidance.completion[0], /^The report lists every broken link/);
+  assert.equal(proposal.graph.status, 'ready');
+  assert.deepEqual(proposal.graph.outside, [{ id: 'open_issue', label: 'Open an issue listing the broken links' }]);
+  assert.deepEqual(proposal.graph.value.mainPath, ['find_links', 'check_links', 'open_issue', 'report']);
+  assert.equal(proposal.graph.value.edges.find(edge => edge.kind === 'optional').when, 'no link is broken');
+  // The saved file is the workflow from now on, and names it.
+  assert.equal(saved.file, proposal.graph.path); assert.ok(saved.file.startsWith(path.join(process.env.DRAKEN_DATA_DIR, 'workflows')));
+  assert.equal(parseGraphDot(fs.readFileSync(saved.file, 'utf8')).workflowId, saved.id);
+  // Everything a run needs can be read, without session files and without a model.
+  assert.equal((await readDiscovery(saved.id, signal())).purpose, workflow.purpose);
+  assert.equal((await requireEnrichment(saved.id, signal())).guidance.steps.length, 4);
+  assert.equal(loadRunGraph(saved.id).graph.blocks.length, 4);
+  assert.equal(pendingWorkflowGraphs(), false, 'background preparation has nothing to learn for it');
+  assert.equal(count('process_extractions'), 0); assert.equal(count('sync_runs') + count('background_runs'), 0);
+});
+
+test('saving the same purpose again updates that workflow; identical text changes nothing; a hand edit of the saved file is picked up', async () => {
+  const first = saveWrittenWorkflow(small('Tidy the thing'));
+  const rows = () => [count('workflow_discoveries'), count('workflow_graphs'), count('workflow_enrichments')];
+  assert.deepEqual(rows(), [1, 1, 1]);
+  const again = saveWrittenWorkflow(small('Tidy the thing'));
+  assert.deepEqual([again.id, again.created, again.file], [first.id, false, first.file]); assert.deepEqual(rows(), [1, 1, 1]);
+  const changed = saveWrittenWorkflow(small('Tidy the thing').replace('Change the thing.', 'Change the thing carefully.'));
+  assert.equal(changed.id, first.id); assert.deepEqual(rows(), [1, 2, 2]);
+  const page = await readFactory(undefined, signal());
+  assert.equal(page.proposals[0].task.workflow.method[1], 'Change the thing carefully.'); assert.equal(page.proposals[0].enrichment.status, 'ready');
+  assert.equal((await requireEnrichment(first.id, signal())).guidance.steps[1].approach, 'Change the thing carefully.');
+  fs.writeFileSync(first.file, fs.readFileSync(first.file, 'utf8').replace('Look at the thing.', 'Look twice.'));
+  assert.equal(loadRunGraph(first.id).graph.blocks[0].instruction, 'Look twice.');
+  assert.equal(db.prepare('SELECT reason FROM workflow_graphs ORDER BY id DESC LIMIT 1').get().reason, 'Edited by hand');
+  const other = saveWrittenWorkflow(small('Another job')); assert.notEqual(other.id, first.id); assert.equal((await readFactory(undefined, signal())).proposals.length, 2);
+});
+
+test('a file that cannot be a workflow is refused with the reason, and nothing is saved', async () => {
+  const refused = (source, status, message) => assert.throws(() => saveWrittenWorkflow(source), error => error.status === status && message.test(error.message), String(message));
+  refused(undefined, 400, /Provide the workflow file/); refused('  ', 400, /Provide the workflow file/);
+  refused('not a graph', 400, /Invalid workflow graph/);
+  refused(small('Tidy').replace('graph [label="Tidy"]', ''), 400, /the graph label \(the workflow's purpose\)/);
+  refused(small('Tidy').replace('act -> done', ''), 400, /needs exactly one main edge/);
+  refused(small('Tidy', `, type="draken.workflow", draken_call="${'a'.repeat(64)}"`), 400, /calls a workflow that does not exist/);
+  refused(small('Tidy').replace('graph [label="Tidy"]', 'graph [label="Tidy", draken_applies_when=""]'), 400, /draken_applies_when must be 1-600 characters/);
+  assert.equal(count('workflow_discoveries') + count('workflow_graphs') + count('workflow_enrichments'), 0);
+  assert.equal(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR, 'workflows')), false);
+  delete process.env.DRAKEN_WORKSPACE_REPO;
+  refused(small('Tidy'), 409, /no repository to run in/);
+});
+
+test('the Factory API saves a written workflow: 201 when new, 200 when it already existed, 400 with the reason when invalid', async () => {
+  server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  const post = body => fetch(`http://127.0.0.1:${server.address().port}/api/factory/workflows`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const created = await post({ dot: example }); assert.equal(created.status, 201);
+  const { id } = await created.json();
+  const repeated = await post({ dot: example }); assert.equal(repeated.status, 200); assert.equal((await repeated.json()).id, id);
+  const invalid = await post({ dot: 'digraph { }' }); assert.equal(invalid.status, 400); assert.match((await invalid.json()).error, /Invalid workflow graph/);
+  assert.equal((await post({})).status, 400);
+  const page = await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory`)).json();
+  assert.deepEqual(page.proposals.map(proposal => proposal.id), [id]);
+});

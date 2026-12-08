@@ -4,7 +4,9 @@ import { readFactory } from '../factory/service';
 import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog } from '../factory/workspace';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
 import { requestGraphRebuild } from '../factory/graph-store';
+import { saveWrittenWorkflow } from '../factory/written-workflow';
 const router = Router();
+router.post('/workflows', route((req, res) => { const saved = saveWrittenWorkflow(req.body?.dot); res.status(saved.created ? 201 : 200).json(saved); }));
 router.post('/:id/enrichment', route((req, res) => connected(res, async signal => {
   res.json(await prepareWorkflowEnrichment(String(req.params.id), req.body, signal));
 })));

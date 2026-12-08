@@ -34,6 +34,7 @@ export const workspaceLog = (id: string) => request<{ text: string }>(`/factory/
 export const saveFactoryExecutionSettings = (maxCalls: number | null, parallelRuns: number) => request<void>('/factory/workspaces/settings', 'POST', { maxCalls, parallelRuns });
 export const runWorkspace = (ref: string, requestId: string, workflow: { workflowId: string; inputs: Record<string, string>; allow: string[] }) => request<WorkspaceRun>('/factory/workspaces', 'POST', { ref, requestId, ...workflow });
 export const rebuildWorkflowGraph = (id: string) => request<void>(`/factory/${id}/graph/rebuild`, 'POST');
+export const addWrittenWorkflow = (dot: string) => request<{ id: string; created: boolean; file: string }>('/factory/workflows', 'POST', { dot });
 export const cancelWorkspace = (id: string) => request<void>(`/factory/workspaces/${encodeURIComponent(id)}/cancel`, 'POST');
 export const setup = (refresh = false) => request<{ pi: PiSetupStatus; data_dir: string }>(`/setup${refresh ? '?refresh=1' : ''}`);
 export const preparationUsage = (range: UsageRange, bucket: UsageBucket, model: string, operation: string, signal?: AbortSignal) => {

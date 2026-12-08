@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { factory, prepareFactoryWorkflow } from '../api';
+import { addWrittenWorkflow, factory, prepareFactoryWorkflow } from '../api';
 import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
 import { WorkflowGraph } from '../components/WorkflowGraph';
@@ -68,6 +68,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
       <a href="/factory/runs" onClick={go('/factory/runs')} aria-current={tab === 'runs' ? 'page' : undefined}>Runs{!!running && <span className="factory-tab-count is-running">{running} running</span>}</a>
     </nav>
     {tab === 'runs' ? <><FactoryExecutionSettings state={workspaces} /><FactoryRuns openWorkflow={openWorkflow} /></> : <>
+    <WrittenWorkflow onSaved={async id => { await load(); openWorkflow(id); }} />
     {error && <p role="alert">{error}</p>}
     {preparationError && <p role="alert">{preparationError}</p>}
     {workspaces.error && <p role="alert">{workspaces.error}</p>}
@@ -120,7 +121,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
           {(() => {
             const text = <>
               <ol>{workflow.method.map((step, i) => <li key={i}>{step}</li>)}</ol>
-              {proposal.task && <p className="muted small">{proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
+              {proposal.task && <p className="muted small">{proposal.model === 'written-by-hand' ? 'Written by hand' : proposal.task.exampleCount === null ? 'Recurrence unconfirmed' : (proposal.task.exampleCount || 1) === 1 ? 'Derived from one task' : `Derived from ${proposal.task.exampleCount} tasks`}</p>}
               {!!limitations.length && <><h3>Limitations</h3><ul>{limitations.map((item, i) => <li key={i}>{item}</li>)}</ul></>}
               {proposal.graph?.status === 'ready' && <WorkflowGraph saved={proposal.graph} />}
               {proposal.enrichment?.status === 'ready' && proposal.enrichment.value && <>
@@ -136,7 +137,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
           })()}
           <details><summary>Evidence</summary>
             <p>{proposal.task?.reason || proposal.decision?.assessment.reason}</p>
-            {proposal.task && <p>Requested scope: {proposal.task.request}</p>}
+            {proposal.task?.request && <p>Requested scope: {proposal.task.request}</p>}
             {proposal.evidence.map((input, i) => <section className="factory-evidence" key={i}>
               <h3>{input.goal}</h3><p>{input.context}</p>
               <p>{input.complete ? 'Episode boundaries recorded.' : 'Episode coverage is incomplete.'}</p>
@@ -153,4 +154,22 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
     </>}
     </>}
   </main>;
+}
+
+/** Add a workflow written by hand: paste its DOT file. Saving one with the same purpose again updates it. */
+function WrittenWorkflow({ onSaved }: { onSaved: (id: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false), [text, setText] = useState(''), [saving, setSaving] = useState(false), [error, setError] = useState('');
+  return <details className="factory-written" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Add a workflow from a file</summary>
+    {open && <form onSubmit={async event => {
+      event.preventDefault(); setSaving(true); setError('');
+      try { const saved = await addWrittenWorkflow(text); setText(''); await onSaved(saved.id); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : 'The workflow could not be saved.'); }
+      finally { setSaving(false); }
+    }}>
+      <label>Workflow file (DOT)<textarea rows={12} spellCheck={false} value={text} onChange={event => setText(event.target.value)} /></label>
+      {error && <p role="alert">{error}</p>}
+      <button className="btn btn-primary" type="submit" disabled={saving || !text.trim()}>{saving ? 'Saving…' : 'Save workflow'}</button>
+    </form>}
+  </details>;
 }
