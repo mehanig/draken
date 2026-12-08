@@ -81,9 +81,9 @@
     "@huggingface/tokenizers": "0.2.0",
     "better-sqlite3": "^12.11.1",
     "express": "^4.21.2",
-    "gpt-tokenizer": "4.1.0",
+    "gpt-tokenizer": "4.1.2",
     "jsonwebtoken": "^9.0.3",
-    "onnxruntime-web": "1.24.3",
+    "onnxruntime-web": "1.31.1",
     "proper-lockfile": "4.1.2",
     "sqlite-vec": "0.1.9"
   },
@@ -95,7 +95,7 @@
     "@types/node": "^22.10.5",
     "eslint": "10.16.0",
     "fast-check": "4.11.0",
-    "knip": "6.44.1",
+    "knip": "6.51.1",
     "signal-exit": "3.0.7",
     "typescript": "^5.7.3",
     "typescript-eslint": "8.75.0"
