@@ -12,8 +12,8 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [x] 4. Add a PR template. Reconcile `ACCEPTANCE.md` with `AGENTS.md`: decided that records already processed are not re-verified, and the acceptance checklist now says so.
 - [x] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
 - [x] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. `npm run lint` fails if the `any` warning count rises above 109; lower that number as item 11 removes casts. All 23 empty `catch {}` blocks turned out to be deliberate fallbacks and now carry a comment saying what the fallback is.
-- [ ] 7. Add a test that hashes each prompt and fails when the text changed but its version did not.
-- [ ] 8. Add `fast-check` tests on the pure validators and parsers: `validateSummary`, `validateGraph`, `parseGraphDot`, `sync/jsonl.ts`, `sync/normalize.ts`, and plan parsing in `evidence/index.ts`.
+- [x] 7. Dropped as not needed. Every saved model result is already stored under a key that includes a hash of the prompt text (`sync/tree.ts`, `sync/recap.ts`, `factory/*-store.ts`, `workflow-pilot/*`), so a changed prompt cannot reuse an old result even when nobody bumps a version name.
+- [x] 8. `tests/properties.test.cjs` uses `fast-check` on `validateSummary`, `validateGroups`, `cleanText`, `normalizeEntry`, `fileRecords`, the workflow file writer and reader, and evidence plan parsing. It found no defects. One known limit, left as is: the workflow file writer turns a Windows line ending inside a label into a plain newline.
 - [ ] 9. Export one union per status and reuse it in the row type and the `CHECK` text. Make `Call` in `src/voice/live.ts` a single state union instead of four booleans.
 - [ ] 10. Add one `config.ts` that reads all `DRAKEN_*` variables once at startup, and one JSON-lines logger with run IDs.
 - [ ] 11. Add typed row helpers per table and remove the `as any` row casts file by file.
