@@ -11,7 +11,8 @@ const { scanSessions } = require('../dist/sync/collector');
 const store = require('../dist/sync/store');
 const { generateReply, cancelReply, validateVerdict } = require('../dist/sync/manager');
 const { defaultModels } = require('../dist/sync/models');
-const { SummaryTree, validateSummary, validateGroups, repairSummaryCitations } = require('../dist/sync/tree');
+const { SummaryTree } = require('../dist/sync/tree');
+const { validateSummary, validateGroups, repairSummaryCitations } = require('../dist/sync/summary-validation');
 const { prepareModelInput } = require('../dist/sync/references');
 
 let temp, root, controlPath, logPath;
