@@ -4,10 +4,11 @@ import type { ConversationState } from '../types';
 import { historyProgress, historyReadiness, historyPreparationStatus } from '../memory/service';
 import { activity } from './activity';
 import { backgroundUpdateStatus } from './update-status';
+import type { SyncStatus } from '../db/statuses';
 
 const IDLE_MS = 30 * 60_000;
 interface Row {
-  id: number; status: string; created_at: string;
+  id: number; status: SyncStatus; created_at: string;
   conversation_last_user_at: string | null;
   conversation_ended_at: string | null;
   conversation_before: string | null;

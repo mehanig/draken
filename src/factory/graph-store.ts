@@ -12,10 +12,11 @@ import { savedTaskInput, workflowTaskKeys } from './display-store';
 import { discoveryFromProposal } from './discovery';
 import { savedEnrichment, reviseGuidance } from './enrichment';
 import type { FactoryPage, NotRun, SavedGraph } from './types';
+import type { RunTable, WorkStatus } from '../db/statuses';
 
 type Proposal = FactoryPage['proposals'][number];
 type Ask = (payload: unknown, system: string) => Promise<string>;
-interface Row { id: number; workflow_id: string; kind: string; status: string; graph_json: string | null; path: string | null; revision: string | null;
+interface Row { id: number; workflow_id: string; kind: string; status: WorkStatus; graph_json: string | null; path: string | null; revision: string | null;
   counts_json: string | null; receipts_json: string; task_keys_json: string; reason: string | null; run_id: number }
 const recipe = digest(GRAPH_GROUP_PROMPT + GRAPH_DRAW_PROMPT + GRAPH_PLACE_PROMPT + GRAPH_AMEND_PROMPT);
 const workflowOf = (p: Proposal) => p.task?.workflow || p.decision?.assessment.workflow;
@@ -158,7 +159,7 @@ function reconcile(row: Row): Row {
   return db.prepare('SELECT * FROM workflow_graphs WHERE id=?').get(id) as Row;
 }
 
-type Owner = { table: 'background_runs' | 'sync_runs'; id: number };
+type Owner = { table: RunTable; id: number };
 async function attempt<T>(proposal: Proposal, kind: string, owner: Owner, model: string, signal: AbortSignal, body: (call: (payload: object, system: string) => Promise<string>, id: number) => Promise<T>, ask: Ask): Promise<T> {
   const db = getDb(), id = Number(db.prepare("INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,run_table,status,created_at) VALUES (?,?,?,?,?,?,'running',?)")
     .run(proposal.id, kind, recipe, model, owner.id, owner.table, new Date().toISOString()).lastInsertRowid);
@@ -318,7 +319,7 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const db = getDb(), row = latest(id);
   const attempt = db.prepare(`SELECT g.status,g.kind,g.error,CASE g.run_table WHEN 'sync_runs' THEN s.status ELSE b.status END owner FROM workflow_graphs g
     LEFT JOIN background_runs b ON g.run_table='background_runs' AND b.id=g.run_id LEFT JOIN sync_runs s ON g.run_table='sync_runs' AND s.id=g.run_id
-    WHERE g.workflow_id=? ORDER BY g.id DESC LIMIT 1`).get(id) as { status: string; kind: string; error: string | null; owner: string | null } | undefined;
+    WHERE g.workflow_id=? ORDER BY g.id DESC LIMIT 1`).get(id) as { status: WorkStatus; kind: string; error: string | null; owner: string | null } | undefined;
   const request = rebuildRequest(id), busy = attempt?.status === 'running' && attempt.owner === 'running';
   const rebuilding = !!request && !preparationOperationFailed('workflow-graph', `${id}:${defaultModels().final}:rebuild:${request.requested_at}`);
   if (!row) return !attempt || attempt.status === 'cancelled' ? (rebuilding ? { status: 'running' } : undefined) : { status: busy ? 'running' : 'failed' };

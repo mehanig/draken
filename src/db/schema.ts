@@ -7,6 +7,7 @@ import { migrateSnapshotPointers } from './snapshot-pointers';
 import { renameAgentTables, migrateAgents } from './agent-migration';
 import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
+import { oneOf, SYNC_STATUSES } from './statuses';
 
 let db: Database.Database | null = null;
 
@@ -56,7 +57,7 @@ export function initSchema(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS agent_entries_event ON agent_entries(event_key);
     CREATE TABLE IF NOT EXISTS syncs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'completed', 'discarded')),
+      status TEXT NOT NULL DEFAULT 'open' ${oneOf('status', SYNC_STATUSES)},
       created_at TEXT NOT NULL,
       completed_at TEXT,
       briefing TEXT NOT NULL DEFAULT '',

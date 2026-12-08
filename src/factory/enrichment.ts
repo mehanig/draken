@@ -7,10 +7,11 @@ import { readDiscovery, readProposal, discoveryFromProposal } from './discovery'
 import { saveWorkflowDisplay } from './display-store';
 import { COMPARISON_FORMAT } from './learning-store';
 import { proposeEnrichment, enrich, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
+import type { RunTable, WorkStatus } from '../db/statuses';
 
 const recipe = digest(ENRICHMENT_PROMPT);
-type PreparationOwner = { table: 'sync_runs' | 'background_runs'; id: number };
-interface Row { id: number; status: string; output_json: string | null; run_id: number; run_table: PreparationOwner['table'] }
+type PreparationOwner = { table: RunTable; id: number };
+interface Row { id: number; status: WorkStatus; output_json: string | null; run_id: number; run_table: PreparationOwner['table'] }
 function latest(workflow: Discovery): Row | undefined {
   // Keep saved guidance and failures usable; prompt changes do not authorize another paid attempt.
   return getDb().prepare('SELECT id,status,output_json,run_id,run_table FROM workflow_enrichments WHERE workflow_id=? AND revision=? AND policy_version=? AND recipe_version IN (?,?,?) ORDER BY id DESC LIMIT 1')
