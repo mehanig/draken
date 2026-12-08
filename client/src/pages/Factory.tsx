@@ -158,10 +158,10 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
 
 /** Add a workflow written by hand: paste its DOT file. Saving one with the same purpose again updates it. */
 function WrittenWorkflow({ onSaved }: { onSaved: (id: string) => Promise<void> }) {
-  const [text, setText] = useState(''), [saving, setSaving] = useState(false), [error, setError] = useState('');
-  return <details className="factory-written">
+  const [open, setOpen] = useState(false), [text, setText] = useState(''), [saving, setSaving] = useState(false), [error, setError] = useState('');
+  return <details className="factory-written" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Add a workflow from a file</summary>
-    <form onSubmit={async event => {
+    {open && <form onSubmit={async event => {
       event.preventDefault(); setSaving(true); setError('');
       try { const saved = await addWrittenWorkflow(text); setText(''); await onSaved(saved.id); }
       catch (cause) { setError(cause instanceof Error ? cause.message : 'The workflow could not be saved.'); }
@@ -170,6 +170,6 @@ function WrittenWorkflow({ onSaved }: { onSaved: (id: string) => Promise<void> }
       <label>Workflow file (DOT)<textarea rows={12} spellCheck={false} value={text} onChange={event => setText(event.target.value)} /></label>
       {error && <p role="alert">{error}</p>}
       <button className="btn btn-primary" type="submit" disabled={saving || !text.trim()}>{saving ? 'Saving…' : 'Save workflow'}</button>
-    </form>
+    </form>}
   </details>;
 }

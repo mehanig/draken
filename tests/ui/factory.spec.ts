@@ -287,7 +287,7 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
   });
   await page.goto('/factory');
   const form = page.locator('.factory-written');
-  await expect(form.getByRole('textbox')).toBeHidden();
+  await expect(form.getByRole('textbox')).toHaveCount(0);
   await form.getByText('Add a workflow from a file').click();
   const save = form.getByRole('button', { name: 'Save workflow' });
   await expect(save).toBeDisabled();
