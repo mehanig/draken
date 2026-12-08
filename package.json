@@ -94,6 +94,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.10.5",
     "eslint": "10.16.0",
+    "fast-check": "4.11.0",
     "knip": "6.44.1",
     "signal-exit": "3.0.7",
     "typescript": "^5.7.3",
