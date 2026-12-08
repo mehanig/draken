@@ -22,7 +22,7 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [x] 14. A manual run of the release workflow can publish under the npm tag `next`; `latest` and the website stay on the previous version until a package owner runs `npm dist-tag add draken@<version> latest`. Tag pushes still publish straight to `latest`. Promotion is a manual command because npm's token-free publishing from GitHub covers `npm publish` only. Not yet exercised: it can only be tried by publishing a real version.
 - [x] 15. The audit missed that an evaluation runner already exists (`draken matching-pilot`, with expected answers fixed before the model is called) and that eight synthetic cases for it already live in `tests/fixtures/workflow-identity-cases.cjs`. Added `npm run eval:matching` to run them in one command, a failing exit code when a case fails, and a section in `CONTRIBUTING.md`. The runner allows at most eight cases per run on purpose, to cap model calls, so the set stays at eight. Not run with `--run` here: it spends real model requests.
 - [ ] 16. Partly done. Prompts and size limits moved to `src/sync/summary-prompts.ts` and the pure checks on model output to `src/sync/summary-validation.ts`, unchanged. `tree.ts` is down from 1,229 to 1,120 lines. The `SummaryTree` class itself is not split: its planning, reuse and model-call methods share fifteen fields, and `reusableSpecs` alone is about 290 lines. Splitting it is a design change, not a move, and should be its own piece of work.
-- [ ] 17. Run Stryker on `src/evidence` and `src/workflow-learning`, by hand.
+- [x] 17. `npm run test:mutation` runs Stryker by hand (see the results below). It is not a dependency and not in CI: its own dependencies fail `npm audit`, and a full run took 71 minutes on 12 cores.
 - [ ] 18. Add a test that tries every ordering of start, crash and takeover for server and tray ownership.
 - [ ] 19. Follow the item 4 decision through. `SOURCES.md`, `ARCHITECTURE.md` and `MEMORY.md` still describe hash verification on every read, and `src/db/evidence.ts` still compares hashes when it reads a saved pointer. Decide which reads are first-time preparation (keep the check) and which are saved-result reads (remove it), then update code, tests and docs together.
 
@@ -108,3 +108,19 @@ Missing:
 - Rules that a tool could decide are still prose: "CI must pass" (branch protection), "no hidden errors" (lint).
 - The dead-code rule is partly judgment, because Knip cannot see exports whose only callers are tests.
 - `ACCEPTANCE.md` said changing a frozen original "fails visibly"; `AGENTS.md` says not to re-verify processed records. Decided in favour of `AGENTS.md`; other docs and the read path still need to follow (item 19).
+
+## Mutation testing results (item 17)
+
+One full run, Stryker 10.1.1, string changes excluded because most strings here are prompts. Stryker made 3,092 small changes to `src/evidence` and `src/workflow-learning`; 16 backend test files were run against each. 1,900 changes were noticed (61%) and 1,192 were not.
+
+| Folder | Noticed | Not noticed | Score |
+|---|---|---|---|
+| `src/evidence` | 305 | 273 | 53% |
+| `src/workflow-learning` | 1,595 | 919 | 63% |
+
+How to read this:
+
+- The score is against those 16 files only, chosen to keep one round near three seconds. `evidence/task.ts`, `workflow-learning/task.ts` and `workflow-learning/index.ts` score about 0% because their tests (`workflow-pilot`, `chat-workflow`, the Factory tests) were not in the set. Those three files account for 270 of the unnoticed changes.
+- Most of the rest are of two kinds: a size limit moved by one (`> 2000` to `>= 2000`), and one of several strictness checks on model output removed (for example, a clarifying reply with extra fields being accepted).
+- Acted on: the evidence-plan property test now also checks that anything accepted was an exact, complete decision. Two changes that survived the run (accepting a clarifying reply with extra fields; accepting `create_workflow` outside a project) now fail that test. The full run was not repeated afterwards.
+- Best next targets by count: `workflow-learning/graph.ts` (302), `reconstruction.ts` (130), `process.ts` (91), `repository.ts` (80), `evidence/selection.ts` (65), `evidence/procedures.ts` (59).

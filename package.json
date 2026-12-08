@@ -32,7 +32,8 @@
     "test:tray:native": "node tests/tray-native.cjs",
     "prepublishOnly": "npm run build",
     "lint": "eslint . --max-warnings 73",
-    "eval:matching": "node scripts/eval-matching.cjs"
+    "eval:matching": "node scripts/eval-matching.cjs",
+    "test:mutation": "node scripts/mutation.cjs"
   },
   "files": [
     "dist/",
