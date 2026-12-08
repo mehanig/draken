@@ -156,7 +156,7 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
         {sync.busy && <button className="btn btn-secondary" onClick={cancel}>Cancel preparation</button>}</div>}
       <HistoryProgress enabled={sync.busy && !replying} />
       {preparationFailed && conversationOpen && !(chat && sync.tree.run?.question) && <div className="alert warning" role="alert"><strong>{sync.tree.run?.question ? 'Reply stopped.' : 'Preparation stopped.'}</strong><p>{sync.tree.run?.error || 'Your snapshot is retained. Nothing was marked reviewed.'}</p><button className="btn btn-primary" disabled={disabled} onClick={resume}>{sync.tree.run?.question ? 'Retry reply' : chat ? 'Retry preparation' : 'Retry preparation & call'}</button></div>}
-      {conversationOpen && !sync.briefing && !sync.busy && !preparationFailed && sync.snapshot_version === 2 && <button className="btn btn-primary" disabled={disabled} onClick={prepare}>{chat ? 'Prepare for chat' : 'Prepare & call'}</button>}
+      {conversationOpen && !sync.briefing && !sync.busy && !preparationFailed && <button className="btn btn-primary" disabled={disabled} onClick={prepare}>{chat ? 'Prepare for chat' : 'Prepare & call'}</button>}
       {chat ? <TextChat sync={sync} updatesUnavailable={updatesUnavailable} readiness={readiness} draft={question} setDraft={setQuestion} disabled={disabled} sending={work === 'Sending message…'} onSend={sendChat} onCancel={cancel} onPrepareHistory={prepareHistory} onVoice={() => navigate(`/syncs/${id}`)} /> : <VoiceCall key={id} sync={sync} updatesUnavailable={updatesUnavailable} readiness={readiness} onPrepareHistory={prepareHistory} disabled={disabled} onActiveChange={setVoiceActive}
         onChat={() => { consume(); navigate(`/syncs/${id}/chat`); }}
         autoStart={(callIntent || callAfterPreparation) && conversationOpen && !preparationFailed} onAutoStartHandled={consume}
@@ -173,8 +173,6 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
       <details className="detail-section" open={!sync.messages.length && Boolean(sync.briefing)}><summary>Full briefing</summary><section className="briefing-card">
         {sync.briefing && <BriefingCoverage coverage={sync.briefing_coverage} />}
         {sync.briefing ? <CitedText text={sync.briefing} /> : <p>No briefing yet.</p>}
-        {sync.snapshot_version < 2 && <div className="alert warning">This is a historical capped snapshot. Notes and discussion are preserved.
-          {open && <button className="btn btn-secondary" disabled={disabled} onClick={() => { if (window.confirm('Expand this legacy snapshot to currently eligible history? Existing notes and citations are retained.')) void run('Expanding snapshot…', async () => show((await api.expand(id)).sync)); }}>Expand to full history</button>}</div>}
       </section></details>
       {!chat && <details className="detail-section"><summary>Saved text conversation ({sync.messages.length})</summary><section className="discussion">
         {sync.messages.map(message => <div className={`message ${message.role}`} key={message.id}><span className="message-author">{message.role === 'user' ? 'You' : 'Draken'}</span><CitedText text={message.content} /></div>)}

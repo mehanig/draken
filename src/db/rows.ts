@@ -11,9 +11,8 @@ export interface AgentEntryRow {
   normalization: 1 | 2; parser_version: 1;
 }
 /** An entry with the columns of its session that reading the original file needs. */
-/** external_id is always set: the agents-v1 migration filled it and every insert writes it. */
+/** external_id is always set: every insert writes it. */
 export interface SourcedEntryRow extends AgentEntryRow { agent: AgentKind; external_id: string }
 export interface LocatedEntryRow extends SourcedEntryRow { path: string; file_identity: string }
 export interface LiveCallRow { id: string; sync_id: number; status: string; started_at: string; ended_at: string | null; end_reason: string }
 export type Count = { n: number };
-export type Setting = { value: string };

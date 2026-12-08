@@ -44,15 +44,9 @@ function pruneReservations() {
 }
 let sweepTimer: NodeJS.Timeout | undefined;
 /** Do not silently turn an old local-audio configuration into cloud audio. */
-export function validateVoiceConfig(): void {
-  if (config.voiceMode !== undefined && config.voiceMode !== 'native') {
-    throw new Error('Only ChatGPT voice is supported. Remove DRAKEN_VOICE_MODE or set it to native; local speech has been removed.');
-  }
-}
 const endQuietly = (id: string, reason: string) => { void endLiveCall(id, reason).catch(() => {}); };
 const nativeOptions = () => ({ ...(config.codexBin ? { binary: config.codexBin } : {}), ...(config.codexHome ? { home: config.codexHome } : {}) });
 export async function liveStatus() {
-  validateVoiceConfig();
   sweep(); const status = await runtime().nativeStatus(nativeOptions()); const call = [...calls.values()].find(item => item.state !== 'released');
   return { mode: 'native', installed: status.readyForProbe, state: call?.state === 'closed' ? 'cleanup_pending' : status.readyForProbe ? 'ready' : 'setup_required', error: call?.state === 'closed' ? 'Waiting for native helper cleanup. No new call will start until its exit is confirmed.' : '',
     httpsPort: config.httpsPort || null, activeCall: call ? { id: call.id, syncId: call.sync.id } : null };
@@ -402,7 +396,6 @@ function nativeEvent(call: Call, event: any) {
   } catch { emit(call, { type: 'error', error: 'The live transcript could not be retained safely.' }); endQuietly(call.id, 'Transcript safety limit'); }
 }
 export async function createLiveCall(syncId: number, signal: AbortSignal, reservationId: string = randomUUID(), token = '') {
-  validateVoiceConfig();
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(reservationId)) throw new HttpError(400, 'Invalid call identifier');
   pruneReservations();
   if (signal.aborted || cancelledReservations.has(reservationId)) throw new HttpError(409, 'Call setup cancelled');
@@ -559,6 +552,6 @@ export function recoverLiveCalls() {
 }
 export function liveHistory(syncId: number) {
   getSync(syncId);
-  return (getDb().prepare('SELECT * FROM live_calls WHERE sync_id = ? ORDER BY started_at DESC LIMIT 10').all(syncId) as LiveCallRow[]).map(call => ({ ...call, mode: 'native',
+  return (getDb().prepare('SELECT * FROM live_calls WHERE sync_id = ? ORDER BY started_at DESC LIMIT 10').all(syncId) as LiveCallRow[]).map(call => ({ ...call,
     turns: getDb().prepare("SELECT id, role, CASE WHEN role = 'user' THEN text ELSE '' END AS question, CASE WHEN role = 'assistant' THEN text ELSE '' END AS answer, sources_json AS evidence_json, status, '' AS heard_text, '' AS error, observed_audio_ms, first_audio_ms FROM live_messages WHERE call_id = ? ORDER BY id").all(call.id) }));
 }

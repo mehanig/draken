@@ -3,9 +3,7 @@ const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { getDb, closeDb } = require('../dist/db/schema');
-const { createApp, startServer } = require('../dist/server');
-const { validateVoiceConfig } = require('../dist/voice/live');
-const { legacyCallHistory, recoverLegacyCalls } = require('../dist/voice/legacy-history');
+const { createApp } = require('../dist/server');
 const { liveEvidence } = require('../dist/voice/live-context');
 const { getSync } = require('../dist/sync/store');
 let root, syncId, server;
@@ -21,49 +19,12 @@ afterEach(async () => {
   closeDb(); fs.rmSync(root, { recursive: true, force: true });
   for (const key of ['DRAKEN_VOICE_MODE', 'DRAKEN_CODEX_HOME', 'DRAKEN_CODEX_BIN']) delete process.env[key];
 });
-function oldCall(status = 'ended') {
-  const db = getDb();
-  db.prepare('INSERT INTO voice_calls(id,sync_id,status,started_at,model) VALUES (?,?,?,?,?)').run('old-call', syncId, status, '2020-01-01', 'historical-model');
-  db.prepare('INSERT INTO voice_turns(call_id,request_id,question,answer,heard_text,status,started_at,messages_saved,evidence_json) VALUES (?,?,?,?,?,?,?,?,?)')
-    .run('old-call', 'old-request', 'Historical question', 'Generated full answer', 'Played first sentence.', status === 'active' ? 'speaking' : 'completed', '2020-01-01', status === 'active' ? 0 : 1, '["E1"]');
-}
 
-test('ChatGPT voice is the default; obsolete local configuration fails before starting a server', async () => {
-  assert.doesNotThrow(validateVoiceConfig);
+test('voice status answers without a helper installed and without starting a call', async () => {
   server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   const response = await fetch(`http://127.0.0.1:${server.address().port}/api/voice/status`);
   assert.equal(response.status, 200); const status = await response.json();
   assert.equal(status.mode, 'native'); assert.equal(status.installed, false); assert.equal(status.activeCall, null);
-  for (const mode of ['local', 'typo', '']) {
-    process.env.DRAKEN_VOICE_MODE = mode;
-    assert.throws(startServer, /Only ChatGPT voice/);
-  }
-});
-
-test('historical call rows are returned without rewriting them', async () => {
-  oldCall(); const db = getDb();
-  const before = JSON.stringify([db.prepare('SELECT * FROM voice_calls').all(), db.prepare('SELECT * FROM voice_turns').all()]);
-  recoverLegacyCalls();
-  server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
-  const origin = `http://127.0.0.1:${server.address().port}/api/voice`;
-  const history = await (await fetch(`${origin}/syncs/${syncId}/history`)).json();
-  assert.equal(history[0].mode, 'legacy'); assert.equal(history[0].turns[0].answer, 'Generated full answer');
-  assert.equal(history[0].turns[0].heard_text, 'Played first sentence.');
-  assert.equal(JSON.stringify([db.prepare('SELECT * FROM voice_calls').all(), db.prepare('SELECT * FROM voice_turns').all()]), before);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
-});
-
-test('unfinished old calls are retained and closed once, never resumed or falsely marked fully played', () => {
-  oldCall('active'); recoverLegacyCalls(); recoverLegacyCalls();
-  const history = legacyCallHistory(syncId)[0];
-  assert.equal(history.status, 'interrupted'); assert.equal(history.turns[0].status, 'interrupted');
-  assert.equal(history.turns[0].answer, 'Generated full answer'); assert.equal(history.turns[0].heard_text, 'Played first sentence.');
-  const sync = getSync(syncId); assert.equal(sync.messages.length, 2);
-  assert.match(sync.messages[1].content, /Voice reply interrupted/);
-  assert.match(sync.messages[1].content, /Played first sentence/);
-  assert.doesNotMatch(sync.messages[1].content, /Generated full answer/);
-  assert.equal(sync.status, 'open'); assert.equal(sync.decisions, '');
-  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
 });
 
 test('native context retains late briefing references within its byte limit', () => {

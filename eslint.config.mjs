@@ -13,9 +13,6 @@ const failuresThroughLog = {
   selector: "CallExpression[callee.object.name='console'][callee.property.name='error']",
   message: 'Report a failure with logFailure from src/log.ts, so it also reaches errors.jsonl. console.error is for start-up and command-line messages in server.ts and cli.ts.',
 };
-/** Reads call records of the removed local-speech voice; its untyped casts are left as they are. */
-const oldFormats = ['src/voice/legacy-history.ts'];
-
 export default tseslint.config({ ignores: ['.test-artifacts/'] }, {
   files: ['src/**/*.ts', 'client/src/**/*.{ts,tsx}'],
   languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true } },
@@ -31,9 +28,6 @@ export default tseslint.config({ ignores: ['.test-artifacts/'] }, {
 }, {
   files: ['src/config.ts'],
   rules: { 'no-restricted-syntax': ['error', noCastToAny, failuresThroughLog] },
-}, {
-  files: oldFormats,
-  rules: { 'no-restricted-syntax': ['error', settingsOnlyInConfig, failuresThroughLog] },
 }, {
   files: ['src/log.ts', 'src/server.ts', 'src/cli.ts'],
   rules: { 'no-restricted-syntax': ['error', settingsOnlyInConfig, noCastToAny] },

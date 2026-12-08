@@ -123,8 +123,6 @@ Version 0.15.3 adds reusable workflow identity, final-model workflow preparation
 <a id="upgrade-to-081"></a>
 <a id="upgrade-to-070"></a><!-- Preserve links from historical release notes. -->
 
-A database from a development build older than 0.2.0 is no longer converted. If Draken says so at start, install 0.18.0 once (`npm install -g draken@0.18.0`), start it so it converts the database, then upgrade. Databases created by any published release from 0.2.0 on upgrade directly.
-
 1. Back up original agent logs and the private Draken data directory. Preserve existing histories, conversations, notes, review coverage and frozen snapshots; do not replace them with an old database.
 2. Finish active calls/preparation, stop the server, and quit any tray that owns it. Install the released version with `npm install -g draken@0.18.0`, then restart using the same user, environment and `DRAKEN_DATA_DIR`.
 3. Check **Settings → Runtime & sign-in**. Existing pi/voice accounts and selected runtimes are unchanged; upgrading does not silently install or sign into a replacement runtime.

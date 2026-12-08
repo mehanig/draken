@@ -317,15 +317,6 @@ test('token-bounded planning still admits a complete snapshot beyond 2000 entrie
   assert.match(result.briefing, /LATEST OUTCOME/); unchanged(sync, 2305);
 });
 
-test('the metrics migration preserves old run metadata and defaults history to an empty array', async () => {
-  session(3); const sync = await start();
-  const db = getDb(); db.prepare(`INSERT INTO sync_runs(sync_id,status,summary_model,final_model,max_invocations,total_entries,started_at)
-    VALUES (?,'completed',?,?,120,3,'2026-01-01T00:00:00.000Z')`).run(sync.id, LUNA, ASTRA);
-  db.exec('ALTER TABLE sync_runs DROP COLUMN metrics_json; PRAGMA user_version=0'); closeDb(); // as saved by a release before this column and before schema numbers
-  const run = latestRun(sync.id); assert.equal(run.status, 'completed'); assert.equal(run.total_entries, 3); assert.deepEqual(run.metrics, []);
-  unchanged(sync, 3);
-});
-
 test('an oversized final input is rejected before spending its reserved invocation', async () => {
   session(3); const sync = await start();
   const runId = Number(getDb().prepare(`INSERT INTO sync_runs(sync_id,summary_model,final_model,max_invocations,total_entries,started_at)

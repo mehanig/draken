@@ -24,8 +24,7 @@ import { stopWorkspaces, recordPastRunRevisions } from './factory/workspace';
 import { shutdownHistory } from './memory/service';
 import { startBackgroundIndexing, stopBackgroundIndexing } from './sync/background';
 import voiceRouter from './routes/voice';
-import { recoverLegacyCalls } from './voice/legacy-history';
-import { validateVoiceConfig, recoverLiveCalls, shutdownLiveVoice } from './voice/live';
+import { recoverLiveCalls, shutdownLiveVoice } from './voice/live';
 import { recoverInterruptedRuns } from './sync/store';
 import { HttpError } from './errors';
 import { stopManagerProcesses } from './sync/pi';
@@ -76,7 +75,6 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
 export function startServer(trayOwned = false, options: { historyDays?: number | null; yes?: boolean } = {}): void {
   if (trayOwned && (!process.send || !process.connected)) throw new Error('The tray launcher disconnected. No server was started.');
   validateAuthConfig();
-  validateVoiceConfig();
   const host = config.host;
   const port = config.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DRAKEN_PORT must be between 1 and 65535');
@@ -100,7 +98,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       saveMissingWorkflowDisplays();
       if (options.historyDays !== undefined) await configureStartupWindow(db, options.historyDays, options.yes);
       if (stopping) return;
-      recoverInterruptedRuns(); recoverLegacyCalls(); recoverLiveCalls(); recordPastRunRevisions();
+      recoverInterruptedRuns(); recoverLiveCalls(); recordPastRunRevisions();
       const httpAddress = server.address(), secureAddress = secureServer?.address();
       if (!httpAddress || typeof httpAddress === 'string' || typeof secureAddress === 'string') throw new Error('Cannot record the listening address');
       const target = rememberServer(instanceId, httpAddress, secureAddress || undefined);

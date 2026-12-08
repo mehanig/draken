@@ -38,7 +38,6 @@ function insert(syncId, encoded) {
 
 for (const location of ['items', 'context']) {
   test(`inline-only current-schema ${location} are unavailable, not migration input`, async () => {
-    assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get().value, 'pointer-v2');
     assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='retained_text'").get().n, 0);
     const syncId = snapshot(), text = 'Synthetic original result; deployment remains unverified.';
     db.prepare('UPDATE syncs SET conversation_last_user_at=? WHERE id=?').run(new Date().toISOString(), syncId);

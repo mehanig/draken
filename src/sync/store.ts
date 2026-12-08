@@ -80,7 +80,7 @@ export function homeOverview(before?: number): HomeOverview {
     preview: row.recap || row.briefing.replace(/\[([EC]\d+)\]/g, '').replace(/\s+/g, ' ').slice(0, 600),
     preview_kind: row.recap ? row.recap_state === 'ready' ? 'recap' : 'previous_recap' : row.briefing ? 'briefing' : 'empty', busy: activity.jobActive(row.id), active_call: activity.voiceActive(row.id),
     needs_retry: row.status === 'open' && !row.briefing && ['failed', 'cancelled', 'interrupted'].includes((db.prepare('SELECT status FROM sync_runs WHERE sync_id=? ORDER BY id DESC LIMIT 1').get(row.id) as { status: string } | undefined)?.status || ''),
-    calls: (db.prepare('SELECT (SELECT COUNT(*) FROM voice_calls WHERE sync_id=?) + (SELECT COUNT(*) FROM live_calls WHERE sync_id=?) AS n').get(row.id, row.id) as Count).n })),
+    calls: (db.prepare('SELECT COUNT(*) AS n FROM live_calls WHERE sync_id=?').get(row.id) as Count).n })),
     available, new_entries, included_unreviewed: pendingCount() - available,
     covered: (db.prepare('SELECT COUNT(*) AS n FROM sync_coverage').get() as Count).n,
     busy: activity.busy, active_call: activity.callActive, next_cursor: rows.length > 20 ? rows[19].id : null };
@@ -269,23 +269,6 @@ function archiveBriefing(sync: SyncDetail, reason: string): void {
   if (sync.briefing) getDb().prepare('INSERT INTO sync_messages(sync_id, role, content, created_at) VALUES (?, ?, ?, ?)')
     .run(sync.id, 'assistant', `[Historical briefing — superseded: ${reason}]\n${sync.briefing}`, new Date().toISOString());
   getDb().prepare("UPDATE syncs SET briefing = '', compression_complete = 0 WHERE id = ?").run(sync.id);
-}
-
-export function expandSnapshot(id: number): SyncDetail {
-  assertConversationActive(id);
-  const db = getDb();
-  return db.transaction(() => {
-    const sync = requireOpen(id);
-    if (sync.snapshot_version >= 2) throw new HttpError(409, 'This is already a full frozen snapshot. Later arrivals belong in the next sync.');
-    assertEvidenceAvailable(sync);
-    const { items, context } = snapshot(sync);
-    archiveBriefing(sync, 'the old partial snapshot was expanded; later evidence may change its conclusions');
-    db.prepare('DELETE FROM sync_items WHERE sync_id = ?').run(id);
-    persistItems(id, items);
-    db.prepare('UPDATE syncs SET snapshot_version = 2, snapshot_at = ?, context_json = ?, remaining_count = 0 WHERE id = ?')
-      .run(new Date().toISOString(), frozenContext(db, context), id);
-    return getSync(id);
-  })();
 }
 
 export function configureModels(id: number, models: SyncModels): SyncDetail {

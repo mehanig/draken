@@ -617,22 +617,6 @@ for (const interrupted of [false, true]) test(`generateReply same-snapshot midpo
   } finally { SummaryTree.prototype.call = originalCall; }
 });
 
-test('node display migration tags existing topology with latest known run only once', async () => {
-  session(3); const sync = await start();
-  const db = getDb(), { initSchema } = require('../dist/db/schema');
-  const run = () => Number(db.prepare(`INSERT INTO sync_runs(sync_id,summary_model,final_model,max_invocations,total_entries,started_at)
-    VALUES (?,?,?,10,3,?)`).run(sync.id, LUNA, FINAL, new Date().toISOString()).lastInsertRowid);
-  run(); const latest = run();
-  db.prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,children_json,source_count) VALUES (?,'root','overview','Old root','[\"leaf\"]',3)").run(sync.id);
-  db.exec('ALTER TABLE sync_tree_nodes DROP COLUMN last_run_id; PRAGMA user_version=0'); // as saved by a release before this column and before schema numbers
-  initSchema(db);
-  assert.equal(db.prepare("SELECT last_run_id FROM sync_tree_nodes WHERE key='root'").get().last_run_id, latest);
-  assert.deepEqual(runNodes(sync.id)[0].children, ['leaf']);
-  run(); initSchema(db);
-  assert.equal(runNodes(sync.id).length, 0, 'restart must not relabel historical nodes as current');
-  assert.equal(db.prepare("SELECT count(*) n FROM sync_tree_nodes WHERE key='root'").get().n, 1);
-});
-
 async function rebuildBriefing(id) {
   const { briefing } = store.getSync(id);
   getDb().prepare("UPDATE syncs SET briefing='' WHERE id=?").run(id);

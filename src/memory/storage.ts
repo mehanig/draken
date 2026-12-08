@@ -9,7 +9,6 @@ export function initHistoryStorage(db: Database.Database, fingerprint: string): 
   const get = db.prepare('SELECT value FROM meta WHERE key=?');
   const prior = (get.get('schema') as { value: string } | undefined)?.value, model = (get.get('model') as { value: string } | undefined)?.value;
   if (prior === version && model === fingerprint) return;
-  // Layouts written only by development builds before 0.2.0, or by a newer release, are not read.
   if ((prior && prior !== version) || (!prior && db.prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('records','chunks','vectors','passages')").get())) throw new Error('Unknown history storage version; existing data was not reset');
   db.transaction(() => {
     db.exec(`

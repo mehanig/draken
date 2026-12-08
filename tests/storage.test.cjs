@@ -174,20 +174,11 @@ test('context-edit pointers verify both the target attribution and replacement r
   assert.ok(db.prepare("SELECT effective_id FROM agent_entries WHERE entry_id='one'").get().effective_id);
 });
 
-test('a database or search index from an unknown version is refused and left as it is', async () => {
-  source([event('one', null, 'Original')]); await scanSessions();
-  for (const [key, value, message] of [['storage_schema', 'future-unknown', /Unknown storage version/], ['source_schema', 'future', /Unknown storage version/], ['storage_schema', 'pointer-v1', /older than Draken 0\.2\.0/]]) {
-    const saved = db.prepare('SELECT value FROM sync_settings WHERE key=?').get(key).value;
-    db.prepare('UPDATE sync_settings SET value=? WHERE key=?').run(value, key); db.pragma('user_version=0');
-    const before = JSON.stringify(['agent_entries', 'agent_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-    assert.throws(() => initSchema(db), message);
-    assert.equal(JSON.stringify(['agent_entries', 'agent_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), before);
-    assert.equal(db.pragma('user_version', { simple: true }), 0);
-    db.prepare('UPDATE sync_settings SET value=? WHERE key=?').run(saved, key);
-  }
-  initSchema(db); assert.equal(db.pragma('user_version', { simple: true }), 1);
-  db.pragma('user_version=99'); assert.throws(() => initSchema(db), /written by a newer Draken release/); db.pragma('user_version=1');
-  for (const sql of ['CREATE TABLE records(ref TEXT)', "CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO meta VALUES('schema','history-index-v1')"]) {
+test('a database from a newer release and a search index in an unknown layout are refused and left as they are', async () => {
+  const version = db.pragma('user_version', { simple: true });
+  db.pragma(`user_version=${version + 1}`); assert.throws(() => initSchema(db), /written by a newer Draken release/);
+  assert.equal(db.pragma('user_version', { simple: true }), version + 1); db.pragma(`user_version=${version}`);
+  for (const sql of ['CREATE TABLE records(ref TEXT)', "CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO meta VALUES('schema','another-layout')"]) {
     const derived = cache(); derived.exec(sql); assert.throws(() => new HistoryIndex(derived, db, model()), /Unknown history storage/);
     assert.equal(derived.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='passages'").get().n, 0);
   }

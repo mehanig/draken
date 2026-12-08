@@ -382,23 +382,6 @@ test('a failed text delivery can be retried explicitly on the same call', async 
   expect((await (await page.request.get(`/api/voice/syncs/${syncId}/history`)).json())[0].turns).toHaveLength(2);
 });
 
-test('legacy call records remain readable alongside native messages', async ({ page }) => {
-  const { syncId, root } = await prepare(page);
-  const Database = require('better-sqlite3'), db = new Database(path.join(root, 'state/draken.db'));
-  try {
-    db.prepare("INSERT INTO voice_calls(id,sync_id,status,started_at,model,end_reason) VALUES ('legacy-ui',?,'ended',?,'retired','Ended by user')").run(syncId, '2020-01-01T00:00:00.000Z');
-    db.prepare("INSERT INTO voice_turns(call_id,request_id,question,answer,heard_text,status,started_at,messages_saved) VALUES ('legacy-ui','old-question','Old question','Historical answer','Historical answer','completed',?,1)").run('2020-01-01T00:00:00.000Z');
-  } finally { db.close(); }
-  await nativePeer(page); await openCall(page, syncId); await typeQuestion(page);
-  await expect(page.locator('.voice-answer')).toContainText('Deployment remains unverified'); await end(page);
-  await page.getByText('Call history', { exact: true }).click();
-  const old = page.locator('.voice-history-call').filter({ hasText: '1 turns' });
-  await old.locator('summary').click();
-  await expect(old).toContainText('retired local speech engine'); await expect(old).toContainText('Historical answer');
-  const history = await (await page.request.get(`/api/voice/syncs/${syncId}/history`)).json();
-  expect(history.map((call: any) => call.mode)).toEqual(['native', 'legacy']);
-});
-
 test('reload retains interrupted native output but never resumes microphone capture', async ({ page }) => {
   const { syncId, root } = await prepare(page); fs.writeFileSync(path.join(root, 'account/scenario.txt'), 'partial');
   await nativePeer(page); await openCall(page, syncId); await typeQuestion(page);

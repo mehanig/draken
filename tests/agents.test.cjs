@@ -103,20 +103,6 @@ test('ambiguous or unsupported foreign histories fail visibly rather than losing
   assert.match(result.warnings.join('\n'), /external history-base/); assert.match(result.warnings.join('\n'), /rollback/); assert.match(result.warnings.join('\n'), /Conflicting Claude/); assert.match(result.warnings.join('\n'), /compaction boundary/);
 });
 
-function oldPiSchema() {
-  db.exec(`DROP INDEX agent_sessions_identity; ALTER TABLE agent_sessions DROP COLUMN external_id; ALTER TABLE agent_sessions DROP COLUMN agent;
-    ALTER TABLE agent_entries DROP COLUMN parser_version; DROP TABLE agent_sources; DELETE FROM sync_settings WHERE key='source_schema';
-    ALTER TABLE agent_sessions RENAME TO pi_sessions; ALTER TABLE agent_entries RENAME TO pi_entries;
-    DROP INDEX agent_entries_pending; DROP INDEX agent_entries_event; CREATE INDEX pi_entries_pending ON pi_entries(active,is_activity,present); CREATE INDEX pi_entries_event ON pi_entries(event_key);`);
-}
-test('a database from a development build before 0.2.0 is refused with what to do, and left unchanged', async () => {
-  pi(); await scanSessions(); oldPiSchema(); db.pragma('user_version=0');
-  const before = JSON.stringify(['pi_entries', 'pi_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-  assert.throws(() => initSchema(db), /older than Draken 0\.2\.0\. Open it once with Draken 0\.18\.0/);
-  assert.equal(JSON.stringify(['pi_entries', 'pi_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), before);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name IN ('agent_entries','agent_sessions','agent_sources')").get().n, 0);
-});
-
 test('agent settings validate exact requests, honor origin protection, and never scan on GET or enable', async () => {
   write('codex', 'ready', codexLog());
   const server = require('../dist/server').createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));

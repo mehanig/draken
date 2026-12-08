@@ -33,13 +33,11 @@ export const config = {
   get codexSessionsDir() { return read('DRAKEN_CODEX_SESSIONS_DIR'); },
   get claudeSessionsDir() { return read('DRAKEN_CLAUDE_SESSIONS_DIR'); },
   get piSummaryModel() { return read('DRAKEN_PI_SUMMARY_MODEL') || 'openai/gpt-6-luna'; },
-  get piFinalModel() { return read('DRAKEN_PI_FINAL_MODEL') || read('DRAKEN_PI_MODEL') || 'openai/gpt-6-astra'; },
+  get piFinalModel() { return read('DRAKEN_PI_FINAL_MODEL') || 'openai/gpt-6-astra'; },
   get piMaxInvocations() { return Number(read('DRAKEN_PI_MAX_INVOCATIONS') || 120); },
   /** Exactly as set, including an empty value: the caller reports an unusable timeout. */
   get piTimeoutMs() { return process.env.DRAKEN_PI_TIMEOUT_MS; },
 
-  /** Exactly as set: any value other than "native", including an empty one, is refused at startup. */
-  get voiceMode() { return process.env.DRAKEN_VOICE_MODE; },
   get codexBin() { return read('DRAKEN_CODEX_BIN'); },
   get codexHome() { return read('DRAKEN_CODEX_HOME'); },
 
