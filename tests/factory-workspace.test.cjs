@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');
-const {snapshot}=require('../scripts/factory-workspace.cjs');
+const {snapshot,containerUserOnHost,share}=require('../scripts/factory-workspace.cjs');
 const {validate}=require('../scripts/factory-workspace/environment.cjs');
 const image='node@sha256:'+'a'.repeat(64);
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'factory-workspace-'));const git=(...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8',stdio:['pipe','pipe','pipe']});git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@localhost');const commit=()=>{git('add','-A');git('commit','-qm','Fixture');return git('rev-parse','HEAD').trim();};return {dir,git,commit,clean:()=>fs.rmSync(dir,{recursive:true,force:true})};}
@@ -97,4 +97,19 @@ test('cancelling a run ends it as cancelled and cleans up, even with signal-exit
   assert.equal(signal,null,'the process is not killed by the signal');assert.equal(code,1);
   assert.equal(JSON.parse(fs.readFileSync(path.join(output,'result.json'),'utf8')).status,'cancelled','the run records it was cancelled');
  }finally{f.clean();fs.rmSync(root,{recursive:true,force:true});}
+});
+test('the run folder is shared with the container\'s user and nobody else; a missing setfacl is named',async()=>{
+ // Rootless Docker runs container user 65532 as this user's /etc/subuid range start plus 65531.
+ assert.equal(containerUserOnHost('alice:100000:65536\nmehanig:524288:65536\n',{username:'mehanig'},'1000'),589819);
+ assert.equal(containerUserOnHost('1000:200000:65536\n',{username:'someone'},'1000'),265531,'a range given by user number');
+ assert.throws(()=>containerUserOnHost('alice:100000:65536\n',{username:'bob'},'1001'),/\/etc\/subuid has no range for bob/);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'factory-share-')),folder=path.join(dir,'run/agent'),path_=process.env.PATH;try{
+  await share(folder,54321);
+  assert.equal(fs.statSync(folder).mode&0o007,0,'other users get nothing');
+  const rules=execFileSync('getfacl',['-pcn',folder],{encoding:'utf8'});
+  assert.match(rules,/^user:54321:rwx$/m,'the container\'s user can write');assert.match(rules,/^default:user:54321:rwx$/m,'and can use what is created inside');
+  assert.match(rules,new RegExp(`^default:user:${process.getuid()}:rwx$`,'m'),'this user keeps access to what the container creates');
+  fs.mkdirSync(path.join(folder,'made-later'));assert.match(execFileSync('getfacl',['-pcn',path.join(folder,'made-later')],{encoding:'utf8'}),/^user:54321:rwx$/m);
+  process.env.PATH=dir;await assert.rejects(share(path.join(dir,'other'),54321),/setfacl is not installed \(package "acl"\)/);
+ }finally{process.env.PATH=path_;fs.rmSync(dir,{recursive:true,force:true});}
 });

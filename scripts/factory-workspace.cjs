@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
 const {validate,pinned,fingerprint}=require('./factory-workspace/environment.cjs');
 const {assertDockerHost,dockerIsolation}=require('../dist/factory/docker');
 const {workflowLocation}=require('../dist/factory/location');
-const {runAgent,sdkConfiguration,resolveSkills}=require('./factory-workspace/agent.cjs');
+const {sdkConfiguration,resolveSkills,containerLogin}=require('./factory-workspace/host-pi.cjs');
 const {loadBrief}=require('./factory-workspace/authorization.cjs');
 function processCall(binary,args,{input,signal,env=process.env,limit=128_000_000,timeout=120000,onLine,group=false}={}){
  return new Promise((resolve,reject)=>{
   signal?.throwIfAborted();const child=spawn(binary,args,{env,stdio:['pipe','pipe','pipe'],shell:false,detached:group});let chunks=[],bytes=0,stderr='',pending='',failure,killTimer,stopped=false;
-  const stop=(reason='Operation cancelled')=>{if(stopped)return;stopped=true;failure=Error(reason);if(group){try{process.kill(-child.pid,'SIGTERM');}catch{}killTimer=setTimeout(()=>{try{process.kill(-child.pid,'SIGKILL');}catch{}},5000);}else child.kill('SIGKILL');};const timer=setTimeout(()=>stop(`${path.basename(binary)} timed out after ${Math.round(timeout/1000)} s`),timeout);
+  const stop=(reason='Operation cancelled')=>{if(stopped)return;stopped=true;failure=Error(reason);if(group){try{process.kill(-child.pid,'SIGTERM');}catch{}killTimer=setTimeout(()=>{try{process.kill(-child.pid,'SIGKILL');}catch{}},5000);}else child.kill('SIGKILL');};const timer=timeout?setTimeout(()=>stop(`${path.basename(binary)} timed out after ${Math.round(timeout/1000)} s`),timeout):undefined;
   const cancel=()=>stop();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)stop();
   child.stdout.on('data',chunk=>{bytes+=chunk.length;if(bytes>limit){stop();failure=Error('Output exceeds the configured size limit');return;}if(onLine){pending+=chunk;let end;while((end=pending.indexOf('\n'))>=0){const line=pending.slice(0,end);pending=pending.slice(end+1);try{onLine(line);}catch(error){stop();failure=error;}}}else chunks.push(chunk);});
   child.stderr.on('data',chunk=>stderr=(stderr+chunk).slice(-8000));child.stdin.on('error',()=>{});child.stdin.end(input);
@@ -36,7 +36,22 @@ async function snapshot(repo,ref,signal){
  const shallowFile=path.resolve(repo,(await git(['rev-parse','--git-path','shallow'])).toString().trim());
  const shallow=fs.existsSync(shallowFile)?fs.readFileSync(shallowFile,'utf8'):'';
  if(workflowLocation(repo).key!==location.key)throw Error('Repository changed while exporting its snapshot');
- return {commit,objectFormat,files,pack,fileCount:entries.length,locationKey:location.key,shallow};
+ return {commit,objectFormat,files,pack,fileCount:entries.length,paths:new Set(entries.map(entry=>entry.file)),locationKey:location.key,shallow};
+}
+/** The pi installed into run images: a folder with package.json and package-lock.json. The packaged one is runtime/factory-pi. */
+const piRuntime=()=>process.env.DRAKEN_FACTORY_PI_RUNTIME?path.resolve(process.env.DRAKEN_FACTORY_PI_RUNTIME):path.join(__dirname,'../runtime/factory-pi');
+/** Under rootless Docker the container's user 65532 is another user on this machine: this user's range in /etc/subuid, counted from container user 1. */
+function containerUserOnHost(ranges=fs.readFileSync('/etc/subuid','utf8'),{username}=os.userInfo(),uid=String(process.getuid())){
+ const range=ranges.split('\n').map(line=>line.split(':')).find(([who])=>who===username||who===uid);
+ if(!range)throw Error(`/etc/subuid has no range for ${username}; rootless Docker needs one`);
+ return Number(range[1])+65532-1;
+}
+/** A folder on this machine the run's container writes into. It stays closed to other users; this user and the container's user
+ * get access through file permission rules, which also apply to everything created inside. */
+async function share(directory,user){
+ fs.mkdirSync(directory,{recursive:true,mode:0o700});
+ try{await processCall('setfacl',['-m',`u:${user}:rwx`,directory]);await processCall('setfacl',['-d','-m',`u:${user}:rwx,u:${process.getuid()}:rwx`,directory]);}
+ catch(error){throw Error(error.code==='ENOENT'?'setfacl is not installed (package "acl"). Factory needs it to share the run folder with the container.':`The run folder could not be shared with the container: ${error.message}`);}
 }
 async function main(){
  process.umask(0o077);
@@ -52,46 +67,95 @@ async function main(){
  const docker=(args,options={})=>processCall(binary,['--host',host,...args],{...options,env:{PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR}});
  const prefix='draken-workspace-'+crypto.randomUUID(),container=prefix+'-worker',volume=prefix+'-files';
  save('resources.json',{prefix,container,volume,exporter:prefix+'-export'});
- const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false,workerError;
+ const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false,workerError,denied,renewal,ended=false,requestStop=()=>{};
+ const agentDirectory=path.join(output,'agent');
  const accounting=()=>{const file=path.join(output,'agent/status.json');if(!fs.existsSync(file))return {};try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return {modelCalls:null,accountingComplete:false};}};
- const receive=event=>{record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;};
+ const receive=event=>{
+  record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;
+  // The run must still be allowed each time the agent starts a block; if it is not, the run is stopped.
+  if(event.type==='stage-started'&&event.phase==='block')void authorization.authorize(controller.signal).catch(error=>{if(!controller.signal.aborted&&!denied){denied=error.message;requestStop();}});
+ };
  try{
   source=await snapshot(repo,ref,controller.signal);save('source.json',{repo,ref,locationKey:source.locationKey,commit:source.commit,objectFormat:source.objectFormat,fileCount:source.fileCount,packSHA256:crypto.createHash('sha256').update(source.pack).digest('hex'),uncommittedIncluded:false,historyIncluded:true});fs.writeFileSync(path.join(output,'source.pack'),source.pack,{mode:0o600,flag:'wx'});
   if(!Object.hasOwn(source.files,'.draken/environment.json'))throw Error('Missing required file: .draken/environment.json. Add and commit it to the selected branch or commit before running repository checks.');
   environment=validate(JSON.parse(source.files['.draken/environment.json']),approved);
-  authorization=loadBrief(path.resolve(briefFile),repo,source.commit);sdkConfiguration();await authorization.authorize(controller.signal);save('workflow.json',authorization.brief);
-  skills=await resolveSkills([...new Set(authorization.brief.graph.blocks.flatMap(block=>block.skills||[]))],repo);save('skills.json',Object.fromEntries([...skills].map(([name,skill])=>[name,skill.source])));
+  authorization=loadBrief(path.resolve(briefFile),repo,source.commit);const config=sdkConfiguration(),sdk=await import(pathToFileURL(config.entry).href);await authorization.authorize(controller.signal);save('workflow.json',authorization.brief);
+  skills=await resolveSkills([...new Set(authorization.brief.graph.blocks.flatMap(block=>block.skills||[]))],source.paths,repo,sdk);save('skills.json',Object.fromEntries([...skills].map(([name,skill])=>[name,skill.copy||skill.folder])));
   const info=JSON.parse((await docker(['image','inspect',environment.image],{signal:controller.signal})).toString())[0];assertDockerHost(JSON.parse((await docker(['info','--format','{{json .}}'],{signal:controller.signal})).toString()),host,info.Id);
   save('environment.json',environment);
-  const tool=fs.readFileSync(path.join(__dirname,'factory-workspace/tool.cjs')),worker=fs.readFileSync(path.join(__dirname,'factory-workspace/worker.cjs'));
-  const key=fingerprint({environment,commit:source.commit,tool:crypto.createHash('sha256').update(tool).digest('hex'),worker:crypto.createHash('sha256').update(worker).digest('hex'),platform:process.arch,wrapper:4});
-  const context=path.join(output,'image');fs.mkdirSync(context,{mode:0o700});fs.writeFileSync(path.join(context,'tool.cjs'),tool);fs.writeFileSync(path.join(context,'worker.cjs'),worker);
-  fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${environment.image}\nUSER root\nRUN mkdir -p /factory /workspace && chown 65532:65532 /workspace\nCOPY worker.cjs tool.cjs /factory/\nRUN chmod 644 /factory/worker.cjs /factory/tool.cjs\nLABEL draken.environment=${key}\nUSER 65532:65532\nWORKDIR /workspace\nCMD ["node", "/factory/worker.cjs"]\n`);
+  // Image 1, built once per base image and pi version: the environment's image plus pi. This is the only build that downloads anything.
+  const runtime=piRuntime(),runtimeFiles=fs.readdirSync(runtime,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()&&!path.join(entry.parentPath,entry.name).includes('node_modules')).map(entry=>path.join(entry.parentPath,entry.name)).sort();
+  if(!runtimeFiles.some(file=>path.basename(file)==='package-lock.json'))throw Error(`The pi runtime folder ${runtime} needs package.json and package-lock.json`);
+  const piTag='draken-pi:'+fingerprint({base:info.Id,files:runtimeFiles.map(file=>[path.relative(runtime,file),crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')]),recipe:2});
+  if(!await docker(['image','inspect','--format','{{.Id}}',piTag],{signal:controller.signal}).then(()=>true,()=>false)){
+   record({type:'stage-started',name:'Install pi into the run image'});
+   const context=path.join(output,'pi-image');fs.mkdirSync(context,{mode:0o700});fs.cpSync(runtime,path.join(context,'pi'),{recursive:true,filter:file=>path.basename(file)!=='node_modules'});
+   fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${environment.image}\nUSER root\nCOPY pi/ /factory/pi/\nRUN cd /factory/pi && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force && chmod -R a+rX /factory/pi\n`);
+   try{await docker(['build','--quiet','-t',piTag,context],{signal:controller.signal,timeout:900000});}
+   catch(error){controller.signal.throwIfAborted();throw Error(`Pi could not be installed into the run image. This needs access to the npm registry and Node 22.19 or newer with npm in ${environment.image}. ${error.message}`);}
+   finally{fs.rmSync(context,{recursive:true,force:true});}
+   record({type:'stage-result',name:'Install pi into the run image',code:0});
+  }
+  // Image 2, built for every run without network access: image 1 plus the two scripts that run in the container.
+  const worker=fs.readFileSync(path.join(__dirname,'factory-workspace/worker.cjs')),runner=fs.readFileSync(path.join(__dirname,'factory-workspace/runner.cjs'));
+  const key=fingerprint({environment,commit:source.commit,pi:piTag,runner:crypto.createHash('sha256').update(runner).digest('hex'),worker:crypto.createHash('sha256').update(worker).digest('hex'),platform:process.arch,wrapper:5});
+  const context=path.join(output,'image');fs.mkdirSync(context,{mode:0o700});fs.writeFileSync(path.join(context,'runner.cjs'),runner);fs.writeFileSync(path.join(context,'worker.cjs'),worker);
+  fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${piTag}\nUSER root\nRUN mkdir -p /factory/out /factory/sessions /workspace && chown 65532:65532 /workspace\nCOPY worker.cjs runner.cjs /factory/\nRUN chmod 644 /factory/worker.cjs /factory/runner.cjs\nLABEL draken.environment=${key}\nUSER 65532:65532\nWORKDIR /workspace\nCMD ["node", "/factory/worker.cjs"]\n`);
   image=(await docker(['build','--network=none','--quiet','-t','draken-workspace:'+key,context],{signal:controller.signal,timeout:180000})).toString().trim().split('\n').at(-1);
   if(!/^sha256:[a-f0-9]{64}$/.test(image))throw Error('Build did not return a pinned image ID');
-  save('image.json',{id:image,base:environment.image,recipe:key});
+  save('image.json',{id:image,base:environment.image,pi:piTag,recipe:key});
+  // The agent's records and its session are written straight into folders on this machine, so they are here whatever happens to the container.
+  const user=containerUserOnHost(),run=path.basename(output)==='work'?path.basename(path.dirname(output)):path.basename(output);
+  const sessions=authorization.sessionDirectory?path.join(authorization.sessionDirectory,run):undefined;
+  await share(agentDirectory,user);if(sessions)await share(sessions,user);
   resources.push(['volume',volume]);await docker(['volume','create','--label','draken.factory.run='+prefix,volume]);
   const taskEnv=process.env.DRAKEN_WORKSPACE_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_ENV_FILE)]:[];
-  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,image,'node','-e','setInterval(()=>{},1000)']);
+  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,
+   ...(sessions?['--mount',`type=bind,src=${sessions},dst=/factory/sessions`]:[]),image,'node','-e','setInterval(()=>{},1000)']);
   const inspection=JSON.parse((await docker(['inspect',container])).toString())[0];delete inspection.Config.Env;save('container.json',inspection);
    await docker(['start',container]);
-   if(skills.size){
+   await docker(['exec',container,'sh','-c','touch /factory/out/.probe && rm /factory/out/.probe'],{signal:controller.signal}).catch(()=>{controller.signal.throwIfAborted();throw Error(`The container cannot write to the run folder. Rootless Docker is expected to run it as host user ${user} (from /etc/subuid).`);});
+   const copied=[...skills].filter(([,skill])=>skill.copy);
+   if(copied.length){
     record({type:'stage-started',name:'Copy skills'});
-    await docker(['exec',container,'mkdir','-p',...[...skills.keys()].map(name=>'/workspace/skills/'+name)],{signal:controller.signal});
-    for(const [name,skill] of skills)await docker(['cp',skill.source===skill.filePath?skill.filePath:skill.source+'/.',`${container}:/workspace/skills/${name}${skill.source===skill.filePath?'/'+skill.file:''}`],{signal:controller.signal,timeout:120000});
+    await docker(['exec',container,'mkdir','-p',...copied.map(([name])=>'/workspace/skills/'+name)],{signal:controller.signal});
+    for(const [name,skill] of copied)await docker(['cp',skill.copy,`${container}:/workspace/skills/${name}${skill.copy.endsWith('/.')?'':'/'+skill.file}`],{signal:controller.signal,timeout:120000});
     record({type:'stage-result',name:'Copy skills',code:0});
    }
    const continued=path.join(path.dirname(path.resolve(briefFile)),'continue.patch');
    const input={commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:fs.readFileSync(continued,'utf8')}:{})};
    await docker(['exec','-i',container,'node','/factory/worker.cjs'],{signal:controller.signal,timeout:900000,limit:64_000_000,input:JSON.stringify(input),onLine:line=>receive(JSON.parse(line))});
+   // The container gets the model login as a file in its temporary storage: the current access token only, sent on stdin.
+   // It is replaced each time pi on this machine is due to refresh it, and the running session reads the new one.
+   const provider=config.model.slice(0,config.model.indexOf('/'));
+   const writeLogin=async()=>{
+    const {login,renewAt}=await containerLogin(sdk,config.agent,provider);
+    await docker(['exec','-i',container,'sh','-c','umask 077; mkdir -p /tmp/pi-auth && cat > /tmp/pi-auth/.new && mv /tmp/pi-auth/.new /tmp/pi-auth/auth.json'],{input:login,timeout:30000});
+    return renewAt;
+   };
+   const keepLogin=at=>{renewal=setTimeout(async()=>{
+    let next;try{next=await writeLogin();}catch(error){if(ended)return;record({type:'login-renewal-failed',message:error.message});}
+    // Try again in 20 seconds if the token could not be renewed; pi refreshes a few minutes before the old one stops working.
+    if(!ended)keepLogin(next>Date.now()?next:Date.now()+19000);
+   },Math.max(1000,at-Date.now()+1000));};
+   keepLogin(await writeLogin());
    record({type:'stage-started',name:'Run workflow',phase:'agent'});
-   const agent=await runAgent({directory:path.join(output,'agent'),sessionDirectory:authorization.sessionDirectory,brief:authorization.brief,ref,environment,signal:controller.signal,record,skills,maxCalls:authorization.brief.policy.maxCalls,authorize:()=>authorization.authorize(controller.signal),invoke:async(request,signal)=>{
-    const raw=await docker(['exec','-i',container,'node','/factory/tool.cjs'],{signal,timeout:245000,limit:3_000_000,input:JSON.stringify(request)});const response=JSON.parse(raw.toString());if(!response.ok)throw Error(response.error);return response.value;
-   }});
+   // Stopping: the agent is asked first, so it records what it has; the command is ended if that takes more than 15 seconds.
+   const stop=new AbortController();let stopTimer;
+   requestStop=()=>{if(stopTimer)return;try{fs.writeFileSync(path.join(agentDirectory,'cancel'),'');}catch{}stopTimer=setTimeout(()=>stop.abort(),15000);};
+   controller.signal.addEventListener('abort',requestStop,{once:true});if(controller.signal.aborted)requestStop();
+   const brief=authorization.brief,request={brief,plan:authorization.plan,ref,environment,model:config.model,maxCalls:brief.policy.maxCalls,sessionRoot:sessions?'/factory/sessions':'/factory/out/sessions',
+    skills:Object.fromEntries([...skills].map(([name,{folder,file}])=>[name,{folder,file}]))};
+   try{await docker(['exec','-i',container,'node','/factory/runner.cjs'],{signal:stop.signal,timeout:0,input:JSON.stringify(request),onLine:line=>{let event;try{event=JSON.parse(line);}catch{return;}receive(event);}});}
+   finally{clearTimeout(stopTimer);controller.signal.removeEventListener('abort',requestStop);}
+   controller.signal.throwIfAborted();if(denied)throw Error(denied);
+   let agent;try{agent=JSON.parse(fs.readFileSync(path.join(agentDirectory,'result.json'),'utf8'));}catch{throw Error('The agent ended without recording a result');}
+   if(!['completed','blocked'].includes(agent.status))throw Error(agent.detail||'The agent did not finish');
    modelCalls=agent.modelCalls;record({type:'stage-result',name:'Run workflow',phase:'agent',status:agent.status,code:agent.status==='completed'?0:1});
    outcome={status:agent.status,detail:agent.summary,commit:source.commit,image,modelCalls,sessionId:agent.sessionId,summary:agent.summary,output};
  }catch(error){outcome={status:controller.signal.aborted?'cancelled':'failed',detail:workerError||error.message,modelCalls,output,...accounting()};save('failure.json',outcome);}
  finally{
+  ended=true;clearTimeout(renewal);
   if(checkoutComplete){
    const exporter=prefix+'-export';resources.push(['container',exporter]);
    try{
@@ -113,5 +177,5 @@ async function main(){
  }
  console.log(JSON.stringify(outcome,null,2));if(outcome.status!=='completed')process.exitCode=1;
 }
-module.exports={snapshot};
+module.exports={snapshot,containerUserOnHost,share};
 if(require.main===module)main().catch(error=>{console.error(error.message);process.exitCode=1;});

@@ -1,56 +1,66 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {sessionPlan}=require('../dist/factory-enrichment'),fixtureEnrichment=require('./fixtures/workflow-enrichment.cjs'),graphs=require('./fixtures/workflow-graph.cjs');
-const {createTools,runAgent,resolveSkills}=require('../scripts/factory-workspace/agent.cjs');
-const {target}=require('../scripts/factory-workspace/tool.cjs');
+const {runAgent}=require('../scripts/factory-workspace/runner.cjs');
+const {resolveSkills,containerLogin,sdkConfiguration}=require('../scripts/factory-workspace/host-pi.cjs');
 const workflow={id:'workflow',revision:'1',locationKey:'repo',purpose:'Fix a bug',appliesWhen:'Reproducible bug',method:['Reproduce','Edit','Test and repair'],limitations:[]};
 test('whole-workflow plan retains every step without fabricating a one-step discovery',()=>{
  const plan=sessionPlan(workflow,'Fix the issue','repo',fixtureEnrichment(workflow),8);assert.deepEqual(plan.workflow.method,workflow.method);assert.equal(Object.hasOwn(plan.policy,'publication'),false);
  plan.workflow.method[0]='changed';assert.equal(workflow.method[0],'Reproduce');
  assert.throws(()=>sessionPlan(workflow,'Fix','other'),/scope/);assert.throws(()=>sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),0),/allowance/);
 });
-test('container file paths reject traversal, outside symlinks and dangling symlinks',()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-path-')),root=path.join(dir,'repo');fs.mkdirSync(root);fs.writeFileSync(path.join(root,'a'),'source');
- try{assert.equal(target('a',false,root),path.join(root,'a'));assert.throws(()=>target('../secret',true,root),/stay/);fs.symlinkSync(dir,path.join(root,'outside'));assert.throws(()=>target('outside/private',true,root),/leaves/);
- fs.symlinkSync(path.join(dir,'missing'),path.join(root,'dangling'));assert.throws(()=>target('dangling',true,root));assert.equal(fs.existsSync(path.join(dir,'missing')),false);
- }finally{fs.rmSync(dir,{recursive:true,force:true});}
-});
-test('all four tools delegate operations, serialize mutations, and refuse revoked or cancelled work',async()=>{
- const sdk=await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),calls=[],controller=new AbortController();let allowed=true,active=0,maximum=0;
- const tools=createTools(sdk,async r=>{maximum=Math.max(maximum,++active);calls.push(r);await new Promise(r=>setTimeout(r,5));active--;return r.op==='read'?{base64:Buffer.from('old').toString('base64')}:{output:'guest output',code:1};},async()=>{if(!allowed)throw Error('Revoked');},controller.signal);
- await Promise.all(tools.filter(t=>t.name!=='bash').map(t=>t.execute('1',{path:'/workspace/repo/a',content:'new'},controller.signal)));
- assert.equal(maximum,1);assert.ok(calls.some(c=>c.op==='write'));const bash=tools.find(t=>t.name==='bash');const result=await bash.execute('2',{command:'pwd'},controller.signal);assert.equal(result.isError,true);assert.equal(calls.at(-1).command,'pwd');
- const count=calls.length;allowed=false;await assert.rejects(bash.execute('3',{command:'touch HOST'},controller.signal),/Revoked/);assert.equal(calls.length,count);controller.abort();await assert.rejects(bash.execute('4',{command:'pwd'},controller.signal));assert.equal(calls.length,count);
-});
-test('read sends images to the model by file type and reads other files as they are',async()=>{
- const sdk=await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),signal=new AbortController().signal;
- const png=Buffer.from([0x89,0x50,0x4e,0x47]),files={'shot.png':png,'notes.md':Buffer.from('text')};
- const read=createTools(sdk,async r=>({base64:files[r.path].toString('base64')}),async()=>{},signal).find(t=>t.name==='read');
- assert.deepEqual(await read.execute('1',{path:'shot.png'},signal),{image:'image/png',bytes:png});
- assert.equal((await read.execute('2',{path:'notes.md'},signal)).toString(),'text');
-});
-async function sdkFixture(fn){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-sdk-')),prior={...process.env};fs.mkdirSync(path.join(dir,'dist'));fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({type:'module',name:'@earendil-works/pi-coding-agent',version:'1.4.0'}));fs.copyFileSync('tests/fixtures/factory-agent-sdk.mjs',path.join(dir,'dist/index.js'));
- Object.assign(process.env,{DRAKEN_FACTORY_PI_SDK:path.join(dir,'dist/index.js'),DRAKEN_PI_FINAL_MODEL:'fixture/test',DRAKEN_FACTORY_AGENT_MODEL:'obsolete/ignored',DRAKEN_PI_BIN:'/not-called'});
- try{assert.equal(require('../scripts/factory-workspace/agent.cjs').sdkConfiguration().model,'fixture/test');await fn(dir);}finally{for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(dir,{recursive:true,force:true});}
+
+// The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
+async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;fs.rmSync(dir,{recursive:true,force:true});}}
+async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={}}={}){
+ const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
+ fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
+ return runAgent({sdk:await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),sdkVersion:'fixture',directory,sessionRoot:path.join(directory,'sessions'),workspace:directory,authPath:path.join(directory,'auth.json'),
+  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
 }
-test('provider requests are durably reserved before dispatch and stop at the invocation allowance',async()=>sdkFixture(async dir=>{
- const output=path.join(dir,'run'),controller=new AbortController();
- await assert.rejects(runAgent({directory:output,brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),1),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{throw Error('Unexpected tool');},authorize:async()=>{},signal:controller.signal,record:()=>{},maxCalls:1}),/allowance/);
+test('model calls are recorded before they are sent and stop at the call limit; the host can read every file the agent writes',async()=>inTemp(async dir=>{
+ const output=path.join(dir,'run');await assert.rejects(run(dir,'run',{maxCalls:1}),/allowance/);
  assert.equal(fs.readFileSync(path.join(output,'fixture-provider-calls'),'utf8'),'call\n');const entries=fs.readFileSync(path.join(output,'accounting.jsonl'),'utf8').trim().split('\n').map(JSON.parse);assert.deepEqual(entries.map(e=>e.type),['request','response']);assert.equal(entries[0].call,1);assert.equal(JSON.parse(fs.readFileSync(path.join(output,'result.json'))).modelCalls,1);
+ // These files go to a folder shared with the host; a private mode would lock the host out of them.
+ for(const file of ['accounting.jsonl','status.json','result.json','session.json','sessions/fixture.jsonl'])assert.equal(fs.statSync(path.join(output,file)).mode&0o044,0o044,file+' is not created private');
 }));
-test('one session accounts for all requests and source failure prevents subsequent provider work',async()=>sdkFixture(async dir=>{
- const common={brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2};
- const result=await runAgent({...common,directory:path.join(dir,'success'),authorize:async()=>{}});assert.equal(result.modelCalls,2);assert.equal(result.completedCalls,2);assert.equal(result.accountingComplete,true);assert.equal(result.sessionId,'fixture-session');const enriched=JSON.parse(fs.readFileSync(path.join(dir,'success/enrichment.json')));assert.deepEqual(enriched,common.brief.enrichment);assert.equal(enriched.guidance.steps.length,3);assert.ok(enriched.requirements.some(s=>s.includes('repair and retest')));
- const failed=path.join(dir,'revoked');await assert.rejects(runAgent({...common,directory:failed,authorize:async()=>{if(fs.existsSync(path.join(failed,'fixture-provider-calls')))throw Error('Source revoked');}}),/revoked/);assert.equal(fs.readFileSync(path.join(failed,'fixture-provider-calls'),'utf8'),'call\n');
+test('one session accounts for all its model calls and reuses the saved enrichment',async()=>inTemp(async dir=>{
+ const result=await run(dir,'success',{maxCalls:2});assert.equal(result.modelCalls,2);assert.equal(result.completedCalls,2);assert.equal(result.accountingComplete,true);assert.equal(result.sessionId,'fixture-session');
+ const enriched=JSON.parse(fs.readFileSync(path.join(dir,'success/enrichment.json')));assert.deepEqual(enriched,fixtureEnrichment(workflow));assert.equal(enriched.guidance.steps.length,3);assert.ok(enriched.requirements.some(s=>s.includes('repair and retest')));
+ const session=JSON.parse(fs.readFileSync(path.join(dir,'success/session.json')));assert.equal(session.id,'fixture-session');assert.equal(session.repository,'/home/someone/project');assert.equal(session.file,'fixture.jsonl');
 }));
-test('a run with no call limit completes normally',async()=>sdkFixture(async dir=>{
- const brief={...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]};assert.equal(brief.policy.maxCalls,null);
- const result=await runAgent({directory:path.join(dir,'unlimited'),brief,invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:null});
- assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
+test('a run with no call limit completes normally',async()=>inTemp(async dir=>{
+ const result=await run(dir,'unlimited');assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
 }));
-test('blocked endpoint remains blocked with confirmed usage',async()=>sdkFixture(async dir=>{
- const result=await runAgent({directory:path.join(dir,'blocked'),brief:{...sessionPlan(workflow,'fixture-blocked','repo',fixtureEnrichment(workflow),2),repository:dir,locationKey:'repo',commit:'base',graph:graphs.single(),allow:[]},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
+test('blocked endpoint remains blocked with confirmed usage',async()=>inTemp(async dir=>{
+ const result=await run(dir,'blocked',{task:'fixture-blocked',maxCalls:2});assert.equal(result.status,'blocked');assert.equal(result.accountingComplete,true);assert.match(result.summary,/credential/);
 }));
+test('the host pi setting only has to point at a pi SDK; its version is not fixed',()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'host-pi-')),prior={...process.env};fs.mkdirSync(path.join(dir,'dist'));fs.copyFileSync('tests/fixtures/factory-agent-sdk.mjs',path.join(dir,'dist/index.js'));
+ Object.assign(process.env,{DRAKEN_FACTORY_PI_SDK:path.join(dir,'dist/index.js'),DRAKEN_PI_FINAL_MODEL:'fixture/test',DRAKEN_PI_BIN:'/not-called'});
+ try{
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({type:'module',name:'@earendil-works/pi-coding-agent',version:'9.9.9'}));assert.equal(sdkConfiguration().model,'fixture/test');
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'something-else',version:'1.0.0'}));assert.throws(()=>sdkConfiguration(),/does not point at the pi SDK/);
+ }finally{for(const k of Object.keys(process.env))if(!(k in prior))delete process.env[k];Object.assign(process.env,prior);fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('a run container gets the current access token and nothing that can renew it; pi on the host does the refreshing',async()=>{
+ const agent=fs.mkdtempSync(path.join(os.tmpdir(),'host-login-')),file=path.join(agent,'auth.json'),asked=[];
+ const expires=Date.now()+120000,stored={type:'oauth',access:'access-1',refresh:'refresh-secret',expires,clientId:'client',scopes:['a']};
+ // Like pi: asking for the login replaces an expired token in the file before answering.
+ const sdk={ModelRuntime:{create:async({authPath})=>({getAuth:async provider=>{asked.push([provider,authPath]);const all=JSON.parse(fs.readFileSync(authPath,'utf8'));if(all[provider]?.expires<Date.now()){all[provider]={...all[provider],access:'access-2',refresh:'refresh-secret-2',expires};fs.writeFileSync(authPath,JSON.stringify(all));}}})}};
+ try{
+  fs.writeFileSync(file,JSON.stringify({fixture:stored,other:{type:'oauth',access:'other-access',refresh:'other-refresh',expires}}));
+  const first=await containerLogin(sdk,agent,'fixture'),login=JSON.parse(first.login);
+  assert.deepEqual(asked,[['fixture',file]]);assert.equal(first.renewAt,expires,'the next refresh is due when pi says the token expires');
+  assert.deepEqual(Object.keys(login),['fixture'],'only the provider the run uses');assert.equal(login.fixture.access,'access-1');assert.equal(login.fixture.clientId,'client');
+  assert.equal(login.fixture.refresh,'kept-on-the-host');assert.ok(!first.login.includes('refresh-secret')&&!first.login.includes('other-'));
+  assert.ok(login.fixture.expires>Date.now()+3600000,'pi in the container never tries to refresh');
+  fs.writeFileSync(file,JSON.stringify({fixture:{...stored,expires:Date.now()-1000}}));
+  assert.equal(JSON.parse((await containerLogin(sdk,agent,'fixture')).login).fixture.access,'access-2','an expired token is refreshed first');
+  fs.writeFileSync(file,JSON.stringify({fixture:{type:'api_key',key:'sk-secret'}}));
+  await assert.rejects(containerLogin(sdk,agent,'fixture'),error=>/need "fixture" signed in to pi with OAuth.*found a "api_key" login/.test(error.message)&&!error.message.includes('sk-secret'));
+  fs.writeFileSync(file,'{}');await assert.rejects(containerLogin(sdk,agent,'fixture'),/found no login/);
+ }finally{fs.rmSync(agent,{recursive:true,force:true});}
+});
 test('run places are shared between profiles; an interrupted run without confirmed cleanup holds one place, not all of them',()=>{
  const {claimFactoryExecution}=require('../dist/factory/execution-owner'),dir=fs.mkdtempSync(path.join(os.tmpdir(),'factory-owner-')),prior=process.env.DRAKEN_DATA_DIR;process.env.DRAKEN_DATA_DIR=dir;
  try{
@@ -68,9 +78,8 @@ test('run places are shared between profiles; an interrupted run without confirm
 });
 
 const walk=(dir,name,graph,allow,answers)=>{if(answers)process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify(answers);else delete process.env.FIXTURE_BLOCK_ANSWERS;const events=[];
- return runAgent({directory:path.join(dir,name),brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph,allow},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:e=>events.push(e),maxCalls:null})
-  .then(result=>({result,events,blocks:fs.readdirSync(path.join(dir,name)).filter(f=>f.startsWith('block-')).sort()}),error=>({error,events}));};
-test('the host walks the graph one block per prompt in one session and offers outside actions only when allowed',async()=>sdkFixture(async dir=>{
+ return run(dir,name,{graph,allow,record:e=>events.push(e)}).then(result=>({result,events,blocks:fs.readdirSync(path.join(dir,name)).filter(f=>f.startsWith('block-')).sort()}),error=>({error,events}));};
+test('the runner walks the graph one block per prompt in one session and offers outside actions only when allowed',async()=>inTemp(async dir=>{
  const held=await walk(dir,'held',graphs.withDelivery(),[]);
  assert.equal(held.result.status,'completed');assert.deepEqual(held.result.path.map(s=>s.block),['change']);assert.match(held.result.summary,/Path: Change and check > Done/);
  assert.deepEqual(held.events.filter(e=>e.phase==='block').map(e=>[e.type,e.name]),[['stage-started','Change and check'],['stage-result','Change and check']]);
@@ -78,53 +87,48 @@ test('the host walks the graph one block per prompt in one session and offers ou
  assert.deepEqual(allowed.result.path.map(s=>s.block),['change','publish']);assert.equal(allowed.result.sessionId,'fixture-session');assert.deepEqual(allowed.blocks,['block-1-change.json','block-2-publish.json']);
  assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'allowed','block-1-change.json'),'utf8')).next,'publish');
 }));
-test('a block answer outside the graph, an optional arrow without a reason, or a fourth return stops the run',async()=>sdkFixture(async dir=>{
+test('a block answer outside the graph, an optional arrow without a reason, or a fourth return stops the run',async()=>inTemp(async dir=>{
  const outside=await walk(dir,'outside',graphs.withDelivery(),[],[{status:'success',next:'publish',summary:'Published anyway'}]);
  assert.match(outside.error.message,/did not end with a valid status/);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'outside','result.json'),'utf8')).status,'failed');
  const reasonless=await walk(dir,'reasonless',graphs.withDelivery(),[],[{status:'fail',next:'change',summary:'Tests failed'}]);assert.match(reasonless.error.message,/valid status/);
  const loop=await walk(dir,'loop',graphs.withDelivery(),[],Array.from({length:4},()=>({status:'fail',next:'change',why:'Tests still fail',summary:'Retrying'})));
  assert.equal(loop.result.status,'blocked');assert.match(loop.result.summary,/more than 3 times/);assert.equal(loop.result.path.length,4);
  const notJson=await walk(dir,'text',graphs.single(),[],['Done, all good.']);assert.match(notJson.error.message,/valid status/);
- delete process.env.FIXTURE_BLOCK_ANSWERS;
 }));
-test('an outside-effect start block runs only when the run allows it',async()=>sdkFixture(async dir=>{
+test('an outside-effect start block runs only when the run allows it',async()=>inTemp(async dir=>{
  const graph=graphs.single();graph.blocks[0].external=true;
  const held=await walk(dir,'held-start',graph,[]);
  assert.equal(held.result.status,'blocked');assert.match(held.result.summary,/"Do the work" is an outside action this run does not allow/);assert.deepEqual(held.result.path,[]);
  assert.equal(fs.existsSync(path.join(dir,'held-start','fixture-provider-calls')),false,'no prompt was sent');
  const allowed=await walk(dir,'allowed-start',graph,['work']);assert.equal(allowed.result.status,'completed');assert.deepEqual(allowed.result.path.map(s=>s.block),['work']);
 }));
-test('any block can stop the run as blocked with a reason, without an arrow for it',async()=>sdkFixture(async dir=>{
+test('any block can stop the run as blocked with a reason, without an arrow for it',async()=>inTemp(async dir=>{
  const stopped=await walk(dir,'stopped',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',why:'The registry is down',summary:'Could not check the registry'}]);
  assert.equal(stopped.result.status,'blocked');assert.match(stopped.result.summary,/Stopped at "Change and check": The registry is down/);assert.deepEqual(stopped.result.path.map(s=>s.next),['stop']);
  const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.match(silent.error.message,/valid status/,'stopping needs a reason');
- delete process.env.FIXTURE_BLOCK_ANSWERS;
 }));
-test('project skills are found in the repository first, others the way pi finds them; a missing skill stops the run before it starts',async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'skills-'));fs.mkdirSync(path.join(dir,'untangle'));fs.writeFileSync(path.join(dir,'untangle','SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.');fs.writeFileSync(path.join(dir,'note.md'),'One file.');
- const sdk={DefaultResourceLoader:class{constructor(o){this.o=o;}async reload(){}getSkills(){return {skills:[{name:'untangle',filePath:path.join(dir,'untangle','SKILL.md'),baseDir:path.join(dir,'untangle')},{name:'note',filePath:path.join(dir,'note.md'),baseDir:dir}]};}}};
+test('project skills come from the commit being run, others from pi on this machine; a missing skill stops the run before it starts',async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'skills-'));
+ const sdk={DefaultResourceLoader:class{async reload(){}getSkills(){return {skills:[{name:'untangle',filePath:path.join(dir,'untangle','SKILL.md'),baseDir:path.join(dir,'untangle')},{name:'note',filePath:path.join(dir,'note.md'),baseDir:dir}]};}}};
  try{
-  const found=await resolveSkills(['untangle','note'],'/repo',sdk);
-  assert.deepEqual(found.get('untangle'),{filePath:path.join(dir,'untangle','SKILL.md'),source:path.join(dir,'untangle'),file:'SKILL.md'});
-  assert.deepEqual(found.get('note'),{filePath:path.join(dir,'note.md'),source:path.join(dir,'note.md'),file:'note.md'},'a single-file skill is copied alone, not its whole folder');
-  await assert.rejects(resolveSkills(['untangle','gone'],'/repo',sdk),/Skill "gone" used by this workflow is not available: install it for pi on this machine or add it to the repository's \.pi\/skills/);
-  const repo=path.join(dir,'repo');fs.mkdirSync(path.join(repo,'.claude/skills/review'),{recursive:true});fs.writeFileSync(path.join(repo,'.claude/skills/review/SKILL.md'),'Review.');fs.mkdirSync(path.join(repo,'.agents/skills'),{recursive:true});fs.writeFileSync(path.join(repo,'.agents/skills/lint.md'),'Lint.');
-  const project=await resolveSkills(['review','lint','untangle'],repo,sdk);
-  assert.deepEqual(project.get('review'),{filePath:path.join(repo,'.claude/skills/review/SKILL.md'),source:path.join(repo,'.claude/skills/review'),file:'SKILL.md'},'a Claude Code project skill is found in the repository');
-  assert.equal(project.get('lint').file,'lint.md');assert.equal(project.get('untangle').source,path.join(dir,'untangle'),'other skills come from pi');
-  assert.equal((await resolveSkills(['review'],repo,{DefaultResourceLoader:class{constructor(){throw Error('pi loader not needed');}}})).size,1,'project skills need no pi lookup');
-  assert.equal((await resolveSkills([],'/repo',sdk)).size,0);
+  const none=new Set(),found=await resolveSkills(['untangle','note'],none,'/repo',sdk);
+  assert.deepEqual(found.get('untangle'),{folder:'/workspace/skills/untangle',file:'SKILL.md',copy:path.join(dir,'untangle')+'/.'},'an installed skill folder is copied whole');
+  assert.deepEqual(found.get('note'),{folder:'/workspace/skills/note',file:'note.md',copy:path.join(dir,'note.md')},'a single-file skill is copied alone, not its whole folder');
+  await assert.rejects(resolveSkills(['untangle','gone'],none,'/repo',sdk),/Skill "gone" used by this workflow is not available: install it for pi on this machine or commit it to the repository's \.pi\/skills/);
+  const committed=new Set(['.claude/skills/review/SKILL.md','.agents/skills/lint.md','src/index.js']);
+  const project=await resolveSkills(['review','lint','untangle'],committed,'/repo',sdk);
+  assert.deepEqual(project.get('review'),{folder:'/workspace/repo/.claude/skills/review',file:'SKILL.md'},'a committed Claude Code skill is read in the run\'s own checkout, not copied');
+  assert.deepEqual(project.get('lint'),{folder:'/workspace/repo/.agents/skills',file:'lint.md'});assert.ok(project.get('untangle').copy,'other skills come from pi');
+  assert.equal((await resolveSkills(['review'],committed,'/repo',{DefaultResourceLoader:class{constructor(){throw Error('pi loader not needed');}}})).size,1,'project skills need no pi lookup');
+  assert.equal((await resolveSkills([],none,'/repo',sdk)).size,0);
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
-test('a block that uses a skill gets it in pi\'s format with container paths, once per session',async()=>sdkFixture(async dir=>{
- fs.mkdirSync(path.join(dir,'skill'));fs.writeFileSync(path.join(dir,'skill','SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.\n');
+test('a block that uses a skill gets it in pi\'s format with its real location, once per session',async()=>inTemp(async dir=>{
+ const folder=path.join(dir,'skill');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'SKILL.md'),'---\nname: untangle\n---\nRefactor carefully.\n');
  const graph=graphs.withDelivery();graph.blocks[0].skills=['untangle'];graph.edges=graph.edges.filter(e=>e.kind==='main');
- const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;delete process.env.FIXTURE_BLOCK_ANSWERS;
- try{
-  const result=await runAgent({directory:path.join(dir,'run'),brief:{...sessionPlan(workflow,'Fix','repo',fixtureEnrichment(workflow)),repository:dir,locationKey:'repo',commit:'base',graph,allow:['publish']},invoke:async()=>{},authorize:async()=>{},signal:new AbortController().signal,record:()=>{},
-   skills:new Map([['untangle',{filePath:path.join(dir,'skill','SKILL.md'),source:path.join(dir,'skill'),file:'SKILL.md'}]])});
-  assert.equal(result.status,'completed');const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
-  assert.ok(prompts[0].includes('<skill name="untangle" location="/workspace/skills/untangle/SKILL.md">\nReferences are relative to /workspace/skills/untangle.\n\nRefactor carefully.\n</skill>'));
-  assert.ok(!prompts[0].includes('name: untangle'),'frontmatter is left out');assert.ok(!prompts[1].includes('<skill'),'a block without the skill does not repeat it');
- }finally{delete process.env.FIXTURE_PROMPT_LOG;}
+ const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
+ const result=await run(dir,'run',{graph,allow:['publish'],skills:{untangle:{folder,file:'SKILL.md'}}});
+ assert.equal(result.status,'completed');const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+ assert.ok(prompts[0].includes(`<skill name="untangle" location="${folder}/SKILL.md">\nReferences are relative to ${folder}.\n\nRefactor carefully.\n</skill>`));
+ assert.ok(!prompts[0].includes('name: untangle'),'frontmatter is left out');assert.ok(!prompts[1].includes('<skill'),'a block without the skill does not repeat it');
 }));

@@ -22,6 +22,7 @@ jobs:
             package-lock.json
             client/package-lock.json
             runtime/pi/package-lock.json
+            runtime/factory-pi/package-lock.json
       - run: npm ci
       - run: npm --prefix client ci
       - run: npm run check
@@ -32,9 +33,9 @@ jobs:
       - run: npx --no-install playwright test
       - name: Public site layout and synthetic evidence interaction
         run: node --test tests/site-browser.cjs
-      - name: Audit application, client and separately shipped private runtime
+      - name: Audit application, client, and the separately shipped private runtime and Factory run-image pi
         run: |
-          for directory in . client runtime/pi; do
+          for directory in . client runtime/pi runtime/factory-pi; do
             npm --prefix "$directory" audit --omit=dev --audit-level=low
             npm --prefix "$directory" audit --json > "$RUNNER_TEMP/audit.json" || test "$?" -eq 1
             node <<'JS'

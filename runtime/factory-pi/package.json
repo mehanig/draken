@@ -1,0 +1,15 @@
+{
+  "name": "draken-factory-pi-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned pi installed into Factory run images; change the version with npm run factory:pi",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "overrides": {
+    "minimatch": "11.0.10"
+  }
+}

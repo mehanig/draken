@@ -6,7 +6,7 @@ This guide describes Draken 0.8.1, not the older Docker/task dashboard or a clai
 
 Draken helps you understand work spread across pi coding sessions. You collect new activity into a **sync**: a conversation attached to a fixed selection of pointer-backed evidence. Draken prepares a briefing, lets you discuss it, and keeps the conversation for later.
 
-The original companion reads coding history, summarizes it, and saves its own records without changing projects or deciding that you reviewed something. Later Factory versions learn repeated workflows from that history as graphs of blocks, and run a saved workflow when you ask, one block at a time in one Pi session with tools inside a Docker workspace (section 13). Chat and voice can start a saved workflow through the same executor; see the [Factory guide](docs/factory-enrichment.md).
+The original companion reads coding history, summarizes it, and saves its own records without changing projects or deciding that you reviewed something. Later Factory versions learn repeated workflows from that history as graphs of blocks, and run a saved workflow when you ask, one block at a time in one Pi session that runs inside a Docker container (section 13). Chat and voice can start a saved workflow through the same executor; see the [Factory guide](docs/factory-enrichment.md).
 
 **“Read-only” describes history preparation and ordinary discussion, not an explicitly authorized Factory run.** Draken still writes its own database when you start a sync, talk, save notes, or mark a snapshot reviewed.
 
@@ -31,8 +31,8 @@ One Node.js server (Express)
     +-- writes ------> ~/.draken/workflows/<repository>/*.dot
     |                  Learned workflow graphs (section 13)
     |
-    +-- starts ------> Factory run: one Pi session on the host,
-    |                  tools in a rootless Docker container (section 13)
+    +-- starts ------> Factory run: one Pi session inside a
+    |                  rootless Docker container (section 13)
     |                  from the Factory page, chat/voice or an Inbox message (section 14)
     |
     +-- manages -----> native ChatGPT voice helper
@@ -411,7 +411,8 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts); choosing the workflow (chat and Inbox) [`select-workflow.ts`](src/factory/select-workflow.ts) |
 | Inbox: messages, pickup, queue and threads | [`src/inbox/`](src/inbox/), page [`client/src/pages/Inbox.tsx`](client/src/pages/Inbox.tsx), shared run view [`RunView.tsx`](client/src/components/RunView.tsx) |
 | Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (first: `inboxManual`, the New message form) |
-| The run itself: container, block-by-block agent session, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`scripts/factory-workspace/agent.cjs`](scripts/factory-workspace/agent.cjs), [`tool.cjs`](scripts/factory-workspace/tool.cjs) |
+| The run itself: images, container, model login, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`host-pi.cjs`](scripts/factory-workspace/host-pi.cjs) |
+| The agent inside the container: pi session, block-by-block graph walk, accounting | [`scripts/factory-workspace/runner.cjs`](scripts/factory-workspace/runner.cjs); the pi version it runs with: [`runtime/factory-pi/`](runtime/factory-pi/) |
 | Call appearance or the public landing page | [`client/src/persona/`](client/src/persona/) or [`site/`](site/), respectively |
 
 Keep checks that control writes on the server, not only in buttons. Keep model prose out of the code that decides whether notes or coverage may change. Keep microphone ownership in the call controller, not the picture component.
@@ -453,7 +454,7 @@ steps ─────────rebuild───────> tasks (pieces of 
 tasks ─────────match─────────> saved workflows (same procedure, different features)
 workflow ──────enrich────────> inputs and guidance, saved once
 workflow ──────learn graph───> blocks + main/optional arrows, saved as a DOT file
-Run ───────────────────────── one Pi session, one block per prompt, tools in Docker
+Run ───────────────────────── one Pi session in Docker, one block per prompt
 ```
 
 - **Learning runs in background preparation** under the same model allowance, cancellation and error recording as summaries. Everything is built from saved records; Factory pages read the database only and start no work.
@@ -461,7 +462,7 @@ Run ───────────────────────── 
 - **Graphs stay stable.** New tasks matched to a workflow are placed into its existing blocks; the graph changes only when they show something new, as a new revision with its reason. **Relearn blocks** rebuilds a graph from its saved tasks.
 - **Repository changes keep workflows current.** A cheap model reads new commits in batches for changes to how work is done, then reads those facts against all workflow steps to find the affected ones; one strong call per affected workflow corrects it at the next preparation (`src/factory/repository-changes.ts`).
 - **Skills.** A pi skill call in history reaches the models as the fact of the call. Blocks list the skills their steps used. A run copies each needed skill into the container: project skills from the repository (`.pi/`, `.claude/`, `.agents/`, `.codex/` skill folders) always; other skills only if pi has them installed, otherwise the run does not start and says which skill is missing.
-- **A run** starts from a committed revision in a rootless Docker container, never your checkout. The host walks the graph: the agent gets one block at a time, can take only the graph's arrows or stop and report why, and outside actions (push, publish, deploy) are offered only when the run allows them. Each block is recorded as a run stage. Networking is normal Docker networking, so a run can reach the network with the credentials you configure.
+- **A run** starts from a committed revision in a rootless Docker container, never your checkout. Pi runs inside that container with its own file and shell tools; it gets only the model provider's current access token, which Draken replaces when pi on the host refreshes it. A small runner in the container walks the graph: the agent gets one block at a time, can take only the graph's arrows or stop and report why, and outside actions (push, publish, deploy) are offered only when the run allows them. Each block is recorded as a run stage. Networking is normal Docker networking, so a run can reach the network with the credentials you configure.
 
 ## 14. Inbox and connectors
 

@@ -26,7 +26,7 @@ Permitted history
   → persist enriched workflow, its graph pointer and its concrete input definitions
   → display saved workflow in Factory
   → user selects it and supplies inputs/ref in Factory, explicitly requests a start in chat/voice, or a connector delivers an Inbox message
-  → ONE host-side Pi session executes the complete workflow through Docker tools
+  → ONE Pi session inside the run's container executes the complete workflow with Pi's own tools
   → record actual results, checks, external outcomes and unresolved blockers
 ```
 
@@ -53,15 +53,20 @@ Permitted history
 | Discovery | Historical procedure, applicability, source support, qualifications and endpoint | Inventing successful outcomes or execution permission |
 | Enrichment | Reusable steps, inputs, checks, review, repair and completion evidence | Per-action executable bindings or invented credentials |
 | Pi execution session | Inspecting current state, choosing commands, completing each block, choosing the next block among the graph's arrows, checking outcomes and reporting blockers | Changing its authorized scope, leaving the graph or claiming success without evidence |
-| Host | Workspace/process lifecycle, tools, configured credentials, source permissions, accounting, cancellation, records, and walking the workflow graph (sending one block at a time and accepting only the graph's arrows) | Reimplementing workflow actions, running commands on the agent's behalf or forcing every workflow through a code-patch/check sequence |
+| Runner in the container | One Pi session, walking the workflow graph (sending one block at a time and accepting only the graph's arrows), the call limit, and recording each model call, block result and the session | Running engineering work on the agent's behalf, Draken services or the database |
+| Host | Workspace/container lifecycle, the run image, configured credentials, keeping the model login current, source permissions, cancellation, and reading the run's saved records | Sending blocks to the model, executing tool calls, proxying the model API, reimplementing workflow actions or forcing every workflow through a code-patch/check sequence |
 | Factory UI | Saved workflows, required inputs, execution settings, Run, progress, results and actionable failures | A second workflow planner or per-action execution architecture |
 | Inbox and connectors | Connectors deliver messages; the Inbox picks them up, selects a workflow, queues and starts the run and keeps each message's thread | Looking for work itself, a second selection path or a separate executor |
 
 ### One session, ordinary tools
 
-One persistent Pi session owns the entire execution, including inspection, implementation, testing, review, repair and delivery blocks. The host sends the blocks one at a time into that same session. Do not introduce one session per block, subagents or parallel agents as a workaround. Preparation is separate from that execution session.
+One persistent Pi session owns the entire execution, including inspection, implementation, testing, review, repair and delivery blocks. The runner in the container sends the blocks one at a time into that same session. Do not introduce one session per block, subagents or parallel agents as a workaround. Preparation is separate from that execution session.
 
-Pi runs on the host; its file and shell tools operate inside the Docker workspace. No host-tool fallback. Ordinary `git`, `gh`, `npm`, `curl` and language clients should be usable when installed in the chosen environment. Do not add custom PR/publish/deploy tools merely to wrap commands the agent can already run.
+Pi runs inside the run's container, next to the checkout, and uses its own read, write, edit and bash tools there. Draken does not forward tool calls and has no host-tool fallback. Ordinary `git`, `gh`, `npm`, `curl` and language clients should be usable when installed in the chosen environment. Do not add custom PR/publish/deploy tools merely to wrap commands the agent can already run.
+
+- **Pi in the image.** Pi is installed from npm into an image built on the environment's image, at the exact version in `runtime/factory-pi` (`npm run factory:pi -- <version>` changes it). That image is built once per base image and Pi version; it is the only build with network access. The base image needs Node 22.19 or newer with npm.
+- **The run's records.** The runner writes model-call accounting, block results and the session straight into folders on the host that are mapped into the container (the run's folder, and its own folder among the Pi sessions), so they exist whatever happens to the container. The container still runs as user 65532; file permission rules (`setfacl`) give that user and Draken's user access to those folders only. Progress events reach the host as lines on the runner's output.
+- **Stopping.** The host asks the runner to stop and removes the container if it has not ended in 15 seconds. Each time a block starts, the host checks that the run is still allowed and stops it if not.
 
 Review belongs in the workflow too. Review by the same session is self-review, not independent review. Existing external review or CI can be used when the workflow calls for it; do not invent an independent reviewer or silently add another agent.
 
@@ -75,7 +80,7 @@ Keep the agreed committed `.draken/environment.json` requirement for image, setu
 
 The selected workflow's stated endpoint and the user's run authorization determine the intended work, within actual user-configured permissions. Historical instructions alone are not authorization. Do not require repeated human approval merely to advance already-authorized steps. Ask only for a real unresolved decision, missing prerequisite or scope change.
 
-Allow workflow tools to use explicitly configured credentials needed for the authorized task. Pi provider credentials remain on the host; do not confuse them with GitHub/npm/deployment credentials the workflow may need. Do not copy arbitrary host secrets, host Git configuration or the Docker socket into the worker. Use a general credential-provisioning mechanism rather than action-specific executors; if its scope or provisioning is undecided, ask instead of inventing a credential platform.
+Allow workflow tools to use explicitly configured credentials needed for the authorized task. Do not confuse them with the model provider's login: the container gets only that provider's current access token (it works for about an hour), as a file in the container's temporary storage. The refresh token stays on the host; Pi on the host refreshes under its own lock, and Draken writes the new access token into running containers. Code in the container can read that access token. Only OAuth sign-in is supported for runs; another kind of login is reported as the specific missing prerequisite. Do not copy arbitrary host secrets, host Git configuration or the Docker socket into the worker. Use a general credential-provisioning mechanism rather than action-specific executors; if its scope or provisioning is undecided, ask instead of inventing a credential platform.
 
 Missing authentication must be reported specifically, such as “GitHub credentials are not configured for this repository,” not “Factory does not support PR creation.” No blanket `publication: false`, “never push,” or “never publish” rule may override an authorized workflow endpoint.
 
@@ -119,7 +124,7 @@ The generic-workflow cleanup removes the publication prohibition, protected-file
 
 Workflow graphs (section 4) are implemented: learning, keeping current with new tasks, hand edits, running by graph and calls between workflows. Fixture tests cover the mechanics; a real-model run through a learned graph to a delivery endpoint still has to be demonstrated separately.
 
-Ordinary Docker networking and preparation-time saved enrichment remain. SDK selection is still separately qualified and automatic restart reconciliation is unfinished. Workflow tools and credentials must actually be configured, and real endpoint proof must be reported separately from fixture tests. No implementation or test can establish that every possible workflow will succeed; the design must not impose action-specific prohibitions or require new code for ordinary workflow steps.
+Ordinary Docker networking and preparation-time saved enrichment remain. The agent runs inside the container with Pi's own tools; a test with real Docker and a stand-in Pi (`tests/factory-agent-live.cjs`) and a test of the runner against the real pinned Pi with scripted model answers (`tests/factory-pi-contract-live.cjs`) cover that path outside CI. Automatic restart reconciliation is unfinished. Workflow tools and credentials must actually be configured, and real endpoint proof must be reported separately from fixture tests. No implementation or test can establish that every possible workflow will succeed; the design must not impose action-specific prohibitions or require new code for ordinary workflow steps.
 
 ## 8. Required implementation review
 
