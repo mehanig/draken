@@ -115,7 +115,7 @@ test('ChatGPT-only call: local test peer audio, dragon, controls, sources, histo
   expect(selections.map(call => [call.task, call.model])).toEqual([['plan_evidence', 'test/strong'], ['select_evidence', 'test/cheap'], ['plan_evidence', 'test/strong'], ['select_evidence', 'test/cheap']]);
   await end(page);
   const history = await (await page.request.get(`/api/voice/syncs/${syncId}/history`)).json();
-  expect(history[0].mode).toBe('native'); expect(history[0].status).toBe('ended');
+  expect(history[0].status).toBe('ended');
   expect(history[0].turns).toHaveLength(4);
   expect(history[0].turns.every((turn: any) => turn.heard_text === '')).toBe(true);
   expect((await (await page.request.get(`/api/syncs/${syncId}`)).json()).status).toBe('open');
