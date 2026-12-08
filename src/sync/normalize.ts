@@ -37,6 +37,11 @@ export function compactSkillCall(text: string): string {
   return `Used skill "${match[1]}" (${match[2]}). Its instructions are omitted here.${rest ? `\n${rest}` : ''}`;
 }
 
+/** Text for a field another program wrote. Text, numbers and true/false are kept; anything else, such as an object
+ * or a list, becomes the fallback. Turning an arbitrary object into text can throw, so it is never attempted. */
+export const plainText = (value: unknown, fallback = ''): string =>
+  typeof value === 'string' ? value || fallback : typeof value === 'number' || typeof value === 'boolean' ? String(value) : fallback;
+
 export type NormalizationVersion = 1 | 2;
 /** Version 1 is read-only compatibility for existing evidence, never new imports.
  * Keep these recipes stable: pointers must reconstruct exactly their old view.
@@ -68,7 +73,7 @@ function contentText(content: unknown, version: NormalizationVersion): string {
         const value = args[key];
         if (typeof value === 'string') selected[key] = cleanText(value, 1200, version);
       }
-      blocks.push(`Tool requested: ${String(block.name)} ${JSON.stringify(selected)}`);
+      blocks.push(`Tool requested: ${plainText(block.name, 'unknown')} ${JSON.stringify(selected)}`);
     }
   }
   return cleanText(blocks.join('\n'), 6000, version);
@@ -95,17 +100,17 @@ export function normalizeEntry(entry: PiRecord | null | undefined, version: Norm
   let isActivity = false;
   if (type === 'message' && entry.message) {
     const message = entry.message;
-    role = String(message.role || 'unknown');
+    role = plainText(message.role, 'unknown');
     if (['user', 'assistant', 'toolResult', 'custom'].includes(role)) {
       text = contentText(message.content, version);
       if (role === 'toolResult' && text) {
-        text = `Tool result (${String(message.toolName || 'unknown')}; ${message.isError ? 'error' : 'not flagged as error'}):\n${text}`;
+        text = `Tool result (${plainText(message.toolName, 'unknown')}; ${message.isError ? 'error' : 'not flagged as error'}):\n${text}`;
       }
       if (role === 'assistant' && ['error', 'aborted', 'length'].includes(message.stopReason as string)) {
         text += `\n[Assistant stop reason: ${message.stopReason}]`;
       }
     } else if (role === 'bashExecution' && !message.excludeFromContext) {
-      text = cleanText(`Command: ${message.command || ''}\nExit code: ${message.exitCode ?? 'unknown'}\n${message.output || ''}`, 6000, version);
+      text = cleanText(`Command: ${plainText(message.command)}\nExit code: ${plainText(message.exitCode, 'unknown')}\n${plainText(message.output)}`, 6000, version);
     }
     isActivity = Boolean(text);
   } else if (type === 'custom_message') {

@@ -1,6 +1,6 @@
 import type { AgentKind } from '../types';
 import type { PointerRecord } from '../sync/jsonl';
-import { cleanText, digest, normalizeEntry, type NormalizedEntry, type NormalizationVersion } from '../sync/normalize';
+import { cleanText, digest, normalizeEntry, plainText, type NormalizedEntry, type NormalizationVersion } from '../sync/normalize';
 import { sessionId, type SourceIdentity } from './registry';
 import type { ClaudeRecord, CodexRecord, ContentPart, PiRecord } from './records';
 
@@ -80,7 +80,7 @@ export function normalizeSource(source: SourceIdentity, record: PointerRecord, v
     if (r.sessionId !== undefined && r.sessionId !== source.external_id.split('/')[0]) throw new Error('Mixed Claude session identities; scan stopped rather than guessing fork attribution');
     const parentId = typeof r.parentUuid === 'string' ? r.parentUuid : typeof r.logicalParentUuid === 'string' ? r.logicalParentUuid : null;
     if (r.type === 'system' && r.subtype === 'compact_boundary' && !parentId) throw new Error('Claude compaction boundary has no verified history link');
-    value = { id: r.uuid, parentId, timestamp: typeof r.timestamp === 'string' ? r.timestamp : '', type: String(r.type || 'metadata') };
+    value = { id: r.uuid, parentId, timestamp: typeof r.timestamp === 'string' ? r.timestamp : '', type: plainText(r.type, 'metadata') };
     if (['user', 'assistant'].includes(r.type as string) && r.message) {
       if (r.isCompactSummary === true) { value.type = 'compaction'; value.summary = textBlocks(r.message.content); }
       else if (r.isMeta !== true) {
@@ -90,7 +90,7 @@ export function normalizeSource(source: SourceIdentity, record: PointerRecord, v
         for (const part of parts) {
           if (part?.type === 'text' && typeof part.text === 'string') { blocks.push(part); ordinary++; }
           else if (part?.type === 'tool_use') { blocks.push(tool(part.name, part.input)); ordinary++; }
-          else if (part?.type === 'tool_result') { blocks.push({ type: 'text', text: `Tool result (${cleanText(String(part.tool_use_id || 'unknown'), 150)}; ${part.is_error === true ? 'error' : 'not flagged as error'}):\n${textBlocks(part.content)}` }); results++; }
+          else if (part?.type === 'tool_result') { blocks.push({ type: 'text', text: `Tool result (${cleanText(plainText(part.tool_use_id, 'unknown'), 150)}; ${part.is_error === true ? 'error' : 'not flagged as error'}):\n${textBlocks(part.content)}` }); results++; }
         }
         value.type = 'message'; value.message = { role: results && !ordinary ? 'toolResult' : r.type, content: blocks, toolName: 'Claude tool output', stopReason: ['max_tokens', 'model_context_window_exceeded'].includes(r.message.stop_reason as string) ? 'length' : undefined };
       }

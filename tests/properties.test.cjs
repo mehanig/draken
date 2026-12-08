@@ -96,7 +96,13 @@ test('any parsed session record normalizes to nothing or to a stable entry, neve
     assert.ok(entry.text.length <= 6000 + '\n[excerpt truncated]'.length);
     assert.match(entry.event_key, /^[a-f0-9]{64}$/);
     assert.deepEqual(normalizeEntry(JSON.parse(JSON.stringify(record)), version), entry, 'the same record always gives the same entry');
-  }), runs);
+  }), { ...runs, examples: [
+    // Found by this test in CI: an object where text was expected, whose own "toString" is not a function.
+    [{ id: ' ', type: 'message', message: { role: { toString: [] } } }, 1],
+    [{ id: 'a', type: 'message', message: { role: 'toolResult', content: 'x', toolName: { toString: 1 } } }, 2],
+    [{ id: 'b', type: 'message', message: { role: 'bashExecution', command: { valueOf: 1, toString: 1 }, exitCode: { toString: [] }, output: [] } }, 2],
+    [{ id: 'c', type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', name: { toString: null } }] } }, 2],
+  ] });
   assert.ok(entries > 0, 'the generator must produce some entries');
 });
 
