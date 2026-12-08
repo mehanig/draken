@@ -9,7 +9,7 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [ ] 1. Protect `master` and require the `Application qualification` check. This is a GitHub setting, not code.
 - [x] 2. Turn on `noImplicitOverride`, `noFallthroughCasesInSwitch` and `noImplicitReturns` on server and client.
 - [x] 3. Add `.nvmrc` and Dependabot for npm and actions. Pin actions to commits.
-- [ ] 4. Add a PR template (done). Reconcile the `ACCEPTANCE.md` and `AGENTS.md` wording on re-verifying originals (open: needs a product decision).
+- [x] 4. Add a PR template. Reconcile `ACCEPTANCE.md` with `AGENTS.md`: decided that records already processed are not re-verified, and the acceptance checklist now says so.
 - [x] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
 - [x] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. `npm run lint` fails if the `any` warning count rises above 109; lower that number as item 11 removes casts. All 23 empty `catch {}` blocks turned out to be deliberate fallbacks and now carry a comment saying what the fallback is.
 - [ ] 7. Add a test that hashes each prompt and fails when the text changed but its version did not.
@@ -24,6 +24,7 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [ ] 16. Split `src/sync/tree.ts` into grouping, caching and model-call parts.
 - [ ] 17. Run Stryker on `src/evidence` and `src/workflow-learning`, by hand.
 - [ ] 18. Add a test that tries every ordering of start, crash and takeover for server and tray ownership.
+- [ ] 19. Follow the item 4 decision through. `SOURCES.md`, `ARCHITECTURE.md` and `MEMORY.md` still describe hash verification on every read, and `src/db/evidence.ts` still compares hashes when it reads a saved pointer. Decide which reads are first-time preparation (keep the check) and which are saved-result reads (remove it), then update code, tests and docs together.
 
 Not recommended: TLA+, Lean, Z3, tracing, feature flags.
 
@@ -106,4 +107,4 @@ Have: `AGENTS.md`, `ACCEPTANCE.md`, `docs/factory-plan.md`.
 Missing:
 - Rules that a tool could decide are still prose: "CI must pass" (branch protection), "no hidden errors" (lint).
 - The dead-code rule is partly judgment, because Knip cannot see exports whose only callers are tests.
-- `ACCEPTANCE.md` says changing a frozen original "fails visibly"; `AGENTS.md` says not to re-verify processed records. These need one agreed wording.
+- `ACCEPTANCE.md` said changing a frozen original "fails visibly"; `AGENTS.md` says not to re-verify processed records. Decided in favour of `AGENTS.md`; other docs and the read path still need to follow (item 19).
