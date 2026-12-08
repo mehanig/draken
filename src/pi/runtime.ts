@@ -113,7 +113,7 @@ async function diagnose(): Promise<PiSetupStatus> {
         const value = JSON.parse(check.text);
         if (check.code === 0 && value.status === 'ready') state = 'configured';
         else if (check.code === 1 && value.status === 'not_ready' && value.reason === 'credentials_not_configured') state = 'needs_login';
-      } catch {}
+      } catch { /* unreadable check output keeps the default state */ }
       result.models.push({ model, state });
     }
     result.state = result.models.every(model => model.state === 'configured') ? 'configured' : result.models.some(model => model.state === 'unavailable') ? 'error' : 'needs_login';

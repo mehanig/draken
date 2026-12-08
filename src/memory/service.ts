@@ -95,7 +95,7 @@ function request<T>(method: string, args: Record<string, unknown> = {}, signal?:
   if (shuttingDown) return Promise.reject(new HttpError(503, 'Draken is stopping. No new history work can start.'));
   if (signal?.aborted) return Promise.reject(cancelled());
   const roots = JSON.stringify(getSourceRoots());
-  if (directory !== getDataDir() || sessionRoot !== roots) { stopHistory(); directory = getDataDir(); sessionRoot = roots; }
+  if (directory !== getDataDir() || sessionRoot !== roots) { void stopHistory(); directory = getDataDir(); sessionRoot = roots; }
   if (background && (active || queue.length || retiring.size)) return Promise.reject(cancelled());
   if (!background && active?.background) { settle(active, cancelled()); retire(); }
   if (queue.length >= 8) return Promise.reject(new HttpError(429, 'Too many history requests. Try again shortly.'));

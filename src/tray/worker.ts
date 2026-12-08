@@ -26,7 +26,7 @@ export async function runTrayWorker(helperFactory = nativeTray, checkDesktop = a
       if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) return;
       fd = fs.openSync(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0), 0o600);
       fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, message.slice(0, 2000) + '\n');
-    } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+    } catch { /* nowhere else to report a failure to write the error log */ } finally { if (fd !== undefined) fs.closeSync(fd); }
   };
   let view: TrayView = { phase: 'starting', title: 'Draken — Starting tray', detail: 'Checking the server', canOpen: false, canStart: false, canStop: false, owned: false };
   let quit = false;
@@ -41,7 +41,7 @@ export async function runTrayWorker(helperFactory = nativeTray, checkDesktop = a
     quitting = (async () => {
       if (controller && !await controller.close()) { errorLog('Owned server shutdown was not confirmed. No replacement was started.'); return; }
       clearInterval(heartbeat); clearInterval(poll); quit = true;
-      try { publish(); } catch {}
+      try { publish(); } catch { /* quitting continues even if the final status cannot be published */ }
       await helper?.close();
       try { await release?.(); } catch { errorLog('Tray lock release could not be confirmed; stale-lock recovery remains available.'); }
       release = undefined;

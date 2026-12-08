@@ -287,7 +287,7 @@ export function initSchema(database: Database.Database): void {
             AND briefing!='' AND compression_complete=1 AND snapshot_at<=?`).run(marker.before, marker.before);
         }
       }
-    } catch {}
+    } catch { /* an unreadable search index leaves these conversations without a cutoff */ }
     finally { memory?.close(); }
   }
   migratePointers(database); migrateSnapshotPointers(database); migrateAgents(database);
