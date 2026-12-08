@@ -13,8 +13,8 @@ const failuresThroughLog = {
   selector: "CallExpression[callee.object.name='console'][callee.property.name='error']",
   message: 'Report a failure with logFailure from src/log.ts, so it also reaches errors.jsonl. console.error is for start-up and command-line messages in server.ts and cli.ts.',
 };
-/** Files that read databases written by earlier releases; their untyped casts are left as they are. */
-const oldFormats = ['src/db/pointer-migration.ts', 'src/db/snapshot-pointers.ts', 'src/db/agent-migration.ts', 'src/memory/storage.ts', 'src/voice/legacy-history.ts'];
+/** Reads call records of the removed local-speech voice; its untyped casts are left as they are. */
+const oldFormats = ['src/voice/legacy-history.ts'];
 
 export default tseslint.config({ ignores: ['.test-artifacts/'] }, {
   files: ['src/**/*.ts', 'client/src/**/*.{ts,tsx}'],

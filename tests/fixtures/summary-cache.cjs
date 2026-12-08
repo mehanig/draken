@@ -5,7 +5,6 @@ const records = [
 ];
 const output = { observations: [{ topic: '/synthetic/cache-compatibility', state: 'reported_done', summary: 'Export tests passed. Deployment remains unverified.', evidence: ['Kbd8690d6c4ca08746d8a'] }], limitations: [] };
 const caches = [
-  { version: 'sync-tree-v1', model: 'test/cheap', key: '9ec777e10fa8c90140c6f71b7020bc64fbcf5abf25127fdc959d8a2e50f76475' },
   { version: 'sync-tree-v2-short-labels', model: 'openai/gpt-6-luna', key: 'd07b4eae4024a7ee3da561fc4b66e675534b6c1a62a18bf573fbd4f6b8d33f53' },
 ];
 module.exports = { records, output, caches };

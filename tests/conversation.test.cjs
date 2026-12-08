@@ -249,7 +249,7 @@ test('upgrade seeds user activity only and preserves previously used chat prepar
   const db = new Database(':memory:');
   try {
     initSchema(db);
-    db.exec('ALTER TABLE syncs DROP COLUMN conversation_last_user_at; ALTER TABLE syncs DROP COLUMN conversation_ended_at; ALTER TABLE syncs DROP COLUMN conversation_before;');
+    db.exec('ALTER TABLE syncs DROP COLUMN conversation_last_user_at; ALTER TABLE syncs DROP COLUMN conversation_ended_at; ALTER TABLE syncs DROP COLUMN conversation_before; PRAGMA user_version=0;'); // as saved by a release before these columns and before schema numbers
     db.prepare("INSERT INTO syncs(id,created_at,snapshot_at,briefing,compression_complete) VALUES (1,'2026-01-01','2026-01-01','Initial briefing',1)").run();
     db.prepare("INSERT INTO sync_messages(sync_id,role,content,created_at) VALUES (1,'user','Question','2026-01-02'),(1,'assistant','Reply','2026-01-05')").run();
     db.prepare("INSERT INTO live_calls(id,sync_id,started_at) VALUES ('call',1,'2026-01-03')").run();

@@ -33,7 +33,7 @@ for(const ready of [true,false])test(`legacy ${ready?'ready':'cancelled'} automa
  else getDb().prepare("INSERT INTO sync_runs(sync_id,status,summary_model,final_model,max_invocations,total_entries,started_at,completed_at) VALUES (?,'cancelled','test/cheap','test/strong',10,64,?,?)").run(legacy.id,'2026-01-01','2026-01-01');
  const save=getDb().prepare('INSERT OR REPLACE INTO sync_settings(key,value) VALUES (?,?)');
  save.run('auto_prepare_conversations','true');save.run('auto_preparing_sync',String(legacy.id));save.run('auto_briefing_failed','Legacy provider failure');
- const before=history();closeDb();assert.equal(autoIndexSettings().enabled,true);assert.deepEqual(history(),before);
+ getDb().pragma('user_version=0');/* as saved by a release before schema numbers */const before=history();closeDb();assert.equal(autoIndexSettings().enabled,true);assert.deepEqual(history(),before);
  for(const key of ['auto_prepare_conversations','auto_preparing_sync','auto_briefing_failed'])assert.equal(getDb().prepare('SELECT value FROM sync_settings WHERE key=?').get(key),undefined);
  t.mock.timers.enable({apis:['setInterval']});
  try{

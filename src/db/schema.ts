@@ -2,9 +2,6 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import { getDataDir } from '../data-dir';
 import fs from 'fs';
-import { entryTable, migratePointers } from './pointer-migration';
-import { migrateSnapshotPointers } from './snapshot-pointers';
-import { renameAgentTables, migrateAgents } from './agent-migration';
 import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
 import { oneOf, SYNC_STATUSES } from './statuses';
@@ -27,12 +24,37 @@ export function getDb(): Database.Database {
   return db;
 }
 
+/** Schema changes in order. A database records how many it has had in SQLite's user_version, and each start runs
+ * only the ones it lacks. To change the schema, append a function here; never edit one that has been released. */
+const MIGRATIONS: ((database: Database.Database) => void)[] = [
+  baseline,
+];
+
 export function initSchema(database: Database.Database): void {
   database.transaction(() => {
+    const version = database.pragma('user_version', { simple: true }) as number;
+    if (version > MIGRATIONS.length) throw new Error('This database was written by a newer Draken release. Install that release or a newer one; nothing was changed.');
+    for (const migrate of MIGRATIONS.slice(version)) migrate(database);
+    if (version !== MIGRATIONS.length) database.pragma(`user_version = ${MIGRATIONS.length}`);
+  })();
+}
+
+/** How session records are stored (pointers, not copies) and how sources are named, as every release since 0.2.0 writes them. */
+const STORAGE = 'pointer-v2', SOURCES = 'agents-v1';
+
+/** 1: a new database, or any database last opened by 0.2.0 to 0.18.0, becomes the 0.18.0 schema. Each step looks at
+ * what is there, because those releases never recorded a schema number. */
+function baseline(database: Database.Database): void {
   const fresh = !database.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").get();
-  renameAgentTables(database);
-  const pointerOnly = database.prepare("SELECT 1 FROM sqlite_schema WHERE name='sync_settings'").get()
-    && (database.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get() as Setting | undefined)?.value === 'pointer-v2';
+  // Only this application's own session tables matter here. Tables left by other programs, or by the 0.1 task
+  // dashboard, are kept untouched and do not make a database "old".
+  const has = (name: string) => Boolean(database.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name));
+  const setting = (key: string) => has('sync_settings') ? (database.prepare('SELECT value FROM sync_settings WHERE key=?').get(key) as Setting | undefined)?.value : undefined;
+  const storage = setting('storage_schema'), sources = setting('source_schema'), sessions = has('agent_sessions') || has('agent_entries');
+  if (has('pi_sessions') || has('pi_entries') || (sessions && (storage === undefined || storage === 'pointer-v1' || sources === undefined))) {
+    throw new Error('This database is from a development build older than Draken 0.2.0. Open it once with Draken 0.18.0 to convert it, then upgrade. Nothing was changed.');
+  }
+  if ((storage !== undefined && storage !== STORAGE) || (sources !== undefined && sources !== SOURCES)) throw new Error('Unknown storage version; existing data was not changed.');
   database.exec(`
     CREATE TABLE IF NOT EXISTS sync_settings (
       key TEXT PRIMARY KEY,
@@ -50,10 +72,28 @@ export function initSchema(database: Database.Database): void {
       byte_offset INTEGER NOT NULL DEFAULT 0,
       boundary_hash TEXT NOT NULL DEFAULT '',
       prefix_hash TEXT NOT NULL DEFAULT '',
-      leaf_id TEXT
+      leaf_id TEXT,
+      agent TEXT NOT NULL DEFAULT 'pi',
+      external_id TEXT
     );
-    ${pointerOnly ? '' : 'CREATE TABLE IF NOT EXISTS retained_text (key TEXT PRIMARY KEY, text TEXT NOT NULL);'}
-    ${entryTable('agent_entries', !pointerOnly)};
+    CREATE UNIQUE INDEX IF NOT EXISTS agent_sessions_identity ON agent_sessions(agent,external_id);
+    CREATE TABLE IF NOT EXISTS agent_sources(id TEXT PRIMARY KEY, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+    INSERT OR IGNORE INTO agent_sources VALUES('pi',1),('codex',0),('claude',0);
+    INSERT OR IGNORE INTO sync_settings VALUES('storage_schema','${STORAGE}'),('source_schema','${SOURCES}');
+    CREATE TABLE IF NOT EXISTS agent_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id TEXT NOT NULL REFERENCES agent_sessions(id),
+      entry_id TEXT NOT NULL, parent_id TEXT, timestamp TEXT NOT NULL,
+      type TEXT NOT NULL, role TEXT NOT NULL, event_key TEXT NOT NULL,
+      is_activity INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 0,
+      present INTEGER NOT NULL DEFAULT 1, target_id TEXT,
+      record_offset INTEGER, record_bytes INTEGER, record_hash TEXT,
+      text_length INTEGER NOT NULL DEFAULT 0, replacement_length INTEGER NOT NULL DEFAULT 0,
+      effective_length INTEGER NOT NULL DEFAULT 0, effective_id INTEGER,
+      normalization INTEGER NOT NULL DEFAULT 2,
+      parser_version INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(session_id,entry_id)
+    );
     CREATE INDEX IF NOT EXISTS agent_entries_pending ON agent_entries(active, is_activity, present);
     CREATE INDEX IF NOT EXISTS agent_entries_event ON agent_entries(event_key);
     CREATE TABLE IF NOT EXISTS syncs (
@@ -292,7 +332,6 @@ export function initSchema(database: Database.Database): void {
     } catch { /* an unreadable search index leaves these conversations without a cutoff */ }
     finally { memory?.close(); }
   }
-  migratePointers(database); migrateSnapshotPointers(database); migrateAgents(database);
   initProcessSchema(database);
   initInboxSchema(database);
   const sessionColumns = new Set((database.prepare('PRAGMA table_info(agent_sessions)').all() as { name: string }[]).map(column => column.name));
@@ -307,7 +346,6 @@ export function initSchema(database: Database.Database): void {
   database.exec(`INSERT OR IGNORE INTO sync_settings(key,value)
     SELECT 'auto_index',value FROM sync_settings WHERE key='auto_prepare_conversations';
     DELETE FROM sync_settings WHERE key IN ('auto_prepare_conversations','auto_preparing_sync','auto_briefing_failed');`);
-  })();
 }
 
 export function closeDb(): void {

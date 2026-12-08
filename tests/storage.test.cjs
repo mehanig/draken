@@ -8,11 +8,10 @@ const { EntryReader } = require('../dist/sync/source-files');
 const { fileRecords } = require('../dist/sync/jsonl');
 const { normalizeEntry, digest } = require('../dist/sync/normalize');
 const { EvidenceReader } = require('../dist/db/evidence');
-const { migratePointers } = require('../dist/db/pointer-migration');
 const { historySources } = require('../dist/memory/sources');
 const { HistoryIndex } = require('../dist/memory/index');
 const store = require('../dist/sync/store');
-const { legacyEntries, legacyIndex } = require('./fixtures/legacy-storage.cjs');
+const { seedIndex } = require('./fixtures/search-index.cjs');
 let root, db, caches;
 const at = '2020-01-01T00:00:00.000Z';
 const event = (id, parentId, text) => ({ type: 'message', id, parentId, timestamp: at, message: { role: 'assistant', content: text } });
@@ -31,22 +30,6 @@ function read(id) { const reader = new EntryReader(db); try { return reader.effe
 function model() { return { fingerprint: 'synthetic-pointer-v1', calls: 0, ready: () => true, setup: async () => {}, async embed() { this.calls++; const v = new Float32Array(384); v[0] = 1; return v; } }; }
 function cache() { const value = new Database(':memory:'); caches.push(value); return value; }
 function thaw(value) { const reader = new EvidenceReader(db); try { return reader.read(value); } finally { reader.close(); } }
-function downgrade() {
-  const rows = db.prepare('SELECT * FROM agent_entries ORDER BY id').all();
-  const values = rows.map(row => {
-    const session = db.prepare('SELECT path FROM agent_sessions WHERE id=?').get(row.session_id), fd = fs.openSync(session.path, 'r');
-    let normalized;
-    try { for (const record of fileRecords(fd, fs.fstatSync(fd).size)) if (record.value?.id === row.entry_id) normalized = normalizeEntry(record.value, row.normalization || 2); }
-    finally { fs.closeSync(fd); }
-    return { ...row, text: normalized.text, replacement: normalized.replacement, effective_text: read(row.id) };
-  });
-  for (const row of db.prepare('SELECT * FROM sync_items').all()) db.prepare('UPDATE sync_items SET evidence_json=? WHERE sync_id=? AND event_key=?').run(JSON.stringify(thaw(row.evidence_json)), row.sync_id, row.event_key);
-  for (const row of db.prepare('SELECT id,context_json FROM syncs').all()) db.prepare('UPDATE syncs SET context_json=? WHERE id=?').run(JSON.stringify(JSON.parse(row.context_json).map(thaw)), row.id);
-  legacyEntries(db);
-  for (const row of values) db.prepare(`INSERT INTO agent_entries(id,session_id,entry_id,parent_id,timestamp,type,role,text,effective_text,event_key,is_activity,active,present,target_id,replacement)
-    VALUES(@id,@session_id,@entry_id,@parent_id,@timestamp,@type,@role,@text,@effective_text,@event_key,@is_activity,@active,@present,@target_id,@replacement)`).run(row);
-  db.exec('DELETE FROM retained_text'); return values;
-}
 
 test('live entries and frozen evidence contain only verified pointers; unavailable sources are explicit', async () => {
   const s = source([event('one', null, 'Unicode 🐉: deployment NOT checked.')]); await scanSessions();
@@ -97,70 +80,7 @@ test('source resolution refuses outside-root paths and changed headers, and hand
   try { assert.throws(() => reader.effective(row.id), /unavailable/); assert.throws(() => reader.effective(row.id), /unavailable/); } finally { reader.close(); }
 });
 
-test('canonical migration preserves projections, immutable evidence, notes, coverage, references and sequences; rerun is inert', async () => {
-  const s = source([event('one', null, 'Original task'), event('two', 'one', 'Original claim'),
-    { type: 'context_edit', id: 'edit', parentId: 'two', targetId: 'two', replacement: 'Correction: NOT tested.', timestamp: at }]);
-  await scanSessions(); const first = store.startSync(); store.saveNotes(first.id, 'Explicit decision', 'Still unresolved');
-  const before = store.getSync(first.id), history = [...historySources(db)], bytes = fs.readFileSync(s.file);
-  const old = downgrade(); db.prepare("UPDATE sqlite_sequence SET seq=101 WHERE name='agent_entries'").run();
-  initSchema(db);
-  assert.deepEqual(store.getSync(first.id), before); assert.deepEqual([...historySources(db)], history);
-  assert.equal(db.prepare("SELECT seq FROM sqlite_sequence WHERE name='agent_entries'").get().seq, 101);
-  for (const row of old) assert.equal(read(row.id), row.effective_text);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM agent_entries WHERE record_hash IS NOT NULL').get().n, old.length);
-  assert.deepEqual(fs.readFileSync(s.file), bytes);
-  const state = JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-  initSchema(db); assert.equal(JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), state);
-  assert.deepEqual(db.pragma('foreign_key_check'), []); assert.equal(db.pragma('integrity_check', { simple: true }), 'ok');
-});
-
-test('missing or changed legacy originals stop conversion without deleting their existing evidence', async () => {
-  const a = source([event('a', null, 'Keep missing-source text')], 'alpha');
-  const b = source([event('b', null, 'Keep pre-rewrite text')], 'beta'); await scanSessions(); const old = downgrade();
-  fs.unlinkSync(a.file); fs.writeFileSync(b.file, fs.readFileSync(b.file, 'utf8').replace('pre-rewrite', 'new-rewrite'));
-  assert.throws(() => initSchema(db), /Pointer migration stopped/);
-  for (const row of old) assert.equal(db.prepare('SELECT effective_text FROM agent_entries WHERE id=?').get(row.id).effective_text, row.effective_text);
-  assert.ok(db.pragma('table_info(agent_entries)').some(column => column.name === 'text'));
-});
-
-test('a failed canonical conversion rolls back the schema and all representation writes', async () => {
-  source([event('one', null, 'Keep evidence')]); await scanSessions(); const first = store.startSync(); downgrade();
-  db.prepare('UPDATE syncs SET context_json=? WHERE id=?').run('[{"ref":"broken"}]', first.id);
-  const before = JSON.stringify(['agent_entries', 'retained_text', 'sync_items', 'syncs', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-  assert.throws(() => initSchema(db), /content reference/);
-  assert.equal(JSON.stringify(['agent_entries', 'retained_text', 'sync_items', 'syncs', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), before);
-  assert.ok(db.pragma('table_info(agent_entries)').some(row => row.name === 'text'));
-  db.prepare('UPDATE syncs SET context_json=? WHERE id=?').run('[]', first.id); initSchema(db); assert.equal(store.getSync(first.id).items[0].text, 'Keep evidence');
-});
-
-test('search migration keeps every compatible vector byte and FTS occurrence, without inference; shared vectors retain scopes', async () => {
-  source([event('one', null, 'Deployment was NOT checked.')], 'alpha'); source([event('one', null, 'Deployment was NOT checked.')], 'beta'); await scanSessions();
-  const s = store.startSync(), modern = cache(), embedder = model(), index = new HistoryIndex(modern, db, embedder); await index.prepare();
-  const records = [...historySources(db)], chunks = modern.prepare('SELECT * FROM chunks').all(), embeddings = modern.prepare('SELECT * FROM embedding_cache').all();
-  assert.ok(chunks.length > embeddings.length);
-  const old = cache(); legacyIndex(old, records, chunks, embeddings, embedder.fingerprint);
-  old.prepare("INSERT INTO meta VALUES('covered-tails-removed','1')").run();
-  old.prepare('INSERT INTO embedding_cache VALUES(?,?)').run('cache-only-retained', embeddings[0].embedding);
-  const before = old.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all();
-  const words = old.prepare("SELECT rowid,bm25(words) score FROM words WHERE words MATCH 'checked' ORDER BY rowid").all();
-  const canonical = JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-  const calls = embedder.calls, restored = new HistoryIndex(old, db, embedder);
-  assert.equal(embedder.calls, calls); assert.deepEqual(old.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(), before);
-  assert.deepEqual(old.prepare("SELECT rowid,bm25(words) score FROM words WHERE words MATCH 'checked' ORDER BY rowid").all(), words);
-  assert.equal(old.prepare("SELECT type FROM sqlite_schema WHERE name='embedding_cache'").get().type, 'view');
-  assert.equal(old.prepare('SELECT COUNT(*) n FROM passage_vectors').get().n, before.length);
-  assert.ok(old.prepare('SELECT json FROM records').all().every(row => !('text' in JSON.parse(row.json))));
-  old.prepare("INSERT INTO words(words,rank) VALUES('integrity-check',1)").run();
-  for (const scope of [{ session_id: 'alpha' }, { session_id: 'beta' }, { sync_id: s.id }]) {
-    const result = await restored.search({ question: 'checked', ...scope }); assert.ok(result.results.length);
-    for (const row of result.results) for (const [key, value] of Object.entries(scope)) assert.equal(row[key], value);
-  }
-  assert.equal(embedder.calls, calls + 3, 'only three query vectors, no passage re-embedding');
-  assert.equal(JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), canonical);
-  assert.deepEqual(old.pragma('foreign_key_check'), []);
-});
-
-test('frozen historical search windows survive migration, ordinary preparation and prepared-only lookup without re-embedding', async () => {
+test('saved search vectors are reused by ordinary preparation and prepared-only lookup without re-embedding', async () => {
   const { fingerprint, records: frozenRecords, chunks: frozenChunks } = require('./fixtures/search-cache.cjs');
   const { sourceEntry } = require('./fixtures/source-entry.cjs');
   for (const chunk of frozenChunks) {
@@ -178,9 +98,9 @@ test('frozen historical search windows survive migration, ordinary preparation a
   const old = cache(), embeddings = frozenChunks.map(chunk => ({ hash: chunk.hash, embedding: Buffer.from(chunk.bytes, 'hex') }));
   const chunks = frozenChunks.map((chunk, i) => ({ ...chunk, id: i + 1, embedded: 1,
     ref: records.find(record => record.session_id === chunk.session).ref }));
-  legacyIndex(old, records, chunks, embeddings, fingerprint);
+  seedIndex(old, records, chunks.filter(chunk => chunk.keep), embeddings, fingerprint);
   const bytes = () => old.prepare('SELECT hash,lower(hex(embedding)) bytes FROM embedding_cache ORDER BY hash').all();
-  const expectedBytes = frozenChunks.map(({ hash, bytes }) => ({ hash, bytes })).sort((a, b) => a.hash.localeCompare(b.hash));
+  const expectedBytes = frozenChunks.filter(chunk => chunk.keep).map(({ hash, bytes }) => ({ hash, bytes })).sort((a, b) => a.hash.localeCompare(b.hash));
   const links = () => old.prepare('SELECT ref,offset,hash,embedded FROM chunks ORDER BY ref,offset').all();
   const expectedLinks = sources => sources.flatMap(record => frozenChunks
     .filter(chunk => chunk.keep && chunk.session === record.session_id)
@@ -194,7 +114,7 @@ test('frozen historical search windows survive migration, ordinary preparation a
     } };
   const restored = new HistoryIndex(old, db, embedder);
   assert.equal(queries, 0);
-  assert.deepEqual(bytes(), expectedBytes, 'including the now-unlinked covered-tail vector');
+  assert.deepEqual(bytes(), expectedBytes);
   assert.deepEqual(links(), expectedLinks(records));
   assert.deepEqual(old.prepare('SELECT id FROM chunks ORDER BY id').all().map(row => row.id), [1, 2, 4, 5]);
   assert.equal(old.prepare("SELECT COUNT(*) n FROM words WHERE words MATCH 'Frozen'").get().n, 4);
@@ -244,20 +164,6 @@ test('frozen historical search windows survive migration, ordinary preparation a
   assert.deepEqual(old.pragma('foreign_key_check'), []);
 });
 
-test('conflicting existing vectors abort atomically rather than silently replacing cached embeddings', async () => {
-  source([event('one', null, 'Synthetic claim')]); await scanSessions();
-  const modern = cache(), embedder = model(), index = new HistoryIndex(modern, db, embedder); await index.prepare();
-  const old = cache(), records = [...historySources(db)], chunks = modern.prepare('SELECT * FROM chunks').all(), embeddings = modern.prepare('SELECT * FROM embedding_cache').all();
-  legacyIndex(old, records, chunks, embeddings, embedder.fingerprint);
-  const wrong = new Float32Array(384); wrong[1] = 1; old.prepare('UPDATE embedding_cache SET embedding=?').run(Buffer.from(wrong.buffer));
-  assert.throws(() => new HistoryIndex(old, db, embedder), /embeddings disagree/);
-  assert.equal(old.prepare("SELECT value FROM meta WHERE key='schema'").get().value, 'history-index-v1');
-  assert.equal(old.prepare("SELECT type FROM sqlite_schema WHERE name='chunks'").get().type, 'table');
-  assert.equal(old.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='passages'").get().n, 0);
-  old.prepare('UPDATE embedding_cache SET embedding=?').run(embeddings[0].embedding);
-  new HistoryIndex(old, db, embedder); assert.equal(old.prepare('SELECT COUNT(*) n FROM passage_vectors').get().n, 1);
-});
-
 test('context-edit pointers verify both the target attribution and replacement record', async () => {
   const s = source([event('one', null, 'Original attribution'), { type: 'context_edit', id: 'edit', parentId: 'one', targetId: 'one', replacement: 'Corrected statement', timestamp: at }]);
   await scanSessions(); const row = db.prepare("SELECT id FROM agent_entries WHERE entry_id='one'").get(), bytes = fs.readFileSync(s.file, 'utf8');
@@ -265,19 +171,26 @@ test('context-edit pointers verify both the target attribution and replacement r
   fs.writeFileSync(s.file, bytes.replace('Original attribution', 'Modified attribution')); assert.throws(() => read(row.id), /unavailable/);
   fs.writeFileSync(s.file, bytes.replace('Corrected statement', 'Different statement')); assert.throws(() => read(row.id), /unavailable/);
   fs.writeFileSync(s.file, bytes); assert.equal(read(row.id), 'Corrected statement');
-  downgrade(); initSchema(db); assert.ok(db.prepare("SELECT effective_id FROM agent_entries WHERE entry_id='one'").get().effective_id);
-  assert.ok(!db.pragma('table_info(agent_entries)').some(column => column.name === 'effective_legacy_ref'));
+  assert.ok(db.prepare("SELECT effective_id FROM agent_entries WHERE entry_id='one'").get().effective_id);
 });
 
-test('unknown storage versions fail closed and legacy empty replacements are retained distinctly from null', async () => {
-  const s = source([event('one', null, 'Original'), { type: 'context_edit', id: 'edit', parentId: 'one', targetId: 'one', replacement: '', timestamp: at }]);
-  await scanSessions(); downgrade(); fs.unlinkSync(s.file); migratePointers(db);
-  const edit = db.prepare("SELECT legacy_replacement_ref FROM agent_entries WHERE entry_id='edit'").get();
-  assert.ok(edit.legacy_replacement_ref); assert.equal(require('../dist/db/retained-text').retainedText(db, edit.legacy_replacement_ref), '');
-  assert.throws(() => initSchema(db), /Pointer migration stopped/);
-  db.prepare("UPDATE sync_settings SET value='future-unknown' WHERE key='storage_schema'").run(); assert.throws(() => initSchema(db), /Unknown canonical storage/);
-  const derived = cache(); derived.exec('CREATE TABLE records(ref TEXT)'); assert.throws(() => new HistoryIndex(derived, db, model()), /Unknown history storage/);
-  assert.equal(derived.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='passages'").get().n, 0);
+test('a database or search index from an unknown version is refused and left as it is', async () => {
+  source([event('one', null, 'Original')]); await scanSessions();
+  for (const [key, value, message] of [['storage_schema', 'future-unknown', /Unknown storage version/], ['source_schema', 'future', /Unknown storage version/], ['storage_schema', 'pointer-v1', /older than Draken 0\.2\.0/]]) {
+    const saved = db.prepare('SELECT value FROM sync_settings WHERE key=?').get(key).value;
+    db.prepare('UPDATE sync_settings SET value=? WHERE key=?').run(value, key); db.pragma('user_version=0');
+    const before = JSON.stringify(['agent_entries', 'agent_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
+    assert.throws(() => initSchema(db), message);
+    assert.equal(JSON.stringify(['agent_entries', 'agent_sessions', 'sync_settings'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), before);
+    assert.equal(db.pragma('user_version', { simple: true }), 0);
+    db.prepare('UPDATE sync_settings SET value=? WHERE key=?').run(saved, key);
+  }
+  initSchema(db); assert.equal(db.pragma('user_version', { simple: true }), 1);
+  db.pragma('user_version=99'); assert.throws(() => initSchema(db), /written by a newer Draken release/); db.pragma('user_version=1');
+  for (const sql of ['CREATE TABLE records(ref TEXT)', "CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO meta VALUES('schema','history-index-v1')"]) {
+    const derived = cache(); derived.exec(sql); assert.throws(() => new HistoryIndex(derived, db, model()), /Unknown history storage/);
+    assert.equal(derived.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='passages'").get().n, 0);
+  }
 });
 
 test('frozen pointers pin edits and excerpts, survive appends/branch changes, and follow verified moved files', async () => {
@@ -302,22 +215,11 @@ test('background clipping and legacy normalization are pinned without retaining 
   fs.appendFileSync(s.file,JSON.stringify(event('tail','new','Another arrival'))+'\n');await scanSessions();assert.deepEqual(store.getSync(first.id).context,first.context);
   store.discardSync(first.id);db.prepare("UPDATE sync_settings SET value='' WHERE key='history_since'").run();
   require('./fixtures/source-entry.cjs').sourceEntry(db,process.env.DRAKEN_PI_SESSIONS_DIR,'**Password:** `synthetic-legacy-only`',{session:'legacy',normalization:1});
-  const second=store.startSync(),before=store.getSync(second.id);downgrade();initSchema(db);assert.deepEqual(store.getSync(second.id),before);
+  const second=store.startSync();
   assert.equal(db.prepare("SELECT normalization FROM agent_entries WHERE session_id='legacy'").get().normalization,1);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name='retained_text'").get().n,0);
   const e=store.getSync(second.id).items.find(item=>item.session_id==='legacy');assert.match(e.text,/synthetic-legacy-only/);
   assert.doesNotMatch(require('../dist/sync/normalize').cleanText(e.text),/synthetic-legacy-only/,'current model-facing redaction is unchanged');
-});
-
-test('legacy snapshots with indistinguishable edit candidates refuse migration instead of inventing a selection', async () => {
-  const original=event('one',null,'Original'),edit={type:'context_edit',id:'edit-a',parentId:'one',targetId:'one',replacement:'Same corrected text',timestamp:at};
-  const s=source([original,edit]);await scanSessions();const first=store.startSync();
-  fs.appendFileSync(s.file,JSON.stringify({...edit,id:'edit-b',parentId:'edit-a'})+'\n');await scanSessions();
-  assert.deepEqual(store.getSync(first.id).items,first.items,'new pointers already know the exact selection');
-  downgrade();const before=db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=?').get(first.id).evidence_json;
-  assert.throws(()=>initSchema(db),/Pointer migration stopped/);
-  assert.equal(db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=?').get(first.id).evidence_json,before);
-  assert.ok(db.pragma('table_info(agent_entries)').some(column=>column.name==='text'));
 });
 
 test('missing source blocks generation, calls and review, not conversations or explicit notes', async () => {

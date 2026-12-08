@@ -121,7 +121,6 @@ for (const cache of frozen.caches) test(`${cache.version} deployed partial tails
   getDb().prepare('INSERT INTO summary_cache VALUES (?,?,?,?,?,?)').run(cache.key, 'chunk', cache.model, cache.version, JSON.stringify(frozen.output), '2025-01-01T00:00:00.000Z');
   await generateReply(first.id); assert.equal(primaryCallsSince(0).length, 0);
   getDb().exec('DELETE FROM summary_leaf_inputs');
-  if (cache.version === 'sync-tree-v1') getDb().prepare("DELETE FROM summary_cache WHERE kind='chunk' AND key!=?").run(cache.key);
   fs.appendFileSync(file, JSON.stringify({ type: 'message', id: 'new-tail', parentId: frozen.records.at(-1).id,
     timestamp: '2026-01-03T00:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'NEW DATA: Deployment still NOT verified.' }] } }) + '\n');
   expire(); const next = await start(), before = calls().length; await generateReply(next.id);
@@ -625,7 +624,7 @@ test('node display migration tags existing topology with latest known run only o
     VALUES (?,?,?,10,3,?)`).run(sync.id, LUNA, FINAL, new Date().toISOString()).lastInsertRowid);
   run(); const latest = run();
   db.prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,children_json,source_count) VALUES (?,'root','overview','Old root','[\"leaf\"]',3)").run(sync.id);
-  db.exec('ALTER TABLE sync_tree_nodes DROP COLUMN last_run_id');
+  db.exec('ALTER TABLE sync_tree_nodes DROP COLUMN last_run_id; PRAGMA user_version=0'); // as saved by a release before this column and before schema numbers
   initSchema(db);
   assert.equal(db.prepare("SELECT last_run_id FROM sync_tree_nodes WHERE key='root'").get().last_run_id, latest);
   assert.deepEqual(runNodes(sync.id)[0].children, ['leaf']);
