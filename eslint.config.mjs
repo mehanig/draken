@@ -1,7 +1,7 @@
 import tseslint from 'typescript-eslint';
 
 // Only rules the compiler cannot check. Formatting and style are not linted.
-export default tseslint.config({
+export default tseslint.config({ ignores: ['.test-artifacts/'] }, {
   files: ['src/**/*.ts', 'client/src/**/*.{ts,tsx}'],
   languageOptions: { parser: tseslint.parser, parserOptions: { projectService: true } },
   plugins: { '@typescript-eslint': tseslint.plugin },

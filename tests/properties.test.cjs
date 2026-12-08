@@ -162,7 +162,10 @@ test('an evidence plan from a model searches only permitted sessions, or is refu
   const sessions = [{ id: 'session-a', workspace: '/work/a', title: 'A' }, { id: 'session-b', workspace: '/work/b', title: 'B' }];
   const valid = fc.record({ scope: fc.constant('project'), sessions: fc.uniqueArray(fc.constantFrom('P1', 'P2')), query: words, kind: fc.constantFrom('sources', 'conversation', 'all'), recent: fc.boolean(),
     action: fc.constantFrom('answer', 'create_workflow') }, { requiredKeys: ['scope', 'sessions', 'query', 'kind', 'recent'] });
-  const plan = fc.oneof(valid, fc.record({
+  const exact = fc.oneof(fc.constant({ action: 'start_workflow' }), fc.record({ action: fc.constant('clarify'), message: loose(fc.string()) }),
+    fc.record({ scope: fc.constantFrom('unrelated', 'unclear'), action: fc.constantFrom('answer', 'create_workflow') }, { requiredKeys: ['scope'] }),
+    fc.tuple(valid, fc.constantFrom('sessions', 'query', 'kind', 'recent'), fc.jsonValue()).map(([value, key, wrong]) => ({ ...value, [key]: wrong })));
+  const plan = fc.oneof(valid, exact, fc.record({
     scope: loose(fc.constantFrom('project', 'unrelated', 'unclear')), sessions: loose(fc.array(fc.constantFrom('P1', 'P2', 'P3', 'P0', 'p1', 'session-a'), { maxLength: 3 })),
     query: loose(fc.string({ maxLength: 2100 })), kind: loose(fc.constantFrom('sources', 'conversation', 'all')), recent: loose(fc.boolean()),
     action: loose(fc.constantFrom('answer', 'clarify', 'create_workflow', 'start_workflow')), message: loose(fc.string()),
@@ -179,6 +182,22 @@ test('an evidence plan from a model searches only permitted sessions, or is refu
     catch (error) { assert.equal(queries.length, 0, 'a refused plan must not search'); assert.match(error.message, /^Evidence planning returned invalid source IDs or JSON/); return; }
     assert.ok(['ready', 'clarify', 'unrelated'].includes(result.kind), `unexpected outcome ${result.kind}`);
     assert.ok(queries.length <= 1);
+    // Whatever was accepted must have been a complete, exact decision; anything looser is refused above.
+    const decision = JSON.parse(output), actions = allowWorkflowCreation || allowWorkflowStart, keys = Object.keys(decision).sort().join();
+    assert.equal('action' in decision, actions, 'an action is given exactly when actions are allowed');
+    if (decision.action === 'start_workflow') { assert.ok(allowWorkflowStart); assert.equal(keys, 'action'); }
+    else if (decision.action === 'clarify') { assert.equal(keys, 'action,message'); assert.ok(typeof decision.message === 'string' && decision.message.trim()); }
+    else {
+      if (decision.action === 'create_workflow') assert.ok(allowWorkflowCreation && decision.scope === 'project');
+      assert.equal(keys, decision.scope === 'project' ? `${actions ? 'action,' : ''}kind,query,recent,scope,sessions` : `${actions ? 'action,' : ''}scope`);
+      assert.equal(queries.length, decision.scope === 'project' ? 1 : 0, 'only a project request searches');
+    }
+    if (queries.length) {
+      assert.ok(Array.isArray(decision.sessions) && new Set(decision.sessions).size === decision.sessions.length && decision.sessions.every(id => id === 'P1' || id === 'P2'));
+      assert.equal(typeof decision.recent, 'boolean'); assert.equal(queries[0].recent, decision.recent);
+      assert.equal(queries[0].kind, decision.kind === 'all' ? undefined : decision.kind);
+      assert.deepEqual(queries[0].session_ids, decision.kind === 'sources' && decision.sessions.length ? decision.sessions.map(id => sessions[Number(id.slice(1)) - 1].id) : undefined);
+    }
     for (const query of queries) {
       searched++;
       assert.ok(query.question.trim().length > 0 && query.question.length <= 2000);
