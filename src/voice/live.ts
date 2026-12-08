@@ -22,18 +22,24 @@ import { ReplyContinuation } from './continuation';
 import type { SyncStatus } from '../db/statuses';
 import { config } from '../config';
 import type { Count, LiveCallRow } from '../db/rows';
+import type { LiveEvent, SequencedLiveEvent } from './types';
 
 const CALL_LIMITS = { minutes: 30, turns: 60, leaseSeconds: 90 };
 const COMPLETION_TIMEOUT_MS = 45_000;
 const STOP_TEXT = 'Stop speaking. Wait for my next question.';
 const isStopRequest = (text: string) => text.trim() === STOP_TEXT || /^(?:please\s+)?(?:stop(?:\s+(?:speaking|talking|the reply))?|wait(?:\s+(?:a moment|a second|for my next question))?|hold on)[.!?\s]*$/i.test(text);
 
-type Native = { subscribe(fn: (event: any) => void): () => void; open(sdp: string, options: any): Promise<string>; text(text: string): Promise<void>; context(text: string): Promise<void>; continueAnswer(question: string): Promise<void>; close(): Promise<{ helperExited: boolean }> };
-const runtime = () => require('../../voice/realtime/native.mjs') as { nativeStatus(options?: any): Promise<any>; NativeVoice: new (options?: any) => Native };
+/** An event from the voice helper, as far as Draken reads it. The helper is another program: fields are unknown until checked. */
+type NativeEvent = { method?: unknown; params?: { role?: unknown; text?: unknown; delta?: unknown } };
+type NativeOptions = { binary?: string; home?: string; signal?: AbortSignal };
+type Native = { subscribe(fn: (event: NativeEvent) => void): () => void;
+  open(sdp: string, options: { signal: AbortSignal; prompt: string; onReady: () => void; initialItems: { role: string; text: string }[] }): Promise<string>; text(text: string): Promise<void>; context(text: string): Promise<void>; continueAnswer(question: string): Promise<void>; close(): Promise<{ helperExited: boolean }> };
+const runtime = () => require('../../voice/realtime/native.mjs') as { nativeStatus(options?: NativeOptions): Promise<{ readyForProbe: boolean }>;
+  NativeVoice: new (options?: NativeOptions & { answer?: (input: unknown, signal: AbortSignal) => Promise<string> }) => Native };
 interface Message { id: number; role: 'user' | 'assistant'; text: string; final: boolean; interrupted?: boolean; refs: string[]; started: number; turn?: Turn; release?: () => void; completionTimer?: NodeJS.Timeout }
 type PreparedPacket = EvidencePacket & { workflowStart?: true; workflowCreation?: Extract<EvidenceResult, { kind: 'ready' }>['workflowCreation'] };
 interface Turn { initial?: Promise<string>; initialEvidence?: Promise<PreparedPacket>; workflowPending?: boolean; workflowStarting?: boolean; workflowReply?: string; workflowId?: string; selectionRun?: number; user: Message; life: AbortController; continuation: ReplyContinuation; historyBefore: string | null; backgroundReady: Promise<void>; drained: boolean; completed: boolean; release?: () => void; refs: string[]; lookups: Map<string, Promise<PreparedPacket>>; deliveries: Map<EvidencePacket, Promise<string>>; pendingContext: number }
-interface Call { turn?: Turn; token: string; id: string; sync: SyncDetail; started: number; touched: number; sequence: number; events: any[]; native?: Native; /** A call only moves forward: reserved, connecting, connected, then closed (cleanup still running), then released. Any earlier state can jump to closed. */
+interface Call { turn?: Turn; token: string; id: string; sync: SyncDetail; started: number; touched: number; sequence: number; events: SequencedLiveEvent[]; native?: Native; /** A call only moves forward: reserved, connecting, connected, then closed (cleanup still running), then released. Any earlier state can jump to closed. */
   state: 'reserved' | 'connecting' | 'connected' | 'closed' | 'released'; release: VoiceLease; closing?: Promise<void>; user?: Message; assistant?: Message; question: string; refs: string[]; typedEcho: string | null; stopEcho: string | null; historyLife: AbortController; contextDelivery: Promise<void>; drains: Set<Promise<void>>; nativeDrains: Set<Promise<void>> }
 const ended = (call: Call) => call.state === 'closed' || call.state === 'released';
 const calls = new Map<string, Call>();
@@ -51,7 +57,7 @@ export async function liveStatus() {
   return { mode: 'native', installed: status.readyForProbe, state: call?.state === 'closed' ? 'cleanup_pending' : status.readyForProbe ? 'ready' : 'setup_required', error: call?.state === 'closed' ? 'Waiting for native helper cleanup. No new call will start until its exit is confirmed.' : '',
     httpsPort: config.httpsPort || null, activeCall: call ? { id: call.id, syncId: call.sync.id } : null };
 }
-function emit(call: Call, event: any) { call.events.push({ ...event, sequence: ++call.sequence }); if (call.events.length > 256) call.events.shift(); }
+function emit(call: Call, event: LiveEvent) { call.events.push({ ...event, sequence: ++call.sequence }); if (call.events.length > 256) call.events.shift(); }
 function sweep() {
   const retired = [...calls.values()].filter(call => call.state === 'released').sort((a, b) => b.touched - a.touched);
   for (const call of retired.slice(8)) calls.delete(call.id);
@@ -345,17 +351,19 @@ async function supplyRequestedContext(call: Call, turn: Turn) {
   });
   try { await turn.initial; } finally { turn.workflowPending = false; }
 }
-function nativeEvent(call: Call, event: any) {
+function nativeEvent(call: Call, event: NativeEvent) {
   if (ended(call)) return;
   try {
-    if (['thread/realtime/error', 'thread/realtime/closed', 'draken/blocked', 'draken/closed'].includes(event.method)) {
+    const method = typeof event.method === 'string' ? event.method : '';
+    if (['thread/realtime/error', 'thread/realtime/closed', 'draken/blocked', 'draken/closed'].includes(method)) {
       emit(call, { type: 'error', error: 'The live connection ended. Your transcript is retained; start a new call to continue.' });
       endQuietly(call.id, 'Live voice connection ended'); return;
     }
-    if (!['thread/realtime/transcript/delta', 'thread/realtime/transcript/done'].includes(event.method)) return;
-    const role = event.params?.role as 'user' | 'assistant'; const done = event.method.endsWith('/done');
-    let text = event.params?.[done ? 'text' : 'delta'];
-    if (!['user', 'assistant'].includes(role) || typeof text !== 'string' || text.length > 4000) throw new Error('Transcript limit');
+    if (!['thread/realtime/transcript/delta', 'thread/realtime/transcript/done'].includes(method)) return;
+    const role = event.params?.role as 'user' | 'assistant'; const done = method.endsWith('/done');
+    const spoken = event.params?.[done ? 'text' : 'delta'];
+    if (!['user', 'assistant'].includes(role) || typeof spoken !== 'string' || spoken.length > 4000) throw new Error('Transcript limit');
+    let text: string = spoken;
     if (role === 'user' && call.stopEcho !== null) {
       if ((done && text.trim() === STOP_TEXT) || (!done && STOP_TEXT.startsWith((call.stopEcho + text).trimStart()))) {
         call.stopEcho = done ? null : call.stopEcho + text; return;
