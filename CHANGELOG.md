@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.18.0
+
+- **Several runs at the same time.** Factory runs up to 12 workflows at once (Factory → Runs → Execution settings, 1–100). Inbox messages start while places are free and the rest wait in order; a waiting thread says how many places are in use. A run that ended without a confirmed cleanup holds only its own place instead of blocking every start.
+- **The agent works inside the run's container.** Pi runs in the container with its own read, write, edit and bash tools on the checkout, instead of on the host with every tool call forwarded. The container gets only the provider's current access token; the refresh token stays on the host. Pi is installed into an image built once per environment image. Project skills are read from the commit the run checks out.
+- **Workflows stay current with the repository.** New commits on the default branch are read during preparation. When one changes how work is done, the saved workflows that relied on it are corrected and saved as a new revision, or marked out of date so they cannot run. Settings shows how many commits were analyzed.
+- **Changed blocks are marked.** A workflow's graph shows blocks that are new or updated since its last run, lists removed ones above the graph, and clears the marks when a run starts with the current version.
+- **The running block shows right away,** with how long it has run and the agent's latest action, in the Runs tab and the Inbox thread.
+- **Runs can look at images.** The run's read tool passes PNG, JPEG, GIF and WebP files to the model, so a run can check its own screenshots.
+- **Inbox filter:** All, Needs you, Working, Stopped, Done.
+- **Settings has a Connectors tab** listing each connector and its settings.
+- Finishing a run at its endpoint no longer needs a reason; a run that reached its endpoint could be marked failed.
+- Fixed a server stop with "database connection is busy" while background preparation read saved history.
+- Cancelling a run now lets it clean up: its container and volume are removed and it is recorded as cancelled. Before, the run could be killed mid-cleanup and left "interrupted", which blocked new runs.
+- History search no longer limits a question to eight sessions.
+- Failures that were only printed on the server's terminal are also appended to `errors.jsonl` in the data directory.
+- New tables are created on start; existing data is unchanged. Upgrading does not execute workflows or retry failed paid work.
+
 ## 0.17.1
 
 - **An Inbox thread is one piece of work.** When a message's previous run left changes, its next run starts on that run's commit with those changes applied, so "implement" followed by "open a PR" continues the same work. If the changes no longer apply, the run stops and says so. The run shows "Continues run …".
