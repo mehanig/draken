@@ -5,7 +5,7 @@ import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from 
 import { authorizationHeaders, clearSession } from '../auth/session';
 import type { FactoryPage } from '../../../src/factory/types';
 import type { WorkspacePage, WorkspaceRun, RunsPage, RunDetail } from '../../../src/factory/workspace-types';
-import type { InboxPage, InboxSummary, InboxThread } from '../../../src/inbox/types';
+import type { InboxFilter, InboxPage, InboxSummary, InboxThread } from '../../../src/inbox/types';
 
 async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -71,7 +71,12 @@ export const readHistory = (ref: string, offset = 0, signal?: AbortSignal) => re
 export const notes = (id: number, decisions: string, carry_forward: string) => request<SyncDetail>(`/syncs/${id}/notes`, 'PATCH', { decisions, carry_forward });
 export const finish = (id: number, decisions: string, carry_forward: string) => request<SyncDetail>(`/syncs/${id}/complete`, 'POST', { decisions, carry_forward, reviewed: true });
 export const discard = (id: number) => request<SyncDetail>(`/syncs/${id}/discard`, 'POST');
-export const inbox = (before?: string, signal?: AbortSignal) => request<InboxPage>(`/inbox${before ? `?before=${encodeURIComponent(before)}` : ''}`, 'GET', undefined, signal);
+export const inbox = (before?: string, signal?: AbortSignal, filter?: InboxFilter) => {
+  const query = new URLSearchParams();
+  if (before) query.set('before', before);
+  if (filter) query.set('filter', filter);
+  return request<InboxPage>(`/inbox?${query}`, 'GET', undefined, signal);
+};
 export const inboxSummary = (signal?: AbortSignal) => request<InboxSummary>('/inbox/summary', 'GET', undefined, signal);
 export const inboxThread = (id: number, signal?: AbortSignal) => request<InboxThread>(`/inbox/${id}`, 'GET', undefined, signal);
 export const replyInbox = (id: number, text: string) => request<void>(`/inbox/${id}/reply`, 'POST', { text });

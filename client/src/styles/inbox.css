@@ -41,3 +41,5 @@
   .inbox-detail { padding: 16px; }
 }
 .inbox-heading .btn { text-decoration: none; }
+
+.inbox-filter { min-height: 40px; min-width: 160px; margin-bottom: 16px; padding: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 600; }

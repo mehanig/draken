@@ -12,7 +12,10 @@ const event = (id: number, author: string, kind: string, text: string, data = {}
 async function fakeInbox(page: Page) {
   const state = { items: [] as any[], threads: new Map<number, any>(), replies: [] as string[], retries: 0, summary: { attention: 0, active: false } };
   await page.route('**/api/inbox/summary', route => route.fulfill({ json: state.summary }));
-  await page.route(/\/api\/inbox(\?.*)?$/, route => route.fulfill({ json: { items: state.items, next: null } }));
+  await page.route(/\/api\/inbox(\?.*)?$/, route => {
+    const filter = new URL(route.request().url()).searchParams.get('filter');
+    return route.fulfill({ json: { items: state.items.filter(item => !filter || GROUPS[filter].includes(item.status)), next: null } });
+  });
   await page.route(/\/api\/inbox\/\d+$/, route => route.fulfill({ json: state.threads.get(Number(route.request().url().split('/').pop())) }));
   await page.route(/\/api\/inbox\/\d+\/reply$/, route => { state.replies.push(route.request().postDataJSON().text); return route.fulfill({ status: 204 }); });
   await page.route(/\/api\/inbox\/\d+\/retry$/, route => { state.retries++; return route.fulfill({ status: 204 }); });
@@ -40,7 +43,7 @@ test('a new Manual message shows Factory picking it up: the chosen workflow, the
   await page.getByLabel('Title').fill('Add CSV export'); await page.getByLabel('Request').fill('Implement CSV export of History on master.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page).toHaveURL(/\/inbox\/1$/);
-  const thread = page.getByRole('region', { name: 'Message' });
+  const thread = page.getByRole('region', { name: 'Message', exact: true });
   await expect(thread.getByRole('heading', { name: 'Add CSV export' })).toBeVisible();
   await expect(thread.getByText('Manual · admin ·')).toBeVisible();
   await expect(thread.getByText(/Chose "Implement a change" on master/)).toBeVisible(); await expect(thread.locator('.inbox-event.is-selected').getByText('No outside actions allowed')).toHaveCount(0);
@@ -75,7 +78,7 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
     await expect(list.getByRole('link', { name: /Release 0\.17/ })).toContainText('Queued · 2nd');
     await expect(list.getByRole('link', { name: /Publish docs/ })).toContainText('Needs workflow');
     await list.getByRole('link', { name: /Release 0\.17/ }).click();
-    const thread = page.getByRole('region', { name: 'Message' });
+    const thread = page.getByRole('region', { name: 'Message', exact: true });
     await expect(thread.getByText('Waiting for a free run place (2 of 2 in use: Implement a change, Release). Starts automatically when one is free.')).toBeVisible();
     await expect(thread.getByText('Allowed: publish')).toBeVisible(); await expect(thread.getByRole('button', { name: 'Cancel' })).toBeVisible();
     if (width === 390) { await expect(list).toBeHidden(); await thread.getByRole('link', { name: 'All messages' }).click(); await expect(list).toBeVisible(); }
@@ -158,3 +161,49 @@ for (const width of [1600, 390]) for (const allow of [[], ['push', 'create PR']]
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+
+const GROUPS: Record<string, string[]> = { needs_you: ['needs_reply', 'needs_workflow', 'cannot_start', 'interrupted'], working: ['new', 'selecting', 'queued', 'running'], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
+for (const width of [1600, 390]) test(`Inbox filter groups statuses and refreshes at ${width}px`, async ({ page }) => {
+  const state = await fakeInbox(page);
+  state.items = [item(1, 'Work in progress', 'running'), item(2, 'Finished work', 'completed'), item(3, 'Broken work', 'failed')];
+  const mutations: string[] = [];
+  page.on('request', request => { if (request.method() !== 'GET') mutations.push(request.url()); });
+  await page.setViewportSize({ width, height: 900 }); await page.goto('/inbox');
+  const show = page.getByRole('combobox', { name: 'Show' });
+  const rows = page.locator('.inbox-row');
+  await expect(show.locator('option')).toHaveText(['All', 'Needs you', 'Working', 'Stopped', 'Done']);
+  await expect(rows).toHaveCount(3);
+  await show.selectOption({ label: 'Working' });
+  await expect(rows).toHaveCount(1); await expect(rows).toContainText('Work in progress');
+  state.items[0].status = 'completed';
+  await expect(rows).toHaveCount(0, { timeout: 6000 });
+  await expect(page.getByText('No messages here.')).toBeVisible();
+  await show.selectOption({ label: 'Done' }); await expect(rows).toHaveCount(2);
+  await show.selectOption({ label: 'Needs you' }); await expect(rows).toHaveCount(0);
+  await show.selectOption({ label: 'All' }); await expect(rows).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: `.test-artifacts/inbox-filter-${width}.png`, fullPage: true });
+  expect(mutations).toEqual([]);
+});
+
+test('Inbox pagination keeps the selected filter and switching filters resets the cursor', async ({ page }) => {
+  await fakeInbox(page);
+  const queries: URLSearchParams[] = [];
+  await page.route(/\/api\/inbox(\?.*)?$/, route => {
+    const query = new URL(route.request().url()).searchParams; queries.push(query);
+    const status = query.get('filter') === 'stopped' ? 'failed' : 'completed';
+    return route.fulfill({ json: { items: [item(query.has('before') ? 2 : 1, query.has('before') ? 'Older match' : 'Latest match', status)], next: query.has('before') ? null : 'cursor' } });
+  });
+  await page.goto('/inbox');
+  const show = page.getByRole('combobox', { name: 'Show' });
+  await show.selectOption({ label: 'Stopped' });
+  await expect(page.locator('.inbox-row')).toContainText('Failed');
+  await page.getByRole('button', { name: 'Load older messages' }).click();
+  await expect(page.locator('.inbox-row')).toHaveCount(2);
+  expect(queries.at(-1)?.get('filter')).toBe('stopped'); expect(queries.at(-1)?.get('before')).toBe('cursor');
+  await show.selectOption({ label: 'Done' });
+  await expect(page.locator('.inbox-row')).toHaveCount(1);
+  await expect(page.locator('.inbox-row')).toContainText('Completed');
+  expect(queries.at(-1)?.has('before')).toBe(false);
+});
