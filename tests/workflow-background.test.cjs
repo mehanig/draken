@@ -71,7 +71,7 @@ for(const failure of ['validation','provider'])test(`one enrichment ${failure} f
  const count=calls().length;await warm();assert.equal(calls().length,count);controls({});history(4);await scanSessions();await warm();assert.equal(calls().filter(c=>c.task==='enrich_workflow').length,3);assert.deepEqual(db.prepare('SELECT * FROM workflow_enrichments WHERE id=?').get(failed.id),failed);
 });
 test('a legacy reconstruction pause resumes independent work in the same remaining allowance without replaying its failed output',async()=>{
- history(3);await scanSessions();const db=getDb(),input=store.previewSummaryInput();const {SummaryTree,summaryPreparationKey}=require('../dist/sync/tree');
+ history(3);await scanSessions();const db=getDb(),input=store.previewSummaryInput();const {SummaryTree}=require('../dist/sync/tree'),{summaryPreparationKey}=require('../dist/sync/tree-state');
  const run=Number(db.prepare('INSERT INTO background_runs(summary_model,final_model,max_invocations,total_entries,started_at,input_key) VALUES (?,?,?,?,?,?)').run(input.models.summary,input.models.final,input.models.max_invocations,input.items.length,new Date().toISOString(),summaryPreparationKey(input)).lastInsertRowid);
  const tree=SummaryTree.forBackground(input,run,controller.signal);await tree.build();const source=db.prepare('SELECT extraction_id,fragment_key FROM episode_extractions ORDER BY rowid LIMIT 1').get();
  const id='e'.repeat(64);db.prepare("INSERT INTO episode_reconstructions(id,input_key,recipe_version,model,current_extraction,current_fragment,run_id,status,source_dependencies_json,raw_output,error,created_at,completed_at) VALUES (?,?,?,?,?,?,?,'failed',?,?,?,?,?)").run(id,'d'.repeat(64),'c'.repeat(64),input.models.final,source.extraction_id,source.fragment_key,run,'{}','retained invalid reconstruction','Task boundary cites another task or unknown original',new Date().toISOString(),new Date().toISOString());
@@ -305,7 +305,7 @@ for(const failure of ['validation','provider'])test(`a comparison ${failure} fai
  const parent=JSON.parse(failed.source_dependencies_json).parents[0];db.prepare("UPDATE work_episodes SET learning_status='pending' WHERE id=?").run(parent.episode);
  controls({workflowSelection:['C2']});await warm();assert.equal(calls().length,count+1);assert.equal(calls().at(-1).task,'select_workflow_candidates');
  assert.equal(db.prepare('SELECT status FROM process_extractions WHERE id=?').get(failed.id).status,'failed');
- const tree=require('../dist/sync/tree'),key=tree.summaryPreparationKey;
+ const tree=require('../dist/sync/tree-state'),key=tree.summaryPreparationKey;
  try {
   tree.summaryPreparationKey=input=>'new-owner-'+key(input);
   db.prepare("UPDATE work_episodes SET learning_status='pending' WHERE id=?").run(parent.episode);
