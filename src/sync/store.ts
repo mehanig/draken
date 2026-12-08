@@ -16,6 +16,8 @@ import { activity } from './activity';
 import { assertConversationActive, conversationStatus, conversationStatuses, expireConversations } from './conversation';
 import { defaultModels } from './models';
 import type { SummaryInput } from './tree';
+import type { Count } from '../db/rows';
+import type { SavedEvidence } from '../db/evidence';
 const summaryQuery = `SELECT s.id, s.status, s.created_at, s.completed_at, s.briefing, s.decisions, s.carry_forward,
   s.remaining_count, s.snapshot_version, s.snapshot_at,
   COALESCE((SELECT recap FROM sync_presentations WHERE sync_id=s.id), '') AS recap,
@@ -77,10 +79,10 @@ export function homeOverview(before?: number): HomeOverview {
   return { syncs: page.map((row, index) => ({ conversation: conversations[index], aggregation_cost: aggregationCost(db, row.id, Boolean(row.briefing)), id: row.id, status: row.status, created_at: row.created_at, item_count: row.item_count,
     preview: row.recap || row.briefing.replace(/\[([EC]\d+)\]/g, '').replace(/\s+/g, ' ').slice(0, 600),
     preview_kind: row.recap ? row.recap_state === 'ready' ? 'recap' : 'previous_recap' : row.briefing ? 'briefing' : 'empty', busy: activity.jobActive(row.id), active_call: activity.voiceActive(row.id),
-    needs_retry: row.status === 'open' && !row.briefing && ['failed', 'cancelled', 'interrupted'].includes((db.prepare('SELECT status FROM sync_runs WHERE sync_id=? ORDER BY id DESC LIMIT 1').get(row.id) as any)?.status),
-    calls: (db.prepare('SELECT (SELECT COUNT(*) FROM voice_calls WHERE sync_id=?) + (SELECT COUNT(*) FROM live_calls WHERE sync_id=?) AS n').get(row.id, row.id) as any).n })),
+    needs_retry: row.status === 'open' && !row.briefing && ['failed', 'cancelled', 'interrupted'].includes((db.prepare('SELECT status FROM sync_runs WHERE sync_id=? ORDER BY id DESC LIMIT 1').get(row.id) as { status: string } | undefined)?.status || ''),
+    calls: (db.prepare('SELECT (SELECT COUNT(*) FROM voice_calls WHERE sync_id=?) + (SELECT COUNT(*) FROM live_calls WHERE sync_id=?) AS n').get(row.id, row.id) as Count).n })),
     available, new_entries, included_unreviewed: pendingCount() - available,
-    covered: (db.prepare('SELECT COUNT(*) AS n FROM sync_coverage').get() as any).n,
+    covered: (db.prepare('SELECT COUNT(*) AS n FROM sync_coverage').get() as Count).n,
     busy: activity.busy, active_call: activity.callActive, next_cursor: rows.length > 20 ? rows[19].id : null };
 }
 
@@ -108,16 +110,16 @@ export function getSync(id: number, evidence: boolean | readonly string[] = true
   const db = getDb();
   const row = db.prepare(`${summaryQuery} WHERE s.id = ?`).get(id) as SyncSummary | undefined;
   if (!row) throw new HttpError(404, 'Sync not found');
-  const extra = db.prepare('SELECT context_json, memory_json, model_config_json, briefing_coverage_json FROM syncs WHERE id = ?').get(id) as any;
+  const extra = db.prepare('SELECT context_json, memory_json, model_config_json, briefing_coverage_json FROM syncs WHERE id = ?').get(id) as { context_json: string; memory_json: string; model_config_json: string; briefing_coverage_json: string | null };
   const reader = new EvidenceReader(db);
   try {
     const refs = typeof evidence === 'boolean' ? null : evidence;
-    const items = evidence && (!refs || refs.length) ? (db.prepare(`SELECT evidence_json FROM sync_items WHERE sync_id = ? ${refs ? `AND json_extract(evidence_json,'$.ref') IN (${refs.map(() => '?').join(',')})` : ''} ORDER BY rowid`).all(id, ...(refs || [])) as any[]).map(item => reader.read(item.evidence_json, true)) : [];
+    const items = evidence && (!refs || refs.length) ? (db.prepare(`SELECT evidence_json FROM sync_items WHERE sync_id = ? ${refs ? `AND json_extract(evidence_json,'$.ref') IN (${refs.map(() => '?').join(',')})` : ''} ORDER BY rowid`).all(id, ...(refs || [])) as { evidence_json: string }[]).map(item => reader.read(item.evidence_json, true)) : [];
     return {
       ...row, previously_included_count: (db.prepare(`SELECT COUNT(*) AS n FROM sync_items current
         WHERE current.sync_id=? AND EXISTS (SELECT 1 FROM sync_items previous
           WHERE previous.event_key=current.event_key AND previous.sync_id<current.sync_id)`).get(id) as { n: number }).n,
-      conversation: conversationStatus(id), aggregation_cost: aggregationCost(db, id, Boolean(row.briefing)), items, context: evidence ? JSON.parse(extra.context_json).filter((item: Record<string, any>) => !refs || refs.includes(item.ref)).map((item: Record<string, any>) => reader.read(item, true)) : [], memory: JSON.parse(extra.memory_json),
+      conversation: conversationStatus(id), aggregation_cost: aggregationCost(db, id, Boolean(row.briefing)), items, context: evidence ? JSON.parse(extra.context_json).filter((item: SavedEvidence) => !refs || refs.includes(item.ref)).map((item: SavedEvidence) => reader.read(item, true)) : [], memory: JSON.parse(extra.memory_json),
       messages: db.prepare('SELECT id, role, content, created_at FROM sync_messages WHERE sync_id = ? ORDER BY id').all(id) as SyncDetail['messages'],
       busy: activity.jobActive(id), history_since: historySince(),
       models: { ...defaultModels(), ...JSON.parse(extra.model_config_json) }, tree: getProgress(id),

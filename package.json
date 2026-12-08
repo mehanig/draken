@@ -31,7 +31,7 @@
     "test:memory:local": "node tests/memory-real.cjs",
     "test:tray:native": "node tests/tray-native.cjs",
     "prepublishOnly": "npm run build",
-    "lint": "eslint . --max-warnings 109"
+    "lint": "eslint . --max-warnings 73"
   },
   "files": [
     "dist/",

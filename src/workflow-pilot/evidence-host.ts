@@ -3,6 +3,7 @@ import { EntryReader } from '../sync/source-files';
 import { cleanText, digest } from '../sync/normalize';
 import { recentSession } from '../sources/activity-window';
 import { prepareProcedureEvidence, type ProcedurePacket, type ProcedureRecord, type ProcedureEvidenceRequest, type ProcedureEvidenceDependencies } from '../evidence';
+import type { LocatedEntryRow } from '../db/rows';
 
 export interface CapturedOriginal { id: number; ref: string; identity: string; eventKey: string }
 export interface PilotCapture {
@@ -22,7 +23,7 @@ function allowed(db: Database.Database, session: string) {
 }
 const baseline = (db: Database.Database) => (db.prepare("SELECT value FROM sync_settings WHERE key='history_since'").get() as { value: string } | undefined)?.value || '';
 function original(db: Database.Database, id: number) {
-  const row = db.prepare(`SELECT e.*,s.path,s.file_identity,s.agent,s.external_id FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id WHERE e.id=?`).get(id) as any;
+  const row = db.prepare(`SELECT e.*,s.path,s.file_identity,s.agent,s.external_id FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id WHERE e.id=?`).get(id) as LocatedEntryRow | undefined;
   if (!row || !row.active || !row.present || !row.is_activity || !row.effective_length) throw new Error('Captured original is no longer active and available.');
   const edit = row.effective_id === null ? null : db.prepare('SELECT * FROM agent_entries WHERE id=?').get(row.effective_id);
   return { row, identity: digest(JSON.stringify([row, edit])) };

@@ -3,6 +3,7 @@ import type { Evidence } from '../types';
 import { cleanText, digest, sourceKey, type NormalizationVersion } from '../sync/normalize';
 import { RecordReader, type RecordPointer, type NormalizationCache } from '../sync/jsonl';
 import { getSourceRoots, sessionId, validIdentity, type RootInput, type SourceIdentity } from '../sources/registry';
+import type { AgentEntryRow, SourcedEntryRow } from './rows';
 
 export interface FrozenPointer {
   version: 1 | 2;
@@ -22,7 +23,10 @@ export function withEvidenceRef(item: Evidence, ref: string): Evidence {
   return copy;
 }
 const UNAVAILABLE_EVIDENCE = 'Original session evidence is unavailable or changed. Restore the original session file; Draken does not keep a text copy.';
-export const recordPointer = (row: RecordPointer): RecordPointer => ({ record_offset: row.record_offset, record_bytes: row.record_bytes, record_hash: row.record_hash });
+/** The saved location of a row's original record. A row saved without one gives a pointer that RecordReader.read refuses as invalid. */
+export const recordPointer = (row: { [Key in keyof RecordPointer]: RecordPointer[Key] | null }): RecordPointer => ({ record_offset: row.record_offset, record_bytes: row.record_bytes, record_hash: row.record_hash }) as RecordPointer;
+/** Evidence as saved in sync_items and context_json: its metadata and a pointer to the original record, never the text. */
+export type SavedEvidence = Omit<Evidence, 'text'> & { text?: string; source_pointer?: FrozenPointer };
 export function encodeEvidence(item: Evidence, pointer: FrozenPointer): string {
   const { text: _text, unavailable: _unavailable, ...metadata } = item;
   return JSON.stringify({ ...metadata, source_key: sourceKey(item), source_pointer: pointer });
@@ -40,7 +44,7 @@ export class EvidenceReader {
     const source: SourceIdentity = pointer.version === 1 ? { agent: 'pi', external_id: item.session_id, parser_version: 1 } : pointer.source!;
     if (pointer.version === 2 && (!validIdentity(source) || sessionId(source) !== item.session_id)) throw new Error('Frozen source identity changed');
     if (item.agent && item.agent !== source.agent) throw new Error('Frozen agent attribution changed');
-    if (!this.paths.has(item.session_id)) this.paths.set(item.session_id, (this.db.prepare('SELECT path FROM agent_sessions WHERE id=?').get(item.session_id) as any)?.path);
+    if (!this.paths.has(item.session_id)) this.paths.set(item.session_id, (this.db.prepare('SELECT path FROM agent_sessions WHERE id=?').get(item.session_id) as { path: string } | undefined)?.path);
     const paths = [...new Set([this.paths.get(item.session_id), item.source_path].filter((value): value is string => Boolean(value)))];
     for (const file of paths) {
       try {
@@ -62,8 +66,8 @@ export class EvidenceReader {
     }
     throw new Error(UNAVAILABLE_EVIDENCE);
   }
-  read(value: string | Record<string, any>, tolerateUnavailable = false): Evidence {
-    const encoded = typeof value === 'string' ? JSON.parse(value) : value;
+  read(value: string | SavedEvidence, tolerateUnavailable = false): Evidence {
+    const encoded: SavedEvidence = typeof value === 'string' ? JSON.parse(value) : value;
     const { source_pointer, source_key, ...metadata } = encoded;
     let item: Evidence;
     try {
@@ -80,11 +84,11 @@ export class EvidenceReader {
   freeze(item: Evidence): string {
     const previous = pointers.get(item);
     if (previous) return encodeEvidence(item, previous);
-    const row = this.db.prepare('SELECT e.*,s.agent,s.external_id FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id WHERE e.session_id=? AND e.entry_id=?').get(item.session_id, item.entry_id) as any;
+    const row = this.db.prepare('SELECT e.*,s.agent,s.external_id FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id WHERE e.session_id=? AND e.entry_id=?').get(item.session_id, item.entry_id) as SourcedEntryRow | undefined;
     if (!row || row.event_key !== item.event_key || !row.record_hash) throw new Error('Cannot freeze evidence without its verified source record');
     const pointer: FrozenPointer = { version: row.agent === 'pi' ? 1 : 2, ...(row.agent !== 'pi' ? { source: { agent: row.agent, external_id: row.external_id, parser_version: row.parser_version ?? 1 } } : {}), original: recordPointer(row), normalization: row.normalization ?? 2, text_hash: digest(item.text) };
     if (row.effective_id !== null) {
-      const edit = this.db.prepare('SELECT * FROM agent_entries WHERE id=? AND session_id=?').get(row.effective_id, item.session_id) as any;
+      const edit = this.db.prepare('SELECT * FROM agent_entries WHERE id=? AND session_id=?').get(row.effective_id, item.session_id) as AgentEntryRow | undefined;
       if (!edit || edit.target_id !== item.entry_id || !edit.record_hash) throw new Error('Cannot freeze an unverified context edit');
       pointer.edit = { ...recordPointer(edit), entry_id: edit.entry_id, event_key: edit.event_key, normalization: edit.normalization ?? 2 };
     }

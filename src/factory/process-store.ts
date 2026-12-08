@@ -6,6 +6,7 @@ import { readWorkflowOriginals } from '../evidence-adapter';
 import { EvidenceScope } from '../sync/evidence-scope';
 import { SUMMARY_PROCESS_PROMPT, PROCESS_PROMPT, preparedProcess, contractMatchInput, type ProcessExtraction, type ContractMatchInput, type WorkflowCandidate } from '../workflow-learning';
 import type { WorkStatus } from '../db/statuses';
+import type { SavedEvidence } from '../db/evidence';
 
 export const LEARNING_FORMAT = 'summary-workflows-v1';
 export const COMPARISON_FORMAT = 'workflow-comparison-v1';
@@ -52,7 +53,7 @@ export async function readProcessParents(parents: ProcessParent[], signal: Abort
     const row = getDb().prepare("SELECT * FROM process_extractions WHERE id=? AND kind='summary' AND status='completed'").get(parent.extraction) as ProcessRow | undefined;
     if (!row) throw Error('Workflow parent unavailable');
     const deps = JSON.parse(row.source_dependencies_json);
-    return { parent, row, deps, pointers: [...deps.input.evidence, ...deps.input.background] as Record<string, unknown>[] };
+    return { parent, row, deps, pointers: [...deps.input.evidence, ...deps.input.background] as SavedEvidence[] };
   });
   const pointers = inputs.flatMap(input => input.pointers), scope = new EvidenceScope(getDb(), []);
   for (const pointer of pointers) scope.assertAccess(pointer);

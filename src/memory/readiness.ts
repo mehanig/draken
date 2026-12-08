@@ -7,6 +7,7 @@ import { sourceStamps } from './stamps';
 import { sourceRoots, type RootInput } from '../sources/registry';
 import { MODEL_ID } from './model-files';
 import { modelFilesPresent } from './model-assets';
+import type { SavedEvidence } from '../db/evidence';
 
 const KEY = 'call-history-ready-v1';
 const VERSION = 2;
@@ -69,7 +70,7 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
   };
   for (const row of source.prepare(`SELECT e.session_id,e.record_offset,e.record_bytes,edit.record_offset AS edit_offset,edit.record_bytes AS edit_bytes
     FROM agent_entries e LEFT JOIN agent_entries edit ON edit.id=e.effective_id
-    WHERE e.active=1 AND e.present=1 AND e.is_activity=1 AND e.effective_length>0 AND e.timestamp>=? AND e.timestamp<=?`).iterate(since, cutoff) as Iterable<any>) {
+    WHERE e.active=1 AND e.present=1 AND e.is_activity=1 AND e.effective_length>0 AND e.timestamp>=? AND e.timestamp<=?`).iterate(since, cutoff) as Iterable<{ session_id: string; record_offset: number; record_bytes: number; edit_offset: number | null; edit_bytes: number }>) {
     if (!sessions.has(row.session_id)) continue;
     requirePointer(row.session_id, row);
     if (row.edit_offset !== null) requirePointer(row.session_id, { record_offset: row.edit_offset, record_bytes: row.edit_bytes });
@@ -85,7 +86,7 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
     if (!row?.present || row.record_hash !== pointer.record_hash || row.record_offset !== pointer.record_offset || row.record_bytes !== pointer.record_bytes) throw new Error('Original frozen session record is unavailable or changed.');
     verified.add(key);
   };
-  const frozen = (sync: number, item: any) => {
+  const frozen = (sync: number, item: SavedEvidence) => {
     if (!sessions.has(item.session_id) || item.timestamp < since) return;
     if (item.timestamp > cutoff) {
       if (before === undefined) until = Math.min(until, Date.parse(item.timestamp));
@@ -96,8 +97,8 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
     if (item.source_pointer.edit) frozenPointer(item.session_id, item.source_pointer.edit.entry_id, item.source_pointer.edit);
     aliases.update(JSON.stringify([sync, item]));
   };
-  for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.rowid").iterate() as Iterable<any>) frozen(row.sync_id, JSON.parse(row.evidence_json));
-  for (const row of source.prepare("SELECT id,context_json FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<any>) {
+  for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.rowid").iterate() as Iterable<{ sync_id: number; evidence_json: string }>) frozen(row.sync_id, JSON.parse(row.evidence_json));
+  for (const row of source.prepare("SELECT id,context_json FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<{ id: number; context_json: string }>) {
     for (const item of JSON.parse(row.context_json)) frozen(row.id, item);
   }
   const files = createHash('sha256').update(rootKey).update(aliases.digest('hex'));

@@ -34,7 +34,7 @@ export function createPilot(db: Database.Database, source: string, capture: Pilo
   return loadPilot(db, id);
 }
 export function loadPilot(db: Database.Database, id: string): PilotJob {
-  const row = db.prepare('SELECT * FROM workflow_pilot_jobs WHERE id=?').get(id) as any;
+  const row = db.prepare('SELECT * FROM workflow_pilot_jobs WHERE id=?').get(id) as (Omit<PilotJob, 'capture'> & { capture_json: string }) | undefined;
   if (!row) throw new Error('Unknown pilot ID.');
   if (row.recipe !== recipe()) throw new Error('Processor recipe changed. Keep this result; explicitly capture a new pilot to use the new recipe.');
   return { id: row.id, source: row.source, capture: JSON.parse(row.capture_json), model: row.model, recipe: row.recipe, calls: row.calls, status: row.status };

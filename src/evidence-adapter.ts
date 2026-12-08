@@ -1,5 +1,5 @@
 import { prepareProcedureEvidence, type ProcedureRecord, type EvidenceDependencies } from './evidence';
-import { EvidenceReader } from './db/evidence';
+import { EvidenceReader, type SavedEvidence } from './db/evidence';
 import { EvidenceScope } from './sync/evidence-scope';
 import { assertRecentSessions } from './sources/activity-window';
 import { sourceKey } from './sync/normalize';
@@ -20,7 +20,7 @@ export const evidenceDependencies: EvidenceDependencies = {
 };
 
 /** Revalidate every frozen summary input, including uncited context, without a transcript archive. */
-export async function readWorkflowOriginals(pointers: Record<string, unknown>[], signal: AbortSignal): Promise<ProcedureRecord[]> {
+export async function readWorkflowOriginals(pointers: SavedEvidence[], signal: AbortSignal): Promise<ProcedureRecord[]> {
   const db = getDb(), reader = new EvidenceReader(db), scope = new EvidenceScope(db, []);
   const since = (db.prepare("SELECT value FROM sync_settings WHERE key='history_since'").get() as { value: string } | undefined)?.value || '';
   const records: ProcedureRecord[] = [];
