@@ -1,0 +1,56 @@
+// A workflow written by hand. Add it in Factory → "Add a workflow from a file".
+// Each box is one step for the agent. draken_external=true marks a step that changes something outside the run
+// (here: merging and commenting on GitHub); a run takes such a step only when the request allows it.
+digraph workflow {
+  graph [
+    label="Review open Dependabot pull requests and merge the ones that are safe",
+    draken_applies_when="When asked to review, check or merge Dependabot or dependency-update pull requests of this repository.",
+    draken_done="Every open Dependabot pull request was either merged, asked to rebase, left waiting for CI, or has one comment saying why a person must decide. A list of what happened to each is in the report."
+  ]
+  node [shape=box]
+  start [shape=Mdiamond, label="Start"]
+  done [shape=Msquare, label="Done"]
+
+  list_prs [
+    label="List open Dependabot pull requests",
+    prompt="Run: gh pr list --state open --author app/dependabot --json number,title,headRefName,headRefOid,mergeable,files. If there are none, report 'No open Dependabot pull requests' and finish without doing anything else. Do not look at pull requests from any other author.",
+    draken_check="The report names every open Dependabot pull request by number, or says there are none."
+  ]
+  classify [
+    label="Decide for each pull request: merge, wait, or needs a person",
+    prompt="For each pull request, in this order. (1) Files: it may change only package.json, package-lock.json files and files under .github/workflows; otherwise it needs a person. (2) Checks: run gh pr checks <number>. If any check is still running, it waits. If any check failed, read the failing job's log (gh run view --job <id> --log-failed) and it needs a person, with the actual error as the reason. (3) Up to date: run git fetch origin master <branch> and git merge-base --is-ancestor origin/master origin/<branch>. If the branch does not contain the current master, it waits and must be rebased. (4) Kind of update, from the title and the diff of package.json: a GitHub Actions update, or a patch or minor version of any package, may be merged. A major version of a package listed under devDependencies may be merged. A major version of a package listed under dependencies (in the root or in client/) needs a person even when checks pass, because tests cannot show everything a user would see. Record the decision and its reason for every pull request.",
+    draken_check="Every pull request has exactly one decision (merge, wait, or needs a person) with the evidence it rests on: check results on a named commit and whether that commit contains master."
+  ]
+  merge_safe [
+    label="Merge the safe pull requests, one at a time",
+    prompt="For each pull request decided as merge: confirm once more that its head commit is the one you checked (gh pr view <number> --json headRefOid), then run gh pr merge <number> --squash. Merge at most one pull request that changes a given file; after a merge, the other pull requests no longer contain master, so treat them as waiting. Never merge with failing or running checks, never use --admin, and never push commits of your own to a pull request branch.",
+    draken_external=true,
+    draken_check="gh pr view <number> --json state shows MERGED for each pull request you merged."
+  ]
+  request_rebase [
+    label="Ask Dependabot to rebase pull requests that are behind master",
+    prompt="For each pull request that waits because its branch does not contain the current master: if its last comment is not already '@dependabot rebase', run gh pr comment <number> --body '@dependabot rebase'. Do nothing for pull requests that wait only because checks are still running. They will be looked at again on the next run.",
+    draken_external=true,
+    draken_check="Each pull request that was behind master has '@dependabot rebase' as a recent comment, and none has it twice in a row."
+  ]
+  comment_unsafe [
+    label="Comment once on pull requests that need a person",
+    prompt="For each pull request decided as needs a person: read its comments (gh pr view <number> --json comments). If a comment starting with 'Dependency check:' already gives the same reason, do nothing. Otherwise add one comment that starts with 'Dependency check: not merged, needs a person.' followed by the reason in one or two plain sentences, quoting the actual error or naming the rule. Do not close the pull request and do not change any file.",
+    draken_external=true,
+    draken_check="Each such pull request has exactly one current 'Dependency check:' comment with its reason."
+  ]
+  report [
+    label="Report what happened to each pull request",
+    prompt="Write one line per pull request: its number and title, what was done (merged, asked to rebase, waiting for checks, commented, or already commented), and the reason. End with the counts of each.",
+    draken_check="The report has one line for every pull request listed in the first step."
+  ]
+
+  start -> list_prs
+  list_prs -> classify
+  classify -> merge_safe
+  merge_safe -> request_rebase
+  request_rebase -> comment_unsafe
+  comment_unsafe -> report
+  report -> done
+  list_prs -> report [draken_optional=true, draken_when="there are no open Dependabot pull requests"]
+}

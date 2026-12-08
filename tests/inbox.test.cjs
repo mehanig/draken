@@ -263,3 +263,22 @@ test('Stop ends a periodic message without touching its run; Repeat again resume
  const next=Date.parse(schedule(id).next_at);assert.ok(next>=resumed+minutes(60)&&next<=Date.now()+minutes(60));
  assert.equal((await call('/connectors/inbox-periodic/schedules/999/stop',{})).status,404);
 });
+
+test('a periodic message runs a workflow written by hand, with the outside actions its request allows, again at each interval',async()=>{
+ // Factory runs in one repository; the written workflow is saved for it.
+ const repo=path.join(root,'repo');require('node:child_process').execFileSync('git',['init','-q',repo]);process.env.DRAKEN_WORKSPACE_REPO=repo;
+ const written=require('../dist/factory/written-workflow').saveWrittenWorkflow(fs.readFileSync(path.join(__dirname,'../docs/workflows/review-dependabot-prs.dot'),'utf8'));
+ const call=await api(),allow=['merge_safe','request_rebase','comment_unsafe'];
+ select({kind:'start',workflowId:written.id,ref:'master',inputs:{},allow});
+ const {id,messageId}=await (await call('/connectors/inbox-periodic/schedules',{requestId:randomUUID(),title:'Dependabot',request:'Review open Dependabot pull requests and merge the safe ones. Merging, asking for a rebase and commenting are allowed.',everyMinutes:10})).json();
+ await settled(messageId,'running');
+ assert.equal(started[0].body.workflowId,written.id);assert.deepEqual(started[0].body.allow,allow);assert.deepEqual(started[0].body.inputs,{});
+ const catalog=calls().filter(c=>c.task==='select_factory_workflow').at(-1);
+ if(catalog)assert.ok(JSON.stringify(catalog).includes('Review open Dependabot pull requests and merge the ones that are safe'));
+ const thread=await (await call('/inbox/'+messageId)).json();
+ assert.match(thread.events.find(e=>e.kind==='selected').text,/Chose "Review open Dependabot pull requests and merge the ones that are safe" on master/);
+ end(started[0],{status:'completed',detail:'No open Dependabot pull requests.'});await settled(messageId,'completed');
+ periodic.deliverDue(Date.parse(schedule(id).next_at)+1000);
+ const second=occurrences().at(-1).id;assert.notEqual(second,messageId);await settled(second,'running');
+ assert.equal(started[1].body.workflowId,written.id);assert.notEqual(started[1].body.requestId,started[0].body.requestId);
+});

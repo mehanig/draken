@@ -28,6 +28,14 @@ export function reviseGuidance(workflow: Discovery, current: Enrichment, steps: 
       VALUES (?,?,?,?,'repository-update',?,?,'completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, owner.id, owner.table, JSON.stringify(revised), at, at);
   };
 }
+/** The guidance for a workflow written by hand, taken from its file. No model is asked. Saving the same guidance again changes nothing. */
+export function saveWrittenGuidance(workflow: Discovery, guidance: Enrichment['guidance']): void {
+  const value = enrich(workflow, guidance), saved = latest(workflow);
+  if (saved?.status === 'completed' && saved.output_json === JSON.stringify(value)) return;
+  const at = new Date().toISOString();
+  getDb().prepare(`INSERT INTO workflow_enrichments(workflow_id,revision,policy_version,recipe_version,model,run_id,run_table,status,output_json,created_at,completed_at)
+    VALUES (?,?,?,?,'written-by-hand',0,'background_runs','completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, JSON.stringify(value), at, at);
+}
 /** Reuse saved guidance and attempt status. Reading never starts inference. */
 export function savedEnrichment(workflow: Discovery): SavedEnrichment {
   const row = latest(workflow);

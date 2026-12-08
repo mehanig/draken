@@ -107,3 +107,10 @@
 .workflow-graph-notes .workflow-graph-legend { margin-bottom: 4px; }
 .factory-run-blocks > li.is-running { box-shadow: inset 4px 0 0 var(--yellow); background: var(--warning-surface); }
 .factory-run-blocks > li.is-running code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.factory-written { margin: 0 0 16px; }
+.factory-written summary { cursor: pointer; font-weight: 800; }
+.factory-written form { display: grid; gap: 12px; margin-top: 12px; }
+.factory-written label { display: grid; gap: 6px; font-weight: 800; }
+.factory-written textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.factory-written .btn { justify-self: start; }

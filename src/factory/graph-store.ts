@@ -308,6 +308,27 @@ export async function prepareWorkflowGraph(id: string, owner: Owner, model: stri
   catch (error) { if (!signal.aborted) recordPreparationError(undefined, 'workflow-graph', `${id}:${model}`, error, id); throw error; }
 }
 
+/** Save the graph of a workflow written by hand: its file and, when the text changed, a new revision. No model is asked.
+ * Later hand edits of the saved file are picked up like those of any workflow. */
+export function saveWrittenGraph(proposal: Proposal, written: { start: string; blocks: WorkflowGraph['blocks']; edges: Omit<WorkflowGraph['edges'][number], 'support'>[]; mainPath: string[] }): string {
+  const db = getDb();
+  for (const block of written.blocks.filter(b => b.call)) {
+    if (!db.prepare('SELECT 1 FROM active_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
+  }
+  try { checkNoCircle(proposal.id, written); } catch (error) { throw new HttpError(400, (error as Error).message); }
+  // No past tasks stand behind a hand-written graph, so every arrow has a count of zero.
+  const counts: GraphCounts = { tasks: 0, transitions: [], starts: { complete: {}, incomplete: {} }, ends: { complete: {}, incomplete: {} } };
+  const graph = withSupport(written, counts), previous = latest(proposal.id);
+  const dot = renderGraphDot(graph, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id }), revision = digest(dot);
+  const file = writeFile(proposal, dot, previous?.path || undefined);
+  if (previous?.revision !== revision) {
+    const at = new Date().toISOString();
+    db.prepare(`INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,status,graph_json,counts_json,path,revision,reason,created_at,completed_at)
+      VALUES (?,'edit','written-by-hand','',0,'completed',?,?,?,?,'Written by hand',?,?)`).run(proposal.id, JSON.stringify(graph), JSON.stringify(counts), file, revision, at, at);
+  }
+  return file;
+}
+
 export function requestGraphRebuild(id: string): void {
   if (!/^[a-f0-9]{64}$/.test(id) || !learnable().some(p => p.id === id)) throw new HttpError(404, 'Workflow not found.');
   // Asking again after a failed rebuild is a new request, so it runs again.

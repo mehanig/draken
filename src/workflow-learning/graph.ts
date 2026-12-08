@@ -363,8 +363,25 @@ function tokens(source: string): Token[] {
   }
   return out;
 }
+type ReadGraph = { start: string; blocks: GraphBlock[]; edges: Omit<GraphEdge, 'support'>[]; mainPath: string[] };
 /** Read a workflow file written by Draken or edited by hand: Attractor's strict DOT subset plus draken_ fields. */
-export function parseGraphDot(source: string): { workflowId: string; start: string; blocks: GraphBlock[]; edges: Omit<GraphEdge, 'support'>[]; mainPath: string[] } {
+export function parseGraphDot(source: string): ReadGraph & { workflowId: string } {
+  const { graph, nodes: _nodes, ...read } = readDot(source);
+  if (typeof graph.draken_workflow !== 'string' || !graph.draken_workflow) fail('graph needs draken_workflow');
+  return { workflowId: graph.draken_workflow, ...read };
+}
+/** A new workflow written by hand, before Draken knows it. The graph's label is its purpose. Optional fields:
+ * draken_applies_when on the graph (when to choose it), draken_done on the graph (what shows it is complete) and
+ * draken_check on a block (how to tell that block worked). */
+export function parseWrittenWorkflow(source: string): ReadGraph & { purpose: string; appliesWhen: string; done: string; checks: Record<string, string> } {
+  const { graph, nodes, ...read } = readDot(source);
+  text(graph.label, 300, 'the graph label (the workflow\'s purpose)');
+  const optional = (value: string | undefined, max: number, what: string) => { if (value !== undefined) text(value, max, what); return value?.trim() || ''; };
+  const checks: Record<string, string> = {};
+  for (const block of read.blocks) { const check = optional(nodes.get(block.id)?.draken_check, 500, `block ${block.id} draken_check`); if (check) checks[block.id] = check; }
+  return { ...read, purpose: graph.label.trim(), appliesWhen: optional(graph.draken_applies_when, 600, 'draken_applies_when'), done: optional(graph.draken_done, 600, 'draken_done'), checks };
+}
+function readDot(source: string): ReadGraph & { graph: Record<string, string>; nodes: Map<string, Record<string, string>> } {
   if (source.length > 200000) fail('file exceeds 200000 characters');
   const list = tokens(source); let at = 0;
   const peek = (value?: string) => list[at] && (value === undefined || list[at].value === value) ? list[at] : undefined;
@@ -404,7 +421,6 @@ export function parseGraphDot(source: string): { workflowId: string; start: stri
   const starts = shaped('Mdiamond'), exits = shaped('Msquare');
   if (starts.length !== 1 || exits.length !== 1) fail('exactly one Mdiamond start and one Msquare exit are required');
   const [startNode, exitNode] = [starts[0], exits[0]];
-  if (typeof graph.draken_workflow !== 'string' || !graph.draken_workflow) fail('graph needs draken_workflow');
   const blocks: GraphBlock[] = [];
   for (const [id, a] of nodes) {
     if (id === startNode || id === exitNode) continue;
@@ -429,5 +445,5 @@ export function parseGraphDot(source: string): { workflowId: string; start: stri
     return { from: edge.from, to: edge.to === exitNode ? 'done' : edge.to, kind: optional ? 'optional' as const : 'main' as const, when };
   });
   const start = fromStart[0].to;
-  return { workflowId: graph.draken_workflow, start, blocks, edges, mainPath: checkGraph(start, blocks, edges) };
+  return { graph, nodes, start, blocks, edges, mainPath: checkGraph(start, blocks, edges) };
 }
