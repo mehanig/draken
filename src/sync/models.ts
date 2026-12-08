@@ -1,10 +1,11 @@
 import type { SyncModels } from '../types';
+import { config } from '../config';
 
 export function defaultModels(): SyncModels {
-  const limit = Number(process.env.DRAKEN_PI_MAX_INVOCATIONS || 120);
+  const limit = config.piMaxInvocations;
   return {
-    summary: process.env.DRAKEN_PI_SUMMARY_MODEL || 'openai/gpt-6-luna',
-    final: process.env.DRAKEN_PI_FINAL_MODEL || process.env.DRAKEN_PI_MODEL || 'openai/gpt-6-astra',
+    summary: config.piSummaryModel,
+    final: config.piFinalModel,
     max_invocations: Number.isInteger(limit) ? Math.max(1, Math.min(limit, 500)) : 120,
   };
 }

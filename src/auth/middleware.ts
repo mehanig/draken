@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import { config } from '../config';
 
 export interface AuthConfig {
   username: string;
@@ -23,14 +24,14 @@ export function isLoopbackHost(host: string): boolean {
 }
 
 export function isNoAuthMode(): boolean {
-  const override = process.env.DRAKEN_NO_AUTH;
+  const override = config.noAuth;
   if (override !== undefined) {
     if (override === 'true') return true;
     if (override === 'false') return false;
     throw new Error('DRAKEN_NO_AUTH must be true or false, or unset for automatic local mode');
   }
-  const credentialsConfigured = Boolean(process.env.DRAKEN_USERNAME || process.env.DRAKEN_PASSWORD || process.env.DRAKEN_JWT_SECRET);
-  return isLoopbackHost(process.env.DRAKEN_HOST || '127.0.0.1') && !credentialsConfigured;
+  const credentialsConfigured = Boolean(config.username || config.password || config.jwtSecret);
+  return isLoopbackHost(config.host) && !credentialsConfigured;
 }
 
 export function getAuthConfig(): AuthConfig | null {
@@ -38,9 +39,9 @@ export function getAuthConfig(): AuthConfig | null {
     return null;
   }
 
-  const username = process.env.DRAKEN_USERNAME;
-  const password = process.env.DRAKEN_PASSWORD;
-  const jwtSecret = process.env.DRAKEN_JWT_SECRET;
+  const username = config.username;
+  const password = config.password;
+  const jwtSecret = config.jwtSecret;
 
   const missing: string[] = [];
   if (!username) missing.push('DRAKEN_USERNAME');
@@ -58,7 +59,7 @@ export function getAuthConfig(): AuthConfig | null {
     username: username!,
     password: password!,
     jwtSecret: jwtSecret!,
-    tokenExpiry: process.env.DRAKEN_TOKEN_EXPIRY || '7d',
+    tokenExpiry: config.tokenExpiry,
   };
 }
 

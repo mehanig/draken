@@ -1,0 +1,46 @@
+/** Every DRAKEN_* setting the server reads, with its default, in one place.
+ * Each value is read from the environment when it is used, not once at startup: the tray starts servers with
+ * different settings, and tests change settings between cases. Empty values count as unset unless noted. */
+const read = (name: string): string | undefined => process.env[name] || undefined;
+export const config = {
+  get dataDir() { return read('DRAKEN_DATA_DIR'); },
+
+  /** The address the server listens on. `configuredHost`/`configuredPort` are unset when the default applies. */
+  get host() { return read('DRAKEN_HOST') || '127.0.0.1'; },
+  get configuredHost() { return read('DRAKEN_HOST'); },
+  get port() { return Number(read('DRAKEN_PORT') || 40333); },
+  get configuredPort() { return read('DRAKEN_PORT'); },
+  /** 0 means no HTTPS listener. */
+  get httpsPort() { return Number(read('DRAKEN_HTTPS_PORT') || 0); },
+  get tlsCert() { return read('DRAKEN_TLS_CERT'); },
+  get tlsKey() { return read('DRAKEN_TLS_KEY'); },
+  get tlsCa() { return read('DRAKEN_TLS_CA'); },
+
+  /** Exactly as set: an empty value is an explicit, invalid choice, not "unset". */
+  get noAuth() { return process.env.DRAKEN_NO_AUTH; },
+  get username() { return read('DRAKEN_USERNAME'); },
+  get password() { return read('DRAKEN_PASSWORD'); },
+  get jwtSecret() { return read('DRAKEN_JWT_SECRET'); },
+  get tokenExpiry() { return read('DRAKEN_TOKEN_EXPIRY') || '7d'; },
+
+  get piBin() { return read('DRAKEN_PI_BIN'); },
+  get piSessionsDir() { return read('DRAKEN_PI_SESSIONS_DIR'); },
+  get codexSessionsDir() { return read('DRAKEN_CODEX_SESSIONS_DIR'); },
+  get claudeSessionsDir() { return read('DRAKEN_CLAUDE_SESSIONS_DIR'); },
+  get piSummaryModel() { return read('DRAKEN_PI_SUMMARY_MODEL') || 'openai/gpt-6-luna'; },
+  get piFinalModel() { return read('DRAKEN_PI_FINAL_MODEL') || read('DRAKEN_PI_MODEL') || 'openai/gpt-6-astra'; },
+  get piMaxInvocations() { return Number(read('DRAKEN_PI_MAX_INVOCATIONS') || 120); },
+  /** Exactly as set, including an empty value: the caller reports an unusable timeout. */
+  get piTimeoutMs() { return process.env.DRAKEN_PI_TIMEOUT_MS; },
+
+  /** Exactly as set: any value other than "native", including an empty one, is refused at startup. */
+  get voiceMode() { return process.env.DRAKEN_VOICE_MODE; },
+  get codexBin() { return read('DRAKEN_CODEX_BIN'); },
+  get codexHome() { return read('DRAKEN_CODEX_HOME'); },
+
+  get workspaceRepo() { return read('DRAKEN_WORKSPACE_REPO') || ''; },
+  get workspaceAllowedImages() { return read('DRAKEN_WORKSPACE_ALLOWED_IMAGES'); },
+  get dockerBin() { return read('DRAKEN_DOCKER_BIN'); },
+  get dockerHost() { return read('DRAKEN_DOCKER_HOST'); },
+  get factoryPiSdk() { return read('DRAKEN_FACTORY_PI_SDK'); },
+};

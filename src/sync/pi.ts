@@ -9,6 +9,7 @@ import { isBatchSummaryModel, LUNA_BATCH, promptTokens } from './summary-budget'
 import { PiOutput } from './pi-output';
 import type { PiAccounting } from '../types';
 import { isolatedFlags, selectedPi } from '../pi/runtime';
+import { config } from '../config';
 
 export interface PiRequest {
   system: string;
@@ -72,7 +73,7 @@ export async function invokePi(prompt: string, request: PiRequest): Promise<stri
     children.set(child, { stop: abort, done });
     request.signal?.addEventListener('abort', abort, { once: true });
     if (request.signal?.aborted) abort();
-    const configured = Number(request.timeoutMs ?? process.env.DRAKEN_PI_TIMEOUT_MS ?? 180000);
+    const configured = Number(request.timeoutMs ?? config.piTimeoutMs ?? 180000);
     const timeout = setTimeout(() => terminate('pi timed out. Retry to reuse completed summaries.'),
       Number.isFinite(configured) ? Math.max(1000, Math.min(configured, 600000)) : 180000);
     const cleanup = () => {

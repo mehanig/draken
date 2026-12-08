@@ -9,6 +9,7 @@ export const PI_VERSION = '1.5.0';
 export const PI_PACKAGE = '@earendil-works/pi-coding-agent';
 export const isolatedFlags = ['--no-session', '--no-tools', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-themes', '--no-context-files', '--no-approve', '--offline'];
 import type { PiSetupStatus } from '../types';
+import { config } from '../config';
 export function piPaths() {
   const root = path.join(getDataDir(), 'pi');
   return { root, agent: path.join(root, 'agent'), home: path.join(root, 'home'), work: path.join(root, 'workspace'), selected: path.join(root, 'selected.json') };
@@ -43,7 +44,7 @@ export function executable(name: string): string | undefined {
 
 export function selectedPi() {
   const paths = piPaths();
-  if (!process.env.DRAKEN_PI_BIN && fs.existsSync(paths.selected)) {
+  if (!config.piBin && fs.existsSync(paths.selected)) {
     privateDirectory(paths.root); privateDirectory(paths.agent); privateDirectory(paths.home); privateDirectory(paths.work);
     for (const name of ['auth.json', 'settings.json', 'models.json', 'models-store.json', 'trust.json']) {
       try { if (fs.lstatSync(path.join(paths.agent, name)).isSymbolicLink()) throw new Error('Private pi configuration files must not be symlinks'); }
@@ -59,7 +60,7 @@ export function selectedPi() {
     if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('Private pi executable is outside its runtime');
     return { source: 'managed' as const, binary: process.execPath, prefix: [cli], env: managedEnvironment(), agent: paths.agent };
   }
-  const name = process.env.DRAKEN_PI_BIN || 'pi', binary = executable(name) || name;
+  const name = config.piBin || 'pi', binary = executable(name) || name;
   const env = { ...process.env }; delete env.PI_SESSION_ID; delete env.PI_SESSION_FILE;
   // npm's Windows command shims cannot be spawned without a shell. Resolve only
   // the known pi package next to the shim; never evaluate .cmd text.
@@ -128,7 +129,7 @@ async function diagnose(): Promise<PiSetupStatus> {
 }
 let cached: { key: string; until: number; pending: boolean; value: Promise<PiSetupStatus> } | undefined;
 export function piSetupStatus(fresh = false): Promise<PiSetupStatus> {
-  const key = JSON.stringify([getDataDir(), process.env.DRAKEN_PI_BIN, process.env.PATH, process.env.PI_CODING_AGENT_DIR, defaultModels()]);
+  const key = JSON.stringify([getDataDir(), config.piBin, process.env.PATH, process.env.PI_CODING_AGENT_DIR, defaultModels()]);
   if (cached?.key === key && (cached.pending || !fresh && cached.until > Date.now())) return cached.value;
   const value = diagnose();
   const entry = { key, until: Date.now() + 30_000, pending: true, value }; cached = entry;
