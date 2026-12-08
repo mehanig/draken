@@ -93,7 +93,7 @@ export class ReusableLeaves {
       for (const [session, sequence] of first) {
         const rows = this.db.prepare(`SELECT s.agent,e.id AS source_id,e.event_key,e.session_id,s.name AS session_name,s.path AS source_path,
           s.cwd,e.entry_id,e.timestamp,e.role FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id
-          WHERE e.session_id=? AND e.active=1 AND e.present=1 AND e.id<? AND e.effective_length>0 ORDER BY e.id DESC LIMIT 6`).all(session, sequence) as any[];
+          WHERE e.session_id=? AND e.active=1 AND e.present=1 AND e.id<? AND e.effective_length>0 ORDER BY e.id DESC LIMIT 6`).all(session, sequence) as (Omit<Evidence, 'ref' | 'text'> & { source_id: number })[];
         for (const { source_id, ...metadata } of rows.reverse()) {
           const item = { ...metadata, ref: `C${context.length + 1}`, text: cleanText(reader.effective(source_id), 2000) } as Evidence;
           if (seen.has(sourceKey(item))) continue;

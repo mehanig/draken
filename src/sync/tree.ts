@@ -4,6 +4,7 @@ import { SUMMARY_PROCESS_PROMPT, preparedProcess, calledSkills } from '../workfl
 import { workflowLocation } from '../factory/location';
 import { saveSummaryProcess } from '../factory/learning-store';
 import { readWorkflowOriginals } from '../evidence-adapter';
+import type { SavedEvidence } from '../db/evidence';
 import { assertRecentSessions } from '../sources/activity-window';
 import { Evidence, NodeKind, NodeSummary, SyncDetail, TopicGroups } from '../types';
 import { cleanText, compactSkillCall, digest, sourceKey, sourceRepresentatives } from './normalize';
@@ -558,7 +559,9 @@ export class SummaryTree {
       if (receipt.recipe !== this.leafRecipe(Boolean(receipt.batch)) || digest(row.output_json) !== receipt.output_hash) {
         blocked.add(receipt.key); continue;
       }
-      let metadata: { evidence: Record<string, any>[]; background: Record<string, any>[] };
+      /** Checked just below: every receipt record has its source key and pointer. */
+      type ReceiptEvidence = SavedEvidence & { source_key: string };
+      let metadata: { evidence: ReceiptEvidence[]; background: ReceiptEvidence[] };
       try {
         metadata = JSON.parse(receipt.input_json);
         if (!Array.isArray(metadata.evidence) || !metadata.evidence.length || !Array.isArray(metadata.background) ||

@@ -8,6 +8,7 @@ import { renameAgentTables, migrateAgents } from './agent-migration';
 import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
 import { oneOf, SYNC_STATUSES } from './statuses';
+import type { Setting } from './rows';
 
 let db: Database.Database | null = null;
 
@@ -31,7 +32,7 @@ export function initSchema(database: Database.Database): void {
   const fresh = !database.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").get();
   renameAgentTables(database);
   const pointerOnly = database.prepare("SELECT 1 FROM sqlite_schema WHERE name='sync_settings'").get()
-    && (database.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get() as any)?.value === 'pointer-v2';
+    && (database.prepare("SELECT value FROM sync_settings WHERE key='storage_schema'").get() as Setting | undefined)?.value === 'pointer-v2';
   database.exec(`
     CREATE TABLE IF NOT EXISTS sync_settings (
       key TEXT PRIMARY KEY,

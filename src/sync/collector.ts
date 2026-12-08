@@ -9,6 +9,7 @@ import { getSourceRoots } from '../sources/registry';
 import { activityMetadata } from '../sources/activity-metadata';
 import { activityDays, withinActivityWindow } from '../sources/activity-window';
 import { identifySource, normalizeSource } from '../sources/adapters';
+import type { AgentEntryRow } from '../db/rows';
 
 interface Source {
   id: string; agent: AgentKind; external_id: string; path: string; cwd: string; name: string; byte_offset: number;
@@ -76,9 +77,9 @@ async function readRecords(handle: fs.promises.FileHandle, file: string, offset:
 function updateProjection(sessionId: string, leaf: string | null, agent: AgentKind): void {
   const db = getDb();
   if (agent === 'codex') { db.prepare('UPDATE agent_entries SET active=present,effective_length=text_length,effective_id=NULL WHERE session_id=?').run(sessionId); return; }
-  const rows = db.prepare('SELECT * FROM agent_entries WHERE session_id = ? AND present = 1 ORDER BY id').all(sessionId) as any[];
+  const rows = db.prepare('SELECT * FROM agent_entries WHERE session_id = ? AND present = 1 ORDER BY id').all(sessionId) as AgentEntryRow[];
   const byId = new Map(rows.map(row => [row.entry_id, row]));
-  const branch: any[] = [];
+  const branch: AgentEntryRow[] = [];
   const visited = new Set<string>();
   let cursor = leaf;
   while (cursor && !visited.has(cursor)) {
@@ -264,7 +265,7 @@ export function scanSessions(signal?: AbortSignal): Promise<ScanResult> {
         foundRoot = true;
         for (const file of await discover(root, warnings)) {
           signal?.throwIfAborted();
-          if (!(db.prepare('SELECT enabled FROM agent_sources WHERE id=?').get(agent) as any)?.enabled) break;
+          if (!(db.prepare('SELECT enabled FROM agent_sources WHERE id=?').get(agent) as { enabled: number } | undefined)?.enabled) break;
           if (agent === 'claude' && /\.orphaned-[^/]+\.jsonl$/.test(file)) continue;
           files++;
           try {

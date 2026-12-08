@@ -4,6 +4,9 @@ import path from 'path';
 import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import type { FrozenPointer } from '../db/evidence';
+import type { SavedEvidence } from '../db/evidence';
+import type { AgentEntryRow } from '../db/rows';
+import type { SyncStatus } from '../db/statuses';
 
 const KEY = 'background-source-stamps-v1';
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -19,29 +22,29 @@ export function sourceStamps(db: Database.Database, before?: string): Map<string
     const id = hash(key), versions = groups.get(id) || new Set<string>(); versions.add(hash(projection)); groups.set(id, versions);
   };
   const allowed = (session: string, at: string) => sessions.has(session) && at >= since && (!before || at <= before);
-  const projection = (agent: string, name: string, cwd: string, role: string, at: string, pointer: FrozenPointer) =>
+  const projection = (agent: string, name: string, cwd: string, role: string, at: string, pointer: { original: { record_hash: string | null }; normalization: number; edit?: { record_hash: string; normalization: number | null }; clip?: FrozenPointer['clip'] }) =>
     [agent, name || cwd, cwd, role, at, pointer.original.record_hash, pointer.normalization,
       pointer.edit ? [pointer.edit.record_hash, pointer.edit.normalization] : null, pointer.clip || null];
   for (const row of db.prepare(`SELECT e.*,s.agent,s.name,s.cwd,edit.record_hash AS edit_hash,edit.normalization AS edit_normalization
     FROM agent_entries e JOIN agent_sessions s ON s.id=e.session_id LEFT JOIN agent_entries edit ON edit.id=e.effective_id
-    WHERE e.active=1 AND e.present=1 AND e.is_activity=1 AND e.effective_length>0 ORDER BY e.id`).iterate() as Iterable<any>) {
+    WHERE e.active=1 AND e.present=1 AND e.is_activity=1 AND e.effective_length>0 ORDER BY e.id`).iterate() as Iterable<AgentEntryRow & { agent: string; name: string; cwd: string; edit_hash: string | null; edit_normalization: number | null }>) {
     if (!allowed(row.session_id, row.timestamp)) continue;
     add(['entry', row.session_id, row.entry_id], projection(row.agent, row.name, row.cwd, row.role, row.timestamp,
-      { original: row, normalization: row.normalization, ...(row.edit_hash ? { edit: { record_hash: row.edit_hash, normalization: row.edit_normalization } } : {}) } as FrozenPointer));
+      { original: row, normalization: row.normalization, ...(row.edit_hash ? { edit: { record_hash: row.edit_hash, normalization: row.edit_normalization } } : {}) }));
   }
-  const frozen = (item: any) => {
+  const frozen = (item: SavedEvidence) => {
     if (!allowed(item.session_id, item.timestamp)) return;
     if (!item.source_pointer) throw new Error('Background checkpoint requires verified frozen pointers');
     add(['entry', item.session_id, item.entry_id], projection(item.agent || 'pi', item.session_name, item.cwd, item.role, item.timestamp, item.source_pointer));
   };
   for (const row of db.prepare("SELECT i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.rowid").iterate() as Iterable<{ evidence_json: string }>) frozen(JSON.parse(row.evidence_json));
-  for (const row of db.prepare("SELECT id,status,completed_at,context_json,decisions,carry_forward FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<any>) {
+  for (const row of db.prepare("SELECT id,status,completed_at,context_json,decisions,carry_forward FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<{ id: number; status: SyncStatus; completed_at: string | null; context_json: string; decisions: string; carry_forward: string }>) {
     for (const item of JSON.parse(row.context_json)) frozen(item);
     const at = row.status === 'completed' ? row.completed_at : null;
     if (before && (!at || at > before)) continue;
-    for (const kind of ['decisions', 'carry_forward']) if (row[kind].trim()) add([kind, row.id], [row[kind], at, row.status === 'completed']);
+    for (const kind of ['decisions', 'carry_forward'] as const) if (row[kind].trim()) add([kind, row.id], [row[kind], at, row.status === 'completed']);
   }
-  for (const row of db.prepare("SELECT m.id,m.content,m.role,m.created_at FROM sync_messages m JOIN syncs s ON s.id=m.sync_id WHERE s.status!='discarded' ORDER BY m.id").iterate() as Iterable<any>) {
+  for (const row of db.prepare("SELECT m.id,m.content,m.role,m.created_at FROM sync_messages m JOIN syncs s ON s.id=m.sync_id WHERE s.status!='discarded' ORDER BY m.id").iterate() as Iterable<{ id: number; content: string; role: string; created_at: string }>) {
     if (row.content.trim() && (!before || row.created_at <= before)) add(['message', row.id], [row.content, row.role, row.created_at]);
   }
   return new Map([...groups].sort(([a], [b]) => a.localeCompare(b)).map(([key, values]) => [key, hash([...values].sort())]));

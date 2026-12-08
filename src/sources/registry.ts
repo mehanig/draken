@@ -33,7 +33,7 @@ export function sessionId(source: SourceIdentity): string {
 export const admittedAgent = (alias: string) => `${alias}.agent IN (SELECT id FROM agent_sources WHERE enabled=1)`;
 export function agentSources(db: Database.Database): AgentSource[] {
   const roots = getSourceRoots(), names = { pi: 'pi', codex: 'Codex CLI', claude: 'Claude Code' };
-  return AGENTS.map(id => ({ id, name: names[id], enabled: Boolean((db.prepare('SELECT enabled FROM agent_sources WHERE id=?').get(id) as any)?.enabled),
+  return AGENTS.map(id => ({ id, name: names[id], enabled: Boolean((db.prepare('SELECT enabled FROM agent_sources WHERE id=?').get(id) as { enabled: number } | undefined)?.enabled),
     roots: roots[id].map(root => { try { return { path: root, status: fs.statSync(root).isDirectory() ? 'present' as const : 'unavailable' as const }; }
       catch (error) { return { path: root, status: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' as const : 'unavailable' as const }; } }) }));
 }

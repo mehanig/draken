@@ -21,6 +21,7 @@ import { historyProgress, stopHistory } from '../memory/service';
 import { ReplyContinuation } from './continuation';
 import type { SyncStatus } from '../db/statuses';
 import { config } from '../config';
+import type { Count, LiveCallRow } from '../db/rows';
 
 const CALL_LIMITS = { minutes: 30, turns: 60, leaseSeconds: 90 };
 const COMPLETION_TIMEOUT_MS = 45_000;
@@ -93,7 +94,7 @@ function finishMessage(call: Call, message: Message, status: 'generated' | 'inte
     message.role === 'user' ? message.text : `[Live voice ${status}; exact playback not verified; not agreement.]\n${message.text}`, new Date().toISOString());
 }
 function newMessage(call: Call, role: 'user' | 'assistant', requestId: string = randomUUID()): Message {
-  const count = (getDb().prepare("SELECT COUNT(*) AS n FROM live_messages WHERE call_id = ? AND role = 'user'").get(call.id) as any).n;
+  const count = (getDb().prepare("SELECT COUNT(*) AS n FROM live_messages WHERE call_id = ? AND role = 'user'").get(call.id) as Count).n;
   if (role === 'user' && count >= CALL_LIMITS.turns) { endQuietly(call.id, 'Call turn limit reached'); throw new HttpError(409, 'Call turn limit reached'); }
   const started = Date.now();
   const db = getDb();
@@ -558,6 +559,6 @@ export function recoverLiveCalls() {
 }
 export function liveHistory(syncId: number) {
   getSync(syncId);
-  return (getDb().prepare('SELECT * FROM live_calls WHERE sync_id = ? ORDER BY started_at DESC LIMIT 10').all(syncId) as any[]).map(call => ({ ...call, mode: 'native',
+  return (getDb().prepare('SELECT * FROM live_calls WHERE sync_id = ? ORDER BY started_at DESC LIMIT 10').all(syncId) as LiveCallRow[]).map(call => ({ ...call, mode: 'native',
     turns: getDb().prepare("SELECT id, role, CASE WHEN role = 'user' THEN text ELSE '' END AS question, CASE WHEN role = 'assistant' THEN text ELSE '' END AS answer, sources_json AS evidence_json, status, '' AS heard_text, '' AS error, observed_audio_ms, first_audio_ms FROM live_messages WHERE call_id = ? ORDER BY id").all(call.id) }));
 }
