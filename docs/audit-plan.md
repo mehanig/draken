@@ -10,7 +10,7 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [x] 2. Turn on `noImplicitOverride`, `noFallthroughCasesInSwitch` and `noImplicitReturns` on server and client.
 - [x] 3. Add `.nvmrc` and Dependabot for npm and actions. Pin actions to commits.
 - [ ] 4. Add a PR template (done). Reconcile the `ACCEPTANCE.md` and `AGENTS.md` wording on re-verifying originals (open: needs a product decision).
-- [ ] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
+- [x] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
 - [ ] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. Fix or comment the 23 empty `catch {}` blocks.
 - [ ] 7. Add a test that hashes each prompt and fails when the text changed but its version did not.
 - [ ] 8. Add `fast-check` tests on the pure validators and parsers: `validateSummary`, `validateGraph`, `parseGraphDot`, `sync/jsonl.ts`, `sync/normalize.ts`, and plan parsing in `evidence/index.ts`.
