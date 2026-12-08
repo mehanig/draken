@@ -135,7 +135,7 @@ test('oversized history selects recent project state with few citations while re
 });
 
 test('aggregate citation repair cannot drop claims, use unsupported refs or exceed the unchanged total cap', () => {
-  const { validateSummary, repairSummaryCitations } = require('../dist/sync/tree');
+  const { validateSummary, repairSummaryCitations } = require('../dist/sync/summary-validation');
   const candidate = { observations: Array.from({ length: 7 }, (_, i) => ({ topic: `Topic ${i}`, state: 'blocked', summary: 'Not verified; do not remove this qualification.', evidence: Array.from({ length: 16 }, (_, j) => `S${i * 16 + j}`) })), limitations: ['Evidence remains incomplete.'] };
   const allowed = new Set(candidate.observations.flatMap(o => o.evidence));
   assert.throws(() => validateSummary(candidate, allowed, undefined, 96), /112 distinct source IDs; the maximum is 96/);

@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const fc = require('fast-check');
-const { validateSummary, validateGroups } = require('../dist/sync/tree');
+const { validateSummary, validateGroups } = require('../dist/sync/summary-validation');
 const { cleanText, normalizeEntry, digest } = require('../dist/sync/normalize');
 const { fileRecords } = require('../dist/sync/jsonl');
 const { renderGraphDot, parseGraphDot } = require('../dist/workflow-learning/graph');

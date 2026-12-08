@@ -390,7 +390,7 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | HTTP request checks and route wiring | [`src/server.ts`](src/server.ts), [`src/routes/`](src/routes/); async dispatch and opt-in disconnect cancellation in [`src/routes/http.ts`](src/routes/http.ts), shared errors in [`src/errors.ts`](src/errors.ts) |
 | Reading agent histories and cleaning excerpts | [`src/sources/adapters.ts`](src/sources/adapters.ts), [`src/sources/registry.ts`](src/sources/registry.ts), [`src/sync/collector.ts`](src/sync/collector.ts), [`normalize.ts`](src/sync/normalize.ts) |
 | Snapshot selection, review and saved notes | [`src/sync/store.ts`](src/sync/store.ts) |
-| Summary steps, caching and source-label validation | [`src/sync/tree.ts`](src/sync/tree.ts), [`references.ts`](src/sync/references.ts) |
+| Summary steps, caching and source-label validation | [`src/sync/tree.ts`](src/sync/tree.ts), [`summary-prompts.ts`](src/sync/summary-prompts.ts), [`summary-validation.ts`](src/sync/summary-validation.ts), [`references.ts`](src/sync/references.ts) |
 | Final answers and separate local/paid background orchestration | [`src/sync/manager.ts`](src/sync/manager.ts), [`pi.ts`](src/sync/pi.ts), [`background.ts`](src/sync/background.ts) |
 | Conversation idle lifecycle and reservation release | [`src/sync/conversation.ts`](src/sync/conversation.ts), [`src/sync/store.ts`](src/sync/store.ts) |
 | Active job/call ownership and shared history preparation | [`src/sync/activity.ts`](src/sync/activity.ts), [`preparation.ts`](src/sync/preparation.ts) |
