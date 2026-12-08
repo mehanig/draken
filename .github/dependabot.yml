@@ -3,9 +3,31 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ['*']
   - package-ecosystem: npm
-    directories: ['/', '/client', '/runtime/pi', '/runtime/factory-pi']
+    # runtime/pi and runtime/factory-pi are left out: their pi version is fixed in code and changed with
+    # `npm run factory:pi`. CI still audits all four lockfiles.
+    directories: ['/', '/client']
     schedule: { interval: weekly }
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Fixed exactly on purpose: token counts and embeddings feed the keys of saved results.
+      - dependency-name: gpt-tokenizer
+      - dependency-name: '@huggingface/tokenizers'
+      - dependency-name: onnxruntime-web
+      - dependency-name: sqlite-vec
+      # Fixed to the version pi loads; a test reproduces how pi registers it.
+      - dependency-name: signal-exit
+      # The types must match the Node version Draken runs on (22).
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # Major versions that need a migration, not a bump: Express 5 changes route patterns, and
+      # better-sqlite3 13 has no prebuilt binary for Node 22 on Windows.
+      - dependency-name: express
+        update-types: ['version-update:semver-major']
+      - dependency-name: better-sqlite3
+        update-types: ['version-update:semver-major']
