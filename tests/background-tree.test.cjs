@@ -33,7 +33,8 @@ beforeEach(() => {
 });
 afterEach(() => { closeDb(); fs.rmSync(temp, { recursive: true, force: true }); });
 const control = value => fs.writeFileSync(controlPath, JSON.stringify(value));
-const calls = () => fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+// Polled while the fake pi may still be writing its last line: only complete lines count.
+const calls = () => fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').slice(0, -1).map(JSON.parse) : [];
 function session(count, { workspace = '/synthetic/background', width = 900 } = {}) {
   const id = randomUUID(), file = path.join(root, id + '.jsonl');
   fs.writeFileSync(file, JSON.stringify({ type: 'session', version: 3, id, cwd: workspace, timestamp: '2026-01-01T00:00:00.000Z' }) + '\n');

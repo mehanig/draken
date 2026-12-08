@@ -39,9 +39,9 @@ export async function createAgentSession(options){
     for(const listener of listeners)listener({type:'tool_execution_start',toolName:'bash',toolCallId:'long-command'});
     await options.customTools.find(t=>t.name==='bash').execute('long-command',{command:'sleep 240'},controller.signal);
    }
-   const next=(current.next.find(o=>o.kind==='main')||current.next.find(o=>o.block==='done')).block;
-   const why=current.next.find(o=>o.block===next)?.kind==='stop'?{why:'The next block is not allowed'}:{};
-   answer=JSON.stringify(blocked?{status:'fail',next,...why,summary:'Missing workflow credential'}:{status:'success',next,...why,summary:`Fixture finished ${current.block.label}`});
+   // Answers like a model following the main way on, without a reason.
+   const next=current.next.find(o=>o.kind==='main').block;
+   answer=JSON.stringify(blocked?{status:'fail',next,summary:'Missing workflow credential'}:{status:'success',next,summary:`Fixture finished ${current.block.label}`});
    const scripted=process.env.FIXTURE_BLOCK_ANSWERS&&JSON.parse(process.env.FIXTURE_BLOCK_ANSWERS)[prompts-1];if(scripted!==undefined)answer=typeof scripted==='string'?scripted:JSON.stringify(scripted);
   const message={role:'assistant',stopReason:'stop',usage:{input:10,output:2,cacheRead:0,cacheWrite:0,cost:{total:0.001}}};session.messages.push(message);
   for(const listener of listeners)listener({type:'message_end',message});

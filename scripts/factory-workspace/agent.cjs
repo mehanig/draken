@@ -121,8 +121,8 @@ async function runAgent({directory,sessionDirectory,brief,ref,environment,invoke
   const offered=id=>{
    const edges=graph.edges.filter(e=>e.from===id&&(e.to==='done'||!byId.get(e.to).external||allow.has(e.to)));
    const options=edges.map(e=>({block:e.to,label:label(e.to),kind:e.kind,...(e.when?{when:e.when}:{})}));
-   // The run's endpoint is reached when its next main block is an outside action it does not allow.
-   if(!edges.some(e=>e.kind==='main')&&!options.some(o=>o.block==='done'))options.push({block:'done',label:'Done',kind:'stop',when:'the next block is an outside action this run does not allow'});
+   // The run's endpoint is reached when its next main block is an outside action it does not allow; finishing there is the main way on and needs no reason.
+   if(!edges.some(e=>e.kind==='main')&&!options.some(o=>o.block==='done'))options.push({block:'done',label:'Done',kind:'main',when:'the next block is an outside action this run does not allow'});
    // Any block can end the run as blocked and report why; the graph does not need arrows for that.
    options.push({block:'stop',label:'Stop and report',kind:'stop',when:'the run cannot or must not continue'});
    return options;
