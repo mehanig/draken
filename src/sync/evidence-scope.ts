@@ -1,7 +1,7 @@
 import type Database from 'better-sqlite3';
 import type { Evidence } from '../types';
-import { EvidenceReader } from '../db/evidence';
 import { admittedAgent } from '../sources/registry';
+import { assertRecentSessions } from '../sources/activity-window';
 import { HttpError } from '../errors';
 
 /** Only the original planning refs are initial C. Persist before any adoption;
@@ -22,9 +22,8 @@ export function evidenceIdentities(metadata: Record<string, any>): [string, stri
   return [identity(metadata.sequence), identity(undefined)];
 }
 
-/** Admission policy only. Callers must ALSO verify physical originals freshly.
- * Reference labels and file moves are not model input; the selected projection
- * and all model attribution are. No archive scans or cached consent decisions. */
+/** Whether saved records may still be used: the session is included, present and from an enabled agent, and a record
+ * added after the snapshot is still the same record. Saved metadata only; no session file is opened here. */
 export class EvidenceScope {
   private readonly frozen = new Set<string>();
   private readonly current;
@@ -63,26 +62,29 @@ export class EvidenceScope {
   }
 }
 
-/** Pair with a just-read getSync/requireOpen at admission, or independently read
- * originals once at a native dispatch boundary. Never reuse a successful byte
- * check across an await. The metadata-only option is deliberately explicit. */
-export function verifySyncEvidence(db: Database.Database, id: number, freshlyRead?: { items: Evidence[]; context: Evidence[] }): void {
+/** Whether these sessions may still be used: included, present, from an enabled agent and inside the activity
+ * window. Saved metadata only; no session file is opened. */
+export function assertSessionAccess(db: Database.Database, sessions: Iterable<string>): void {
+  const ids = [...new Set(sessions)];
+  const admitted = db.prepare(`SELECT COUNT(*) n FROM agent_sessions s WHERE s.id IN (SELECT value FROM json_each(?))
+    AND s.included=1 AND s.missing=0 AND ${admittedAgent('s')}`).get(JSON.stringify(ids)) as { n: number };
+  if (admitted.n !== ids.length) throw new HttpError(409, 'A session this work came from is excluded, missing or from a disabled agent.');
+  assertRecentSessions(db, ids);
+}
+
+/** Whether a snapshot's records may still be used. Its records are read once, when the snapshot is opened or a call
+ * starts; pass them as `read` so a record that could not be read then is reported. After that, only access is
+ * checked, from saved metadata: session files are append-only and are not read again to compare. */
+export function verifySyncEvidence(db: Database.Database, id: number, read?: { items: Evidence[]; context: Evidence[] }): void {
   const items = (db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? ORDER BY rowid').all(id) as { evidence_json: string }[])
     .map(row => JSON.parse(row.evidence_json));
   const row = db.prepare('SELECT context_json FROM syncs WHERE id=?').get(id) as { context_json: string } | undefined;
   if (!row) throw new HttpError(404, 'Sync not found');
   const context = JSON.parse(row.context_json);
   const scope = new EvidenceScope(db, [...items, ...planningContext(db, id, context)]);
-  if (freshlyRead && [...freshlyRead.items, ...freshlyRead.context].some(item => item.unavailable)) {
+  if (read && [...read.items, ...read.context].some(item => item.unavailable)) {
     throw new HttpError(409, 'Original session evidence is unavailable or changed. Restore the session files before calling.');
   }
-  const reader = freshlyRead ? undefined : new EvidenceReader(db);
-  try {
-    for (const item of [...items, ...context]) {
-      scope.assert(item);
-      reader?.read(item);
-    }
-  } catch (error) {
-    throw new HttpError(409, error instanceof Error ? error.message : 'Original snapshot evidence is unavailable or changed.');
-  } finally { reader?.close(); }
+  try { for (const item of [...items, ...context]) scope.assert(item); }
+  catch (error) { throw new HttpError(409, error instanceof Error ? error.message : 'Original snapshot evidence is unavailable or changed.'); }
 }

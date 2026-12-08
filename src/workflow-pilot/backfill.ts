@@ -2,7 +2,7 @@ import type Database from 'better-sqlite3';
 import { digest } from '../sync/normalize';
 import { PLAIN_ENGLISH } from '../plain-english';
 import { extractProcedures, extractionMarkdown, validateExtraction, PROCEDURE_PROMPT, PROCEDURE_RECIPE, type ProcedureExtraction } from '../workflow-learning';
-import { readPilotBatch, type PilotCapture } from './evidence-host';
+import { assertPilotAccess, readPilotBatch, type PilotCapture } from './evidence-host';
 
 export interface PilotJob { id: string; source: string; capture: PilotCapture; model: string; recipe: string; calls: number; status: string }
 interface PilotModelRequest { model: string; signal: AbortSignal; system: string; onAccounting(value: unknown): void }
@@ -75,8 +75,7 @@ export async function runPilot(source: Database.Database, store: Database.Databa
             model: job.model, system, signal,
             onAccounting: usage => store.prepare('UPDATE workflow_pilot_attempts SET usage_json=? WHERE id=?').run(JSON.stringify(usage), attempt),
           }), signal);
-          const checked = await readPilotBatch(source, job.capture, entries, signal);
-          if (JSON.stringify(input) !== JSON.stringify(checked)) throw new Error('Evidence changed during extraction. Result was not admitted.');
+          assertPilotAccess(source, job.capture);
           signal.throwIfAborted();
           store.transaction(() => {
             store.prepare('INSERT OR IGNORE INTO workflow_pilot_artifacts(key,recipe,model,dependencies_json,output_json,created_at) VALUES (?,?,?,?,?,?)')
@@ -90,11 +89,6 @@ export async function runPilot(source: Database.Database, store: Database.Databa
       }
       store.prepare('INSERT OR REPLACE INTO workflow_pilot_batches(job_id,ordinal,artifact_key) VALUES (?,?,?)').run(job.id, offset / 8, key);
       outputs.push({ ordinal: offset / 8 + 1, key, value });
-    }
-    for (const item of outputs) {
-      const entries = job.capture.originals.slice((item.ordinal - 1) * 8, item.ordinal * 8);
-      const input = await readPilotBatch(source, job.capture, entries, signal);
-      if (digest(JSON.stringify([job.source, job.recipe, job.model, entries, input])) !== item.key) throw new Error('Evidence changed before report publication.');
     }
     signal.throwIfAborted();
     store.prepare("UPDATE workflow_pilot_jobs SET status='completed' WHERE id=?").run(job.id);

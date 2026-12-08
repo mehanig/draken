@@ -1,5 +1,6 @@
 import { getDb } from '../db/schema';
-import { saveMissingWorkflowDisplays } from './display-store';
+import { saveWorkflowDisplay } from './display-store';
+import { assertSessionAccess } from '../sync/evidence-scope';
 import { readTaskEvidence, type EvidenceResult } from '../evidence';
 import { evidenceDependencies, evidenceQuestions, evidenceDiscussion } from '../evidence-adapter';
 import { cleanText, digest } from '../sync/normalize';
@@ -9,7 +10,7 @@ import { discoveryFromProposal, readDiscovery, readProposal } from './discovery'
 import { prepareEnrichment, savedEnrichment } from './enrichment';
 import { prepareWorkflowGraph } from './graph-store';
 import { workflowLocation } from './location';
-import { taskDiscoveryId, readTaskProposal } from './task-store';
+import { taskDiscoveryId, taskProposal } from './task-store';
 import type { Discovery } from '../factory-enrichment';
 import type { FactoryPage } from './types';
 import type { WorkStatus } from '../db/statuses';
@@ -63,9 +64,10 @@ export async function createWorkflowFromHistory(input: {
     const packet = await readTaskEvidence({ ...input.selection, signal }, evidenceDependencies);
     const fingerprint = digest(packet.receipt);
     const candidates: { proposal: FactoryPage['proposals'][number]; discovery: Discovery }[] = [];
+    const sessions = [...new Set(packet.records.flatMap(record => record.sessionId ? [record.sessionId] : []))];
+    // The task's records are read once, above. Around each model call only access is checked, from saved metadata.
     const verify = async () => {
-      check();
-      if (digest((await readTaskEvidence({ ...input.selection, signal }, evidenceDependencies)).receipt) !== fingerprint) throw Error('Task originals changed during workflow creation');
+      check(); assertSessionAccess(db, sessions);
       for (const candidate of candidates) if (JSON.stringify(await readDiscovery(candidate.discovery.id, signal)) !== JSON.stringify(candidate.discovery)) throw Error('A workflow used for comparison changed or lost source access');
       check();
     };
@@ -84,10 +86,10 @@ export async function createWorkflowFromHistory(input: {
     if ('kind' in task) return finish(task);
     const source = packet.records.find(r => r.ref === task.repositoryRef)!, location = workflowLocation(source.workspace);
     if (!source.sessionId || location.kind === 'unavailable') return finish({ kind: 'clarify', message: 'Which available repository should this workflow belong to? The selected source does not identify one.' });
-    const sourceJson = JSON.stringify({ ...input.selection, fingerprint, location });
+    const sourceJson = JSON.stringify({ ...input.selection, fingerprint, location, sessions });
     const row = { model: input.model, source_json: sourceJson, output_json: raw, request_json: requestJson };
     const id = taskDiscoveryId(row), createdAt = new Date().toISOString();
-    const proposal = await readTaskProposal({ ...row, id, origin: 'requested', created_at: createdAt }, signal);
+    const proposal = taskProposal({ ...row, id, origin: 'requested', created_at: createdAt }, packet);
     const existing = db.prepare('SELECT id FROM active_workflow_discoveries ORDER BY cursor DESC').all() as { id: string }[];
     for (const entry of existing) {
       if (candidates.length === 24) break;
@@ -119,7 +121,7 @@ export async function createWorkflowFromHistory(input: {
       }
       db.prepare('UPDATE workflow_requests SET workflow_id=? WHERE request_id=?').run(savedId, requestId);
     })();
-    saveMissingWorkflowDisplays([savedId!]);
+    if (savedId === id) saveWorkflowDisplay(proposal);
     const url = `/factory#workflow-${savedId}`;
     try {
       await prepareEnrichment(savedId!, { table: 'sync_runs', id: runId }, input.model,

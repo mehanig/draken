@@ -143,7 +143,7 @@ for (const boundary of ['typed', 'audio', 'requested context', 'after context be
     assert.equal(activity.callActive, false);
   });
 
-test('each live boundary freshly reads originals once, without stacked full-snapshot rereads', async () => {
+test('a call reads its snapshot originals once, when it starts; connecting and each turn check access without opening files', async () => {
   await prepared();
   const { EvidenceReader } = require('../dist/db/evidence'), project = EvidenceReader.prototype.project, close = EvidenceReader.prototype.close;
   let reads = 0; const readers = new Set();
@@ -151,11 +151,11 @@ test('each live boundary freshly reads originals once, without stacked full-snap
   EvidenceReader.prototype.close = function () { readers.delete(this); return close.call(this); };
   try {
     const call = await live.createLiveCall(syncId, signal());
-    assert.equal(reads, 6, 'three originals once on each side of nativeStatus await'); assert.equal(readers.size, 0);
+    assert.equal(reads, 3, 'the three originals, once'); assert.equal(readers.size, 0);
     reads = 0; await live.connectLiveCall(call.id, 'synthetic SDP', signal());
-    assert.equal(reads, 6, 'one fresh physical gate before open, one after helper setup before the initial packet'); assert.equal(readers.size, 0);
-    reads = 0; await live.sendLiveText(call.id, 'Explain C1', randomUUID());
-    assert.equal(reads, 9, 'admission plus fresh context and text dispatch, not three reads at each gate'); assert.equal(readers.size, 0);
+    assert.equal(reads, 0); assert.equal(readers.size, 0);
+    await live.sendLiveText(call.id, 'Explain C1', randomUUID());
+    assert.equal(reads, 0); assert.equal(readers.size, 0);
   } finally { EvidenceReader.prototype.project = project; EvidenceReader.prototype.close = close; }
 });
 

@@ -4,7 +4,7 @@ import { digest, cleanText } from '../sync/normalize';
 import { PLAIN_ENGLISH } from '../plain-english';
 import { MATCHING_RECIPE, CONTRACT_MATCH_PROMPT, contractMatchInput, validateContractAssessment, decideContractMatch,
   validateProcess, validateProcessEvidence, type ContractMatchInput, type ContractDecision, type ContractAssessment } from '../workflow-learning';
-import { readPilotBatch, type PilotCapture } from './evidence-host';
+import { assertPilotAccess, readPilotBatch, type PilotCapture } from './evidence-host';
 import type { PilotModel } from './backfill';
 import type { WorkStatus } from '../db/statuses';
 
@@ -56,6 +56,18 @@ async function readMatchingSide(side: HistoricalSide | SyntheticSide, signal: Ab
     } finally { source.close(); }
   } finally { store.close(); }
 }
+/** After a model call: whether a historical side's records may still be used, by saved metadata. No session file is opened. */
+function assertSideAccess(side: HistoricalSide | SyntheticSide): void {
+  if (side.kind === 'synthetic') return;
+  const store = new Database(side.store, { readonly: true, fileMustExist: true });
+  try {
+    const row = store.prepare("SELECT source_dependencies_json FROM process_extractions WHERE id=? AND kind='summary' AND status='completed'").get(side.extraction) as { source_dependencies_json: string } | undefined;
+    if (!row) throw Error('Missing completed historical extraction');
+    const deps = JSON.parse(row.source_dependencies_json) as { source: string; captures: PilotCapture[] };
+    const source = new Database(deps.source, { readonly: true, fileMustExist: true });
+    try { for (const capture of deps.captures) assertPilotAccess(source, capture); } finally { source.close(); }
+  } finally { store.close(); }
+}
 
 /** Experiment: caller holds exclusive store lock. Sixteen lifetime calls for two model runs, no retries or silent resets. */
 export async function evaluateMatchingCase(store: Database.Database, file: string, manifestHash: string, index: number, model: string, ask: PilotModel, signal: AbortSignal) {
@@ -90,8 +102,7 @@ export async function evaluateMatchingCase(store: Database.Database, file: strin
       onAccounting: usage => store.prepare('UPDATE process_extractions SET usage_json=? WHERE id=?').run(JSON.stringify(usage), id) });
     signal.throwIfAborted();
     if (loadMatchingCases(file).hash !== manifestHash) throw Error('Evaluation manifest changed during inference');
-    const after = [await readMatchingSide(c.left, signal), await readMatchingSide(c.right, signal)];
-    if (JSON.stringify(after) !== JSON.stringify(sides)) throw Error('Comparison source changed during inference');
+    assertSideAccess(c.left); assertSideAccess(c.right);
     const assessment: ContractAssessment = validateContractAssessment(raw, inputs);
     const decision = decideContractMatch(assessment, inputs);
     signal.throwIfAborted();

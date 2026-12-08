@@ -3,7 +3,8 @@ import { readLearningParents } from './episode-store';
 import { getDb } from '../db/schema';
 import type { Discovery } from '../factory-enrichment';
 import type { FactoryPage } from './types';
-import { readTaskProposal, type DiscoveryRow } from './task-store';
+import type { DiscoveryRow } from './task-store';
+import { assertSessionAccess } from '../sync/evidence-scope';
 import { readConsolidatedProposal } from './consolidation';
 
 /** Convert the saved workflow definition without repeating its preparation. */
@@ -24,7 +25,8 @@ export async function readProposal(id: string, signal: AbortSignal): Promise<Fac
 async function readOriginalProposal(id: string, signal: AbortSignal): Promise<FactoryPage['proposals'][number]> {
   const saved = getDb().prepare('SELECT * FROM workflow_discoveries WHERE id=?').get(id) as (DiscoveryRow & { display_json: string }) | undefined;
   if (!saved) throw Error('Workflow proposal unavailable');
-  if (saved.origin === 'requested') return readTaskProposal(saved, signal);
+  // A workflow made from one task: its records were read when it was created. Reading it again checks access only.
+  if (saved.origin === 'requested') { signal.throwIfAborted(); assertSessionAccess(getDb(), JSON.parse(saved.source_json).sessions); return JSON.parse(saved.display_json); }
   const row = getDb().prepare("SELECT source_dependencies_json FROM process_extractions WHERE id=? AND kind='comparison' AND status='completed'").get(id) as { source_dependencies_json: string } | undefined;
   if (!row) throw Error('Workflow proposal unavailable');
   await readLearningParents(JSON.parse(row.source_dependencies_json).parents, signal);

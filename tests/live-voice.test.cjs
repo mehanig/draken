@@ -68,18 +68,12 @@ test('client-known reservation IDs cancel before creation and after a lost respo
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
 });
 
-test('prepared setup still verifies frozen originals before and after the native status await', async () => {
+test('a call does not start when an original of its snapshot cannot be read', async () => {
   evidence();
-  const file = store.getSync(syncId).items[0].source_path, original = fs.readFileSync(file);
-  for (const duringStatus of [false, true]) {
-    fs.writeFileSync(file, original);
-    let pending;
-    if (duringStatus) pending = live.createLiveCall(syncId, signal());
-    fs.unlinkSync(file);
-    await assert.rejects(pending || live.createLiveCall(syncId, signal()), /Original session evidence/);
-    assert.equal(activity.callActive, false);
-    assert.equal(getDb().prepare('SELECT COUNT(*) n FROM live_calls').get().n, 0);
-  }
+  fs.unlinkSync(store.getSync(syncId).items[0].source_path);
+  await assert.rejects(live.createLiveCall(syncId, signal()), /Original session evidence/);
+  assert.equal(activity.callActive, false);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM live_calls').get().n, 0);
 });
 
 test('prepared history does not bypass missing native setup', async () => {

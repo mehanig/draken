@@ -75,32 +75,6 @@ function frozenSource() {
   getDb().prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES(?,?,?)').run(syncId, item.event_key, JSON.stringify(item));
   return getDb().prepare('SELECT path FROM agent_sessions WHERE id=?').get(item.session_id).path;
 }
-test('damage after reservation prevents the initial native packet from being sent', async () => {
-  const file = frozenSource(), call = await live.createLiveCall(syncId, signal());
-  let opens = 0; replace(NativeVoice.prototype, 'open', async () => { opens++; return 'unexpected'; });
-  fs.unlinkSync(file);
-  await assert.rejects(live.connectLiveCall(call.id, 'v=0\\r\\nm=audio 9 test', signal()), /could not connect/);
-  assert.equal(opens, 0); assert.equal(activity.callActive, false);
-});
-test('damage to an idle call snapshot rejects the next user turn rather than reusing copied E text', async () => {
-  const file = frozenSource(), call = await connected(); let sends = 0;
-  replace(NativeVoice.prototype, 'text', async () => { sends++; }); fs.unlinkSync(file);
-  await assert.rejects(live.sendLiveText(call.id, 'Explain E1', randomUUID()), /Original session evidence/);
-  await until(() => !activity.callActive); assert.equal(sends, 0);
-  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
-});
-test('damage during H retrieval is fatal rather than hidden by the qualified empty-history fallback', async () => {
-  const file = frozenSource(), call = await connected(); let sends = 0, contexts = 0;
-  replace(NativeVoice.prototype, 'text', async () => { sends++; });
-  replace(NativeVoice.prototype, 'context', async () => { contexts++; });
-  replace(context, 'prepareEvidence', async () => { fs.unlinkSync(file); throw Error('Original disappeared during retrieval'); });
-  await live.sendLiveText(call.id, 'What changed in the project?', randomUUID());
-  await until(() => !activity.callActive);
-  assert.equal(live.liveEvents(call.id, 0).active, false, 'fatal verification ends the call, not a successful empty-history answer');
-  assert.equal(sends, 0); assert.equal(contexts, 0);
-  assert.equal(getDb().prepare('SELECT decisions FROM syncs WHERE id=?').get(syncId).decisions, 'Original notes.');
-  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 0);
-});
 
 test('new unprepared corpus arrivals do not block an already-prepared call or replace its own cutoff', async () => {
   const { callReadiness } = require('../dist/sync/preparation');

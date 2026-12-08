@@ -411,11 +411,12 @@ export async function createLiveCall(syncId: number, signal: AbortSignal, reserv
   if (activity.callActive) throw new HttpError(409, 'End the existing call first.');
   if (getDb().prepare('SELECT 1 FROM live_calls WHERE id=?').get(reservationId)) throw new HttpError(409, 'Call request was already used');
   assertConversationActive(syncId);
-  const latest = requireOpen(syncId); verifySyncEvidence(getDb(), syncId, latest);
+  // The snapshot's records were read just above. After the wait, only its state and access are checked again.
+  const latest = requireOpen(syncId, false, false); verifySyncEvidence(getDb(), syncId);
   if (!latest.tree.complete || !latest.briefing) throw new HttpError(409, 'Prepare the briefing before calling.');
   if (!conversationStatus(syncId).history_before) throw new HttpError(409, 'History changed. Prepare history before calling. No call was started.');
   const now = Date.now();
-  const call: Call = { id: reservationId, token, sync: latest, started: now, touched: now, sequence: 0, events: [], state: 'reserved', question: '', refs: [], typedEcho: null, stopEcho: null, historyLife: new AbortController(), contextDelivery: Promise.resolve(), drains: new Set(), nativeDrains: new Set(), release: activity.beginCall(syncId) };
+  const call: Call = { id: reservationId, token, sync: { ...latest, items: sync.items, context: sync.context }, started: now, touched: now, sequence: 0, events: [], state: 'reserved', question: '', refs: [], typedEcho: null, stopEcho: null, historyLife: new AbortController(), contextDelivery: Promise.resolve(), drains: new Set(), nativeDrains: new Set(), release: activity.beginCall(syncId) };
   try { getDb().prepare('INSERT INTO live_calls(id, sync_id, started_at) VALUES (?, ?, ?)').run(call.id, syncId, new Date(now).toISOString()); }
   catch (error) { call.release(); throw error; }
   calls.set(call.id, call);
@@ -551,7 +552,7 @@ export function recoverLiveCalls() {
   getDb().prepare("UPDATE live_calls SET status = 'interrupted', ended_at = ?, end_reason = 'Server restarted' WHERE status = 'active'").run(new Date().toISOString());
 }
 export function liveHistory(syncId: number) {
-  getSync(syncId);
+  getSync(syncId, false);
   return (getDb().prepare('SELECT * FROM live_calls WHERE sync_id = ? ORDER BY started_at DESC LIMIT 10').all(syncId) as LiveCallRow[]).map(call => ({ ...call,
     turns: getDb().prepare("SELECT id, role, CASE WHEN role = 'user' THEN text ELSE '' END AS question, CASE WHEN role = 'assistant' THEN text ELSE '' END AS answer, sources_json AS evidence_json, status, '' AS heard_text, '' AS error, observed_audio_ms, first_audio_ms FROM live_messages WHERE call_id = ? ORDER BY id").all(call.id) }));
 }
