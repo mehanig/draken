@@ -410,7 +410,7 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Factory page, graph drawing and Run form | [`client/src/pages/Factory.tsx`](client/src/pages/Factory.tsx), [`WorkflowGraphDrawing.tsx`](client/src/components/WorkflowGraphDrawing.tsx), [`FactoryWorkspace.tsx`](client/src/components/FactoryWorkspace.tsx) |
 | Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts); choosing the workflow (chat and Inbox) [`select-workflow.ts`](src/factory/select-workflow.ts) |
 | Inbox: messages, pickup, queue and threads | [`src/inbox/`](src/inbox/), page [`client/src/pages/Inbox.tsx`](client/src/pages/Inbox.tsx), shared run view [`RunView.tsx`](client/src/components/RunView.tsx) |
-| Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (first: `inboxManual`, the New message form) |
+| Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (`inboxManual`, the New message form; `inboxPeriodic`, the same form set to repeat) |
 | The run itself: images, container, model login, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`host-pi.cjs`](scripts/factory-workspace/host-pi.cjs) |
 | The agent inside the container: pi session, block-by-block graph walk, accounting | [`scripts/factory-workspace/runner.cjs`](scripts/factory-workspace/runner.cjs); the pi version it runs with: [`runtime/factory-pi/`](runtime/factory-pi/) |
 | Call appearance or the public landing page | [`client/src/persona/`](client/src/persona/) or [`site/`](site/), respectively |
@@ -468,6 +468,7 @@ Run ───────────────────────── 
 
 ```text
 connector (inboxManual: New message form) ──receive()──> Inbox message
+connector (inboxPeriodic: a saved repeating message, checked once a minute) ──receive() when due──> a new Inbox message
 Inbox ──select workflow (same as chat)──> question | declined | needs workflow | can't start | queued
 queued ──when no run is active──> Factory run ──result──> the message's thread
 ```
