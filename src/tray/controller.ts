@@ -56,7 +56,7 @@ export class TrayController {
     try { target = this.child && this.target ? this.target : this.ops.target(); }
     catch { this.set('error', 'Cannot read the saved server address. Check draken status.'); return; }
     let live = false;
-    try { await this.ops.probe(target); live = true; } catch {}
+    try { await this.ops.probe(target); live = true; } catch { /* no answer means the server is not running */ }
     if (this.busy || this.closing || epoch !== this.epoch) return;
     this.target = target;
     if (live) {
@@ -69,7 +69,7 @@ export class TrayController {
         const configured = this.ops.configured();
         compatible = configured.url === target.url && configured.open === target.open
           || Boolean(this.previousOwned?.instance && this.previousOwned.instance === target.instance && this.previousOwned.url === target.url && this.previousOwned.open === target.open);
-      } catch {}
+      } catch { /* unreadable settings count as not matching */ }
       this.set(this.failure ? 'error' : 'stopped', this.failure || (this.foreign ? 'Existing server stopped. Restart it with its original launcher.'
         : compatible ? 'Start uses the environment supplied to draken tray.' : 'Saved server has different settings. Use its original launch configuration.'),
       { canStart: compatible && !this.foreign });

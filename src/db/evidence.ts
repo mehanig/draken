@@ -58,7 +58,7 @@ export class EvidenceReader {
         }
         if (digest(text) !== pointer.text_hash) throw new Error('Frozen projection changed');
         return text;
-      } catch {}
+      } catch { /* try the next saved path; if none match, this fails below as unavailable */ }
     }
     throw new Error(UNAVAILABLE_EVIDENCE);
   }

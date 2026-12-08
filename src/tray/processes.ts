@@ -19,7 +19,7 @@ export function launchServer(logPath: string): OwnedServer {
       if (fs.existsSync(logPath) && fs.lstatSync(logPath).isSymbolicLink()) return;
       fd = fs.openSync(logPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW || 0), 0o600);
       fs.fchmodSync(fd, 0o600); fs.writeFileSync(fd, tail);
-    } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+    } catch { /* failing to save the server's output tail must not stop the server */ } finally { if (fd !== undefined) fs.closeSync(fd); }
   };
   child.stdout!.on('data', log); child.stderr!.on('data', log);
   const timer = setTimeout(() => readyReject(new Error('Server startup timed out')), 15_000);

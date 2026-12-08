@@ -129,7 +129,7 @@ export function saveHistoryReadiness(db: Database.Database, source: Database.Dat
       const value = JSON.parse(prior.value);
       if (value.version === VERSION && value.stamp === stamp && value.model === model && typeof value.before === 'string'
         && new Date(value.before).toISOString() === value.before && value.before <= before) return;
-    } catch {}
+    } catch { /* an unreadable saved marker is replaced below */ }
   }
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(KEY, JSON.stringify({ version: VERSION, before, stamp, model }));
 }

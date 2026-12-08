@@ -76,7 +76,7 @@ export class LiveVoiceSession {
       this.input = input;
       await this.peer.open(input, async (sdp, signal) => (await voiceRequest<{ sdp: string }>(`/live/calls/${call.id}/connect`, { method: 'POST', body: JSON.stringify({ sdp }), signal })).sdp);
       if (!this.alive) return;
-      try { this.options.onPlayback?.({ text: '', samples: new Float32Array(0), sampleRate: 0, duration: Infinity, startedAt: 0, now: () => this.peer.clock, level: () => this.peer.level }); } catch {}
+      try { this.options.onPlayback?.({ text: '', samples: new Float32Array(0), sampleRate: 0, duration: Infinity, startedAt: 0, now: () => this.peer.clock, level: () => this.peer.level }); } catch { /* the animation callback must not break the call */ }
       this.set({ phase: this.state.replyPendingSince ? 'thinking' : 'listening' }); this.timer = window.setInterval(() => this.meter(), 80);
     } catch (error) {
       if (this.alive) { this.set({ error: error instanceof Error ? error.message : 'Live voice could not start' }); await this.end(); }
@@ -211,13 +211,13 @@ export class LiveVoiceSession {
     clearInterval(this.timer); this.life.abort();
     this.input?.getTracks().forEach(track => track.stop()); this.inputSource?.disconnect();
     this.peer.close(); void this.inputContext.close().catch(() => {});
-    try { this.options.onPlayback?.(null); } catch {}
+    try { this.options.onPlayback?.(null); } catch { /* the animation callback must not break hang-up */ }
     this.pendingAnswer = false; this.awaitingUser = false;
     this.set({ phase: 'ended', muted: true, notice: '', replyPendingSince: 0 });
     if (this.id) {
       const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 4000);
       try { await voiceRequest(`/live/calls/${this.id}/end`, { method: 'POST', keepalive: true, signal: controller.signal }); }
-      catch {}
+      catch { /* the page is leaving anyway; the server ends calls it stops hearing from */ }
       finally { clearTimeout(timer); }
     }
   }

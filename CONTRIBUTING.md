@@ -22,7 +22,7 @@ For frontend development, run the backend and `npm run dev:client` in separate t
 ## Ordinary checks
 
 ```sh
-npm run check                  # Root/client typechecks and Knip
+npm run check                  # Root/client typechecks, ESLint and Knip
 npm test                       # Build server, then backend tests
 npm run build                  # Server and frontend production builds
 npx --no-install playwright install chromium

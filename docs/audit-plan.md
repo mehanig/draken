@@ -11,7 +11,7 @@ Numbers below were measured on `master` at `674fbf7` (version 0.17.1): `src` 13.
 - [x] 3. Add `.nvmrc` and Dependabot for npm and actions. Pin actions to commits.
 - [ ] 4. Add a PR template (done). Reconcile the `ACCEPTANCE.md` and `AGENTS.md` wording on re-verifying originals (open: needs a product decision).
 - [x] 5. Split CI into parallel jobs: check, backend tests, UI tests, audit and smoke.
-- [ ] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. Fix or comment the 23 empty `catch {}` blocks.
+- [x] 6. Add ESLint with four rules: `no-floating-promises`, `no-empty`, `switch-exhaustiveness-check`, and `no-explicit-any` as a warning. `npm run lint` fails if the `any` warning count rises above 109; lower that number as item 11 removes casts. All 23 empty `catch {}` blocks turned out to be deliberate fallbacks and now carry a comment saying what the fallback is.
 - [ ] 7. Add a test that hashes each prompt and fails when the text changed but its version did not.
 - [ ] 8. Add `fast-check` tests on the pure validators and parsers: `validateSummary`, `validateGraph`, `parseGraphDot`, `sync/jsonl.ts`, `sync/normalize.ts`, and plan parsing in `evidence/index.ts`.
 - [ ] 9. Export one union per status and reuse it in the row type and the `CHECK` text. Make `Call` in `src/voice/live.ts` a single state union instead of four booleans.
@@ -86,7 +86,7 @@ Have: about 700 `throw` sites, strict request-body checks, `AbortSignal` passed 
 
 Missing:
 - About 45 `console.*` calls with no request or run ID.
-- 23 empty `catch {}` blocks; some swallow JSON parse failures (`factory/execution-owner.ts`, `sync/tree.ts`).
+- 23 empty `catch {}` blocks with no stated reason. (On review each is a deliberate fallback; see item 6.)
 - About 35 `DRAKEN_*` variables read where they are used.
 - A release goes straight to `latest`.
 

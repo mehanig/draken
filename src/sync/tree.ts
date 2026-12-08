@@ -605,7 +605,7 @@ export class SummaryTree {
       try {
         overlaps = JSON.parse(run.source_keys_json).keys?.some(([id]: [string, string]) => currentCheckpoints.has(id)) &&
           JSON.parse(run.cache_receipt_json).some(([key]: [string, string]) => unresolvedReceipts.has(key));
-      } catch {}
+      } catch { /* an unreadable saved run does not overlap */ }
       if (overlaps) unresolvedReceipt();
     }
     const relevantBackgrounds = backgrounds.filter(run => {
@@ -621,7 +621,7 @@ export class SummaryTree {
       try {
         const summary = JSON.parse(row.output_json) as NodeSummary;
         for (const ref of summary.observations.flatMap(item => item.evidence)) if (this.primary.has(ref)) orphanRefs.add(ref);
-      } catch {}
+      } catch { /* an unreadable saved summary has no references to recover */ }
     }
     if (orphanRefs.size) for (const row of this.db.prepare('SELECT sync_id,evidence_json FROM sync_items').iterate() as Iterable<{ sync_id: number; evidence_json: string }>) {
       if (orphanRefs.has(JSON.parse(row.evidence_json).source_key)) unresolvedSnapshots.add(row.sync_id);
@@ -668,7 +668,7 @@ export class SummaryTree {
       const backgroundChecks: { run: typeof backgrounds[number]; receipt: [string, string][] }[] = [];
       for (const run of relevantBackgrounds) {
         let receipt: [string, string][] = [];
-        try { receipt = JSON.parse(run.cache_receipt_json); } catch {}
+        try { receipt = JSON.parse(run.cache_receipt_json); } catch { /* an unreadable receipt is treated as empty */ }
         const unresolvedRun = receipt.length
           ? receipt.some(([key]) => caches.has(key) && !durable.has(key) && !blocked.has(key))
           : [...caches.values()].some(row => !durable.has(row.key) && !blocked.has(row.key) && row.created_at >= run.started_at && (!run.completed_at || row.created_at <= run.completed_at));
@@ -680,7 +680,7 @@ export class SummaryTree {
         const primary = items.filter((item): item is Evidence => Boolean(item));
         if (!primary.some(item => this.primary.has(sourceKey(item)))) continue;
         const contexts = [this.planningContext, ...snapshots.map(value => value.context)];
-        try { contexts.unshift(store.backgroundContext(primary)); } catch {}
+        try { contexts.unshift(store.backgroundContext(primary)); } catch { /* without a background context, try the remaining contexts */ }
         for (const context of contexts) {
           const targets = new Set(receipt.length ? receipt.map(([key]) => key) : [...caches.values()].filter(row => row.created_at >= run.started_at && (!run.completed_at || row.created_at <= run.completed_at)).map(row => row.key));
           await historical.replay({ items: primary, context, models: this.sync.models }, [run.started_at], targets);
@@ -904,7 +904,7 @@ export class SummaryTree {
       const row = this.db.prepare('SELECT output_json,model,prompt_version FROM summary_cache WHERE key=?').get(key) as { output_json: string; model: string; prompt_version: string } | undefined;
       if (!row || !this.compatibleCache(spec, key, row)) continue;
       try { validateSummary(parseJson(row.output_json, spec.batch ? BATCH_OUTPUT.characters : OUTPUT_CHARS), spec.allowed, spec.batch ? BATCH_OUTPUT : LEGACY_OUTPUT); return true; }
-      catch {}
+      catch { /* an invalid saved summary is not reusable; try the next key */ }
     }
     return false;
   }

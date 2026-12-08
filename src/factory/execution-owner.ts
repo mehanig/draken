@@ -14,14 +14,14 @@ export function claimFactoryExecution(id: string, limit: number): () => void {
       const dir = path.join(root, entry), result = path.join(dir, 'work/result.json');
       if (!fs.existsSync(path.join(dir, 'request.json'))) continue;
       if (fs.existsSync(result)) {
-        let status: unknown; try { status = JSON.parse(fs.readFileSync(result, 'utf8')).status; } catch {}
+        let status: unknown; try { status = JSON.parse(fs.readFileSync(result, 'utf8')).status; } catch { /* an unreadable result counts as a run still held */ }
         if (!['completed', 'blocked', 'failed', 'cancelled'].includes(String(status))) held++;
         continue;
       }
       const exit = fs.existsSync(path.join(dir, 'exit.json'));
       const resources = fs.existsSync(path.join(dir, 'work/resources.json')) || fs.existsSync(path.join(dir, 'work/claim.json'));
       let cleaned = false;
-      try { cleaned = JSON.parse(fs.readFileSync(path.join(dir, 'work/cleanup.json'), 'utf8')).completed === true; } catch {}
+      try { cleaned = JSON.parse(fs.readFileSync(path.join(dir, 'work/cleanup.json'), 'utf8')).completed === true; } catch { /* an unreadable cleanup record counts as not cleaned */ }
       if (!exit || (resources && !cleaned)) held++;
     }
   }
