@@ -8,7 +8,7 @@ This is a read-only engineering-sync application, not the old Docker/task dashbo
 
 Runtime qualification uses a private HOME and synthetic loopback responses: it does **not** use real provider accounts, sign in, refresh credentials, acquire a microphone, or claim physical audio/menu usability. Package installation downloads npm dependencies. UI screenshots on failure contain synthetic fixtures only. CI dependency audits are time-specific advisory checks, not exploitability analysis or a security certification.
 
-The release workflow requires a strict stable version already committed consistently in the manifest/lock, source on `master`, and both qualification workflows. Manual versions are passed as data, not interpolated into shell programs. Release uses pinned Node/npm versions and trusted-publishing provenance. No release is triggered by an ordinary PR push. Workflow checks are not a claim that repository branch protection has been configured.
+The release workflow requires a strict stable version already committed consistently in the manifest/lock, source on `master`, and both qualification workflows. Manual versions are passed as data, not interpolated into shell programs. Release uses pinned Node/npm versions and trusted-publishing provenance. No release is triggered by an ordinary PR push. Workflow checks are not a claim that repository branch protection has been configured. A manual run can publish under the npm tag `next` instead of `latest`: `npm install -g draken@next` then installs it, ordinary installs and the website stay on the previous version, and `npm dist-tag add draken@<version> latest`, run by a signed-in package owner, promotes it. Tag pushes still publish straight to `latest`.
 
 ## Short product acceptance checklist
 
