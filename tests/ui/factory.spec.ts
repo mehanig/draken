@@ -171,6 +171,11 @@ test('a learned block graph shows the main path in order, optional arrows with e
     const drawing = page.getByRole('img', { name: 'Workflow graph: Restore backup, then Compare rows' });
     await expect(drawing).toBeVisible();
     for (const text of ['Start', 'Restore backup', 'Compare rows', 'Notify owners', 'Done', '3/3']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
+    // A wide page draws the graph left to right to use the width; a narrow one top to bottom.
+    const at = async (label: string) => (await drawing.locator('g.node', { hasText: label }).first().boundingBox())!;
+    const [first, last] = [await at('Start'), await at('Done')];
+    if (width === 1280) { expect(last.x).toBeGreaterThan(first.x + first.width); expect(Math.abs(last.y - first.y)).toBeLessThan(80); }
+    else { expect(last.y).toBeGreaterThan(first.y + first.height); }
     // Optional arrows taken by at most one task are hidden until asked for.
     await expect(drawing.locator('text', { hasText: '1/3' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show all arrows (2 taken by at most one task)' }).click();
@@ -222,10 +227,12 @@ test('a script block is drawn as a different shape that names its script, with a
   await expect(model.locator('pre')).toHaveCount(0); expect(asked).toEqual([]);
   await open('Post comments');
   const script = page.getByRole('region', { name: 'Block Post comments' }); await expect(model).toHaveCount(0);
+  // The open block, and only it, is marked in the drawing.
+  await expect(drawing.locator('g.node.is-selected')).toHaveText(/Post comments/);
   await expect(script.getByText('Run by the script dependabot-comment.mjs, not by the model · outside action: runs only when a request allows it')).toBeVisible();
   await expect(script.getByLabel('Script dependabot-comment.mjs')).toHaveText('const REPO = "mehanig/draken";\n// <b>not markup</b>\n'); expect(asked).toEqual(['dependabot-comment.mjs']);
   await expect(page).toHaveURL(/\/factory$/);
-  await script.getByRole('button', { name: 'Close' }).click(); await expect(script).toHaveCount(0);
+  await script.getByRole('button', { name: 'Close' }).click(); await expect(script).toHaveCount(0); await expect(drawing.locator('g.node.is-selected')).toHaveCount(0);
 });
 
 test('a block that runs another workflow names it and opens it; calls that go in a circle are shown and stop runs', async ({ page }) => {

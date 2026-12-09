@@ -71,7 +71,7 @@ export function RunGraph({ run }: { run: RunDetail }) {
   const route = run.blocks.map(b => b.label).join(', then ') || 'not started';
   const shown = run.graph.blocks.find(block => block.id === open), results = run.blocks.filter(block => block.id === open);
   return <figure className="workflow-graph-drawing run-graph">
-    <GraphCanvas onBlock={setOpen} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
+    <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
       <p className="muted small">{shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
       <p>{shown.instruction}</p>
       {results.length ? results.map((result, i) => <div className="graph-block-result" key={i}>
