@@ -267,6 +267,13 @@ test('the Runs list shows every run of the repository newest first by workflow n
  assert.deepEqual(detail.blocks.map(b=>[b.label,b.status,b.next]),[['Check the version','success','Publish notes'],['Publish notes','fail','Stop and report'],['Check the version','success','Done']],'blocks in the order they ran');
  assert.deepEqual(detail.blocks.map(b=>[b.id,b.nextId]),[['check','publish'],['publish','stop'],['check','done']]);assert.deepEqual(detail.graph.blocks.map(b=>b.id),['check','publish'],'the graph the run used comes with it');
  assert.equal((await readRun(ids[1])).graph,null,'runs from before graphs have none');assert.deepEqual(detail.calls,[]);
+ // A script a run's block ran is read from the copy the run kept.
+ const {runScript}=require('../dist/factory/workspace');
+ fs.writeFileSync(path.join(run,'brief.json'),JSON.stringify({graph:{blocks:[{id:'check',label:'Check the version',script:'12345678/check.mjs'},{id:'publish',label:'Publish notes'}]}}));
+ fs.mkdirSync(path.join(run,'scripts/12345678'),{recursive:true});fs.writeFileSync(path.join(run,'scripts/12345678/check.mjs'),'console.log(1)\n');
+ assert.deepEqual(runScript(ids[0],'12345678/check.mjs'),{text:'console.log(1)\n'});
+ for(const name of ['12345678/other.mjs','../request.json','../../x'])assert.throws(()=>runScript(ids[0],name),error=>error.status===404,name);
+ assert.throws(()=>runScript(ids[1],'12345678/check.mjs'),error=>error.status===404);
  // Runs saved before run versions were recorded fill in the workflow's last run version from their folders; a newer record is kept.
  const {recordPastRunRevisions}=require('../dist/factory/workspace'),{recordRunRevision}=require('../dist/factory/graph-store'),lastRun=()=>db.prepare('SELECT revision FROM workflow_run_revisions WHERE workflow_id=?').get(id)?.revision;
  for(const [n,rev] of [[2,'old'],[3,'newest']]){const f=path.join(dir,'factory-workspaces',ids[n],'request.json');fs.writeFileSync(f,JSON.stringify({...JSON.parse(fs.readFileSync(f,'utf8')),graphRevision:rev}));}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { GraphCanvas, DOT_HEADER, labelDot, quoteDot, shortName } from './GraphCanvas';
-import { rebuildWorkflowGraph } from '../api';
+import { GraphCanvas, DOT_HEADER, labelDot, quoteDot, scriptLink, shortName } from './GraphCanvas';
+import { rebuildWorkflowGraph, workflowScript } from '../api';
 import type { SavedGraph } from '../../../src/factory/types';
 
 type Ready = Extract<SavedGraph, { status: 'ready' }>;
@@ -18,9 +18,9 @@ function displayDot(saved: Ready, all: boolean): string {
     // Changed since the latest run: marked until a run uses this version.
     const added = saved.notRun?.added.includes(block.id), before = saved.notRun?.updated.find(u => u.id === block.id)?.before, mark = added ? 'new' : before !== undefined ? 'updated' : '';
     const called = block.call ? saved.calls[block.call] || 'a saved workflow' : '';
-    const tip = (block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.script ? `Run by the script ${block.script}, not by the model. ${block.instruction}` : block.instruction) + (before !== undefined ? ` (Before: ${before})` : '');
+    const tip = (block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.script ? `Run by the script ${block.script}, not by the model. Click to read it. ${block.instruction}` : block.instruction) + (before !== undefined ? ` (Before: ${before})` : '');
     const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`), ...(block.script ? [`script: ${block.script}`] : []), ...(mark ? [mark] : [])];
-    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? ', shape=component' : ''}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
+    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? `, shape=component, ${scriptLink(block.script)}` : ''}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
   }
   lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="#111111", weight=10]`);
   for (const edge of graph.edges.filter(edge => all || !rare(edge))) {
@@ -37,13 +37,13 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
   const [error, setError] = useState(''), [requested, setRequested] = useState(false), [all, setAll] = useState(false);
   const hidden = saved.value.edges.filter(rare).length;
   return <figure className="workflow-graph-drawing">
-    <GraphCanvas dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
+    <GraphCanvas loadScript={name => workflowScript(id, name)} dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
       failure="The graph could not be drawn. Its blocks are listed under Steps and guidance.">
       <div className="workflow-graph-notes">
       <div className="workflow-graph-legend small muted" aria-hidden="true">
       <span><i className="legend-line" />main path</span><span><i className="legend-line optional" />optional</span><span><i className="legend-line unseen" />not seen in past tasks</span>
       <span><i className="legend-box outside" />outside action</span><span><i className="legend-box call" />runs another workflow (click to open)</span>
-      {saved.value.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script, not the model</span>}<span>n/N: past tasks that took the arrow</span>
+      {saved.value.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script, not the model (click to read)</span>}<span>n/N: past tasks that took the arrow</span>
       {saved.notRun && <span><i className="legend-box changed" />new or updated, not run yet</span>}
       </div>
       {saved.notRun && <p className="small workflow-graph-not-run" role="status">Changed since its last run: {[
