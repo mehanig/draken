@@ -1,5 +1,7 @@
 const fs=require('node:fs'),path=require('node:path'),{spawn}=require('node:child_process');
 const emit=value=>process.stdout.write(JSON.stringify(value)+'\n');
+// A setup step can install a command-line tool into $HOME/bin; that folder comes first on PATH for setup and for the agent.
+process.env.PATH=`${process.env.HOME}/bin:${process.env.PATH}`;
 function command(argv,cwd,input){return new Promise(resolve=>{
  const child=spawn(argv[0],argv.slice(1),{cwd,detached:true,env:{...process.env,GIT_TERMINAL_PROMPT:'0'},stdio:['pipe','pipe','pipe']});
  let stdout='',stderr='',reason='';const stop=why=>{reason=why;try{process.kill(-child.pid,'SIGKILL');}catch{}};
