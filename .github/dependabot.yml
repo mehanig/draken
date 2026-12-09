@@ -22,12 +22,7 @@ updates:
       - dependency-name: sqlite-vec
       # Fixed to the version pi loads; a test reproduces how pi registers it.
       - dependency-name: signal-exit
-      # The types must match the Node version Draken runs on (22).
-      - dependency-name: '@types/node'
-        update-types: ['version-update:semver-major']
-      # Major versions that need a migration, not a bump: Express 5 changes route patterns, and
-      # better-sqlite3 13 has no prebuilt binary for Node 22 on Windows.
-      - dependency-name: express
-        update-types: ['version-update:semver-major']
-      - dependency-name: better-sqlite3
+      # Major versions are decisions, not maintenance: they are done on purpose, not proposed every week.
+      # (Examples that could not simply be merged: Express 5, React 19, Vite 8, better-sqlite3 13, @types/node 26.)
+      - dependency-name: '*'
         update-types: ['version-update:semver-major']
