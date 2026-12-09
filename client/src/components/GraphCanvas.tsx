@@ -16,19 +16,35 @@ export const DOT_HEADER = ['  bgcolor="transparent"; rankdir=TB; nodesep=0.35; r
   '  edge [fontname="Helvetica", fontsize=9, arrowsize=0.7]'];
 
 let renderer: Promise<{ renderSVGElement(dot: string): SVGSVGElement }> | undefined;
-/** The link of a script block in a drawing: clicking it shows the script under the graph. */
-export const scriptLink = (name: string) => `href=${quoteDot(`#script=${name}`)}, target="_self"`;
+/** The link of a block in a drawing: clicking it shows the block's details under the graph. */
+export const blockLink = (id: string) => `href=${quoteDot(`#block=${id}`)}, target="_self"`;
+/** A block's details under the graph. */
+export function BlockPanel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return <section className="graph-block" aria-label={`Block ${title}`}>
+    <div className="graph-block-top"><strong>{title}</strong><button className="btn btn-secondary" type="button" onClick={onClose}>Close</button></div>
+    <div className="graph-block-body">{children}</div>
+  </section>;
+}
+/** A script block's script, loaded when its block is opened. */
+export function ScriptText({ name, load }: { name: string; load: () => Promise<{ text: string }> }) {
+  const [state, setState] = useState<{ text?: string; error?: string }>({});
+  useEffect(() => {
+    let live = true; setState({});
+    load().then(({ text }) => { if (live) setState({ text }); }, cause => { if (live) setState({ error: cause instanceof Error ? cause.message : 'The script could not be loaded.' }); });
+    return () => { live = false; };
+    // Loaded again only when another script is opened.
+  }, [name]);
+  return state.error ? <p role="alert">{state.error}</p> : state.text === undefined ? <p className="muted small" role="status">Loading…</p> : <pre aria-label={`Script ${name.split('/').pop()}`}><code>{state.text}</code></pre>;
+}
 /** Draws display-only DOT with Graphviz, which loads only when a graph is first shown. The legend comes as children.
  * Full screen shows the legend and the whole graph fitted to the screen; Esc or the button closes it.
- * A click on a script block loads its script with loadScript and shows it under the graph. */
-export function GraphCanvas({ dot, label, failure, loadScript, children }: { dot: string; label: string; failure: string; loadScript?: (name: string) => Promise<{ text: string }>; children?: ReactNode }) {
+ * A click on a block (see blockLink) calls onBlock; the panel is shown under the graph. */
+export function GraphCanvas({ dot, label, failure, onBlock, panel, children }: { dot: string; label: string; failure: string; onBlock?: (id: string) => void; panel?: ReactNode; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false);
-  const [script, setScript] = useState<{ name: string; text?: string; error?: string }>();
-  const openScript = (event: MouseEvent<HTMLDivElement>) => {
-    const link = (event.target as Element).closest('a'), name = (link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))?.match(/^#script=(.+)$/)?.[1];
-    if (!name || !loadScript) return;
-    event.preventDefault(); setScript({ name });
-    loadScript(name).then(({ text }) => setScript(now => now?.name === name ? { name, text } : now), cause => setScript(now => now?.name === name ? { name, error: cause instanceof Error ? cause.message : 'The script could not be loaded.' } : now));
+  const openBlock = (event: MouseEvent<HTMLDivElement>) => {
+    const link = (event.target as Element).closest('a'), id = (link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))?.match(/^#block=(.+)$/)?.[1];
+    if (!id || !onBlock) return;
+    event.preventDefault(); onBlock(id);
   };
   useEffect(() => {
     let live = true;
@@ -57,10 +73,7 @@ export function GraphCanvas({ dot, label, failure, loadScript, children }: { dot
   return <div className={`graph-canvas-wrap${full ? ' is-full' : ''}`} ref={wrap}>
     <div className="graph-canvas-top">{children}
       <button className="btn btn-secondary graph-full-button" type="button" onClick={() => void toggle()}>{full ? <><Minimize2 size={14} aria-hidden="true" />Exit full screen</> : <><Maximize2 size={14} aria-hidden="true" />Full screen</>}</button></div>
-    <div className="workflow-graph-canvas" ref={box} onClick={openScript} />{error && <p role="alert">{error}</p>}
-    {script && <section className="graph-script" aria-label={`Script ${script.name.split('/').pop()}`}>
-      <div className="graph-script-top"><strong>{script.name.split('/').pop()}</strong><button className="btn btn-secondary" type="button" onClick={() => setScript(undefined)}>Close</button></div>
-      {script.error ? <p role="alert">{script.error}</p> : script.text === undefined ? <p className="muted small" role="status">Loading…</p> : <pre><code>{script.text}</code></pre>}
-    </section>}
+    <div className="workflow-graph-canvas" ref={box} onClick={openBlock} />{error && <p role="alert">{error}</p>}
+    {panel}
   </div>;
 }
