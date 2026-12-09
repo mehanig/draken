@@ -38,7 +38,7 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
   const shown = saved.value.blocks.find(block => block.id === open);
   const hidden = saved.value.edges.filter(rare).length;
   return <figure className="workflow-graph-drawing">
-    <GraphCanvas onBlock={setOpen} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
+    <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
       <p className="muted small">{[shown.script ? `Run by the script ${shown.script}, not by the model` : 'Done by the model', ...(shown.external ? ['outside action: runs only when a request allows it'] : []), ...(shown.skills || []).map(name => `uses skill ${name}`)].join(' · ')}</p>
       <p>{shown.instruction}</p>
       {shown.script && <ScriptText name={shown.script} load={() => workflowScript(id, shown.script!)} />}

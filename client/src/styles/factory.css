@@ -58,6 +58,10 @@
 .legend-line.unseen { border-top: 2px dashed #c0392b; }
 .legend-box { display: inline-block; width: 14px; height: 11px; border: 1px solid #111111; background: #d9e4f7; }
 .legend-box.call { background: #e6d6f5; border-style: dashed; }
+.workflow-graph-canvas g.node a[href^="#block="], .workflow-graph-canvas g.node a[*|href^="#block="] { cursor: pointer; }
+.workflow-graph-canvas g.node a:hover polygon { stroke-width: 2.6px; }
+.workflow-graph-canvas g.node.is-selected { filter: drop-shadow(5px 5px 0 var(--accent)); }
+.workflow-graph-canvas g.node.is-selected polygon { stroke: #111111; stroke-width: 3px; }
 .graph-block { border: 1px solid var(--rule); border-top: 0; background: var(--panel); }
 .graph-block-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
 .graph-block-body { padding: 12px; max-height: 60vh; overflow: auto; }

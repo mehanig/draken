@@ -39,8 +39,8 @@ export function ScriptText({ name, load }: { name: string; load: () => Promise<{
 /** Draws display-only DOT with Graphviz, which loads only when a graph is first shown. The legend comes as children.
  * Full screen shows the legend and the whole graph fitted to the screen; Esc or the button closes it.
  * A click on a block (see blockLink) calls onBlock; the panel is shown under the graph. */
-export function GraphCanvas({ dot, label, failure, onBlock, panel, children }: { dot: string; label: string; failure: string; onBlock?: (id: string) => void; panel?: ReactNode; children?: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false);
+export function GraphCanvas({ dot, label, failure, onBlock, selected, panel, children }: { dot: string; label: string; failure: string; onBlock?: (id: string) => void; selected?: string; panel?: ReactNode; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false), [drawn, setDrawn] = useState(0);
   const openBlock = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as Element).closest('a'), id = (link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))?.match(/^#block=(.+)$/)?.[1];
     if (!id || !onBlock) return;
@@ -50,12 +50,23 @@ export function GraphCanvas({ dot, label, failure, onBlock, panel, children }: {
     let live = true;
     (renderer ||= import('@viz-js/viz').then(module => module.instance())).then(viz => {
       if (!live || !box.current) return;
-      const svg = viz.renderSVGElement(dot);
+      // On a wide page the graph runs left to right, which uses the width; it runs top to bottom on a narrow page,
+      // or when left to right would have to be shrunk below three quarters of its size to fit.
+      const room = box.current.clientWidth - 26, width = (drawn: SVGSVGElement) => drawn.viewBox.baseVal.width * 4 / 3;
+      let svg = room >= 700 ? viz.renderSVGElement(dot.replace('rankdir=TB', 'rankdir=LR')) : undefined;
+      if (!svg || (!full && width(svg) * 0.75 > room)) svg = viz.renderSVGElement(dot);
       svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', label);
-      box.current.replaceChildren(svg); setError('');
+      box.current.replaceChildren(svg); setError(''); setDrawn(count => count + 1);
     }).catch(() => { if (live) setError(failure); });
     return () => { live = false; };
-  }, [dot, label, failure]);
+  }, [dot, label, failure, full]);
+  // The open block is marked in the drawing.
+  useEffect(() => {
+    for (const node of box.current?.querySelectorAll('g.node') || []) {
+      const link = node.querySelector('a'), href = link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      node.classList.toggle('is-selected', !!selected && href === `#block=${selected}`);
+    }
+  }, [selected, drawn]);
   useEffect(() => {
     // Browser full screen where available; otherwise the same view as a page overlay, closed with Esc.
     const change = () => setFull(document.fullscreenElement === wrap.current);
