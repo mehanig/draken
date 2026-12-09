@@ -199,6 +199,21 @@ test('a learned block graph shows the main path in order, optional arrows with e
   await expect(page.getByText('Relearning at the next preparation.')).toBeVisible(); expect(rebuilds).toBe(1);
 });
 
+test('a script block is drawn as a different shape that names its script, with a legend entry only when the workflow has one', async ({ page }) => {
+  const block = (id: string, label: string, extra: object = {}) => ({ id, label, instruction: `${label}.`, external: false, ...extra });
+  const blocks = [block('merge', 'Decide and merge', { script: 'dependabot-merge.mjs', external: true }), block('explain', 'Explain failures'), block('comment', 'Post comments', { script: 'dependabot-comment.mjs', external: true }), block('report', 'Report')];
+  const graph = { start: 'merge', tasks: 0, mainPath: blocks.map(b => b.id), blocks, edges: blocks.map((b, i) => ({ from: b.id, to: blocks[i + 1]?.id || 'done', kind: 'main', when: '', support: 0 })) };
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/w.dot', revision: 'r', outside: [], calls: {}, change: 'Written by hand', updating: false } }] } }));
+  await page.goto('/factory'); await page.locator('.factory-workflow-summary').click();
+  const drawing = page.getByRole('img', { name: /^Workflow graph: Decide and merge/ });
+  await expect(drawing.locator('text', { hasText: 'script: dependabot-merge.mjs' })).toBeAttached(); await expect(drawing.locator('text', { hasText: 'script: dependabot-comment.mjs' })).toBeAttached();
+  expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Run by the script dependabot-merge.mjs, not by the model. Decide and merge.');
+  // Graphviz draws the "component" shape with two tabs on its left side, so a script block has more outlines than a plain box.
+  const outlines = (label: string) => drawing.locator('g.node', { hasText: label }).locator('polygon, polyline, path').count();
+  expect(await outlines('Decide and merge')).toBeGreaterThan(await outlines('Explain failures')); expect(await outlines('Post comments')).toBe(await outlines('Decide and merge'));
+  await expect(page.locator('.workflow-graph-legend').getByText('run by a script, not the model')).toBeAttached();
+});
+
 test('a block that runs another workflow names it and opens it; calls that go in a circle are shown and stop runs', async ({ page }) => {
   const block = (id: string, label: string, call?: string) => ({ id, label, instruction: `${label}.`, external: false, ...(call ? { call } : {}) });
   const ready = (blocks: any[], calls: Record<string, string>, loop?: string[]) => ({ status: 'ready', path: '/w.dot', revision: 'r', outside: [], calls, change: '', updating: false, ...(loop ? { loop } : {}),

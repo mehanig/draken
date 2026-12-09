@@ -58,6 +58,7 @@
 .legend-line.unseen { border-top: 2px dashed #c0392b; }
 .legend-box { display: inline-block; width: 14px; height: 11px; border: 1px solid #111111; background: #d9e4f7; }
 .legend-box.call { background: #e6d6f5; border-style: dashed; }
+.legend-box.script { background: transparent; border-left-width: 4px; }
 
 .factory-tab-count { font-size: 10px; letter-spacing: .04em; padding: 2px 7px; border: 1px solid currentColor; }
 .factory-tab-count.is-running { background: var(--yellow); color: var(--ink); border-color: var(--ink); }
