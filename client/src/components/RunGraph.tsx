@@ -28,8 +28,8 @@ function runDot(run: RunDetail): string {
   for (const block of graph.blocks.filter(b => !owner(b.id))) {
     const visit = visits.get(block.id), now = current === block.id;
     const style = now ? 'fillcolor="#fff0b8", penwidth=2.6' : visit ? `fillcolor="${STATUS_FILL[visit.status] || '#f2f0e9'}", penwidth=2.2` : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"';
-    const extra = [...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? ['running'] : [])];
-    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${style}]`);
+    const extra = [...(block.script ? [`script: ${block.script.split('/').pop()}`] : []), ...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? ['running'] : [])];
+    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? 'shape=component, ' : ''}${style}]`);
   }
   // Blocks of a called workflow the run went into sit in a frame named after it; nested calls nest.
   const framed = groups.filter(g => entered(g.prefix));
@@ -69,7 +69,7 @@ export function RunGraph({ run }: { run: RunDetail }) {
   return <figure className="workflow-graph-drawing run-graph">
     <GraphCanvas dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below.">
       <div className="workflow-graph-legend small muted" aria-hidden="true">
-      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />another workflow</span>}
+      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />another workflow</span>}{run.graph!.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script</span>}
       </div>
     </GraphCanvas>
   </figure>;
