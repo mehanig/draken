@@ -161,7 +161,14 @@ test('an inspected run draws the graph it used with its route: blocks by result,
     expect(await drawing.locator('g.node').count()).toBe(6, 'Start, three blocks, Stopped and Done: no stray nodes');
     expect(await fill('Publish notes')).toBe('#fbe0dc'); expect(await fill('Notify owners')).toBe('#e5e4de'); expect(await fill('Stopped')).toBe('#fbe0dc');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    if (width === 1600) await page.locator('.factory-run-inspector').screenshot({ path: '.test-artifacts/run-graph.png' });
+    // Clicking a block shows what it was asked and each result it had in this run; an unused block says so.
+    await drawing.locator('g.node', { hasText: 'Change and check' }).locator('a').click();
+    const panel = page.getByRole('region', { name: 'Block Change and check' });
+    await expect(panel.getByText('Failed (time 1 of 2), then Change and check: Tests failed')).toBeVisible(); await expect(panel.getByText('Succeeded (time 2 of 2), then Publish notes')).toBeVisible();
+    await expect(panel.locator('pre')).toHaveText(['Two tests failed.', 'Fixed; tests pass.']);
+    await drawing.locator('g.node', { hasText: 'Notify owners' }).locator('a').click();
+    await expect(page.getByRole('region', { name: 'Block Notify owners' }).getByText('Not used in this run.')).toBeVisible(); await expect(panel).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
 
