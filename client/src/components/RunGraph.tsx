@@ -31,7 +31,7 @@ function runDot(run: RunDetail): string {
     const visit = visits.get(block.id), now = current === block.id;
     const style = now ? 'fillcolor="#fff0b8", penwidth=2.6' : visit ? `fillcolor="${STATUS_FILL[visit.status] || '#f2f0e9'}", penwidth=2.2` : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"';
     const extra = [...(block.script ? [`script: ${block.script.split('/').pop()}`] : []), ...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? ['running'] : [])];
-    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? 'shape=component, ' : ''}${blockLink(block.id)}, ${style}]`);
+    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? 'shape=component, ' : ''}${block.start ? 'shape=cds, margin="0.3,0.12", ' : ''}${blockLink(block.id)}, ${style}]`);
   }
   // Blocks of a called workflow the run went into sit in a frame named after it; nested calls nest.
   const framed = groups.filter(g => entered(g.prefix));
@@ -72,12 +72,13 @@ export function RunGraph({ run }: { run: RunDetail }) {
   const shown = run.graph.blocks.find(block => block.id === open), results = run.blocks.filter(block => block.id === open);
   return <figure className="workflow-graph-drawing run-graph">
     <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
-      <p className="muted small">{shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
+      <p className="muted small">{shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : shown.start ? 'Sends an Inbox message; no model is asked' : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
       <p>{shown.instruction}</p>
       {results.length ? results.map((result, i) => <div className="graph-block-result" key={i}>
         <p className="small"><strong>{result.status === 'success' ? 'Succeeded' : 'Failed'}</strong>{results.length > 1 ? ` (time ${i + 1} of ${results.length})` : ''}, then {result.next}{result.why ? `: ${result.why}` : ''}</p>
         <pre>{result.summary}</pre>
       </div>) : <p className="muted small">Not used in this run.</p>}
+      {shown.start && <><p className="muted small">The message it sends:</p><pre className="graph-block-message">{shown.start}</pre></>}
       {shown.script && <ScriptText name={shown.script} load={() => runScript(run.id, shown.script!)} />}
     </BlockPanel>} dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below.">
       <div className="workflow-graph-legend small muted" aria-hidden="true">

@@ -71,6 +71,8 @@
 .graph-block-body pre { margin: 8px 0 0; padding: 10px; border: 1px solid var(--rule); overflow-x: auto; font-size: 12px; line-height: 1.5; white-space: pre; }
 .graph-block-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .graph-canvas-wrap.is-full .graph-block-body { max-height: 40vh; }
+.legend-box.start { background: transparent; clip-path: polygon(0 0, 75% 0, 100% 50%, 75% 100%, 0 100%); background: #111111; }
+.graph-block-body pre.graph-block-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .legend-box.script { background: transparent; border-left-width: 4px; }
 
 .factory-tab-count { font-size: 10px; letter-spacing: .04em; padding: 2px 7px; border: 1px solid currentColor; }

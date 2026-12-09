@@ -13,7 +13,7 @@ test('Settings connector navigation preserves URLs and displays actual manual se
   const manual = page.getByRole('region', { name: 'Manual', exact: true });
   await expect(manual).toContainText('No settings.');
   await expect(page.getByRole('region', { name: 'Periodic', exact: true })).toContainText('Repeating now');
-  await expect(page.locator('.connector-card')).toHaveCount(2);
+  await expect(page.locator('.connector-card')).toHaveCount(3);
   await expect(page.getByRole('switch', { name: /Automatically prepare history/ })).toHaveCount(0);
   expect(generalReads).toEqual([]);
   await page.screenshot({ path: '.test-artifacts/connectors-desktop.png', fullPage: true });

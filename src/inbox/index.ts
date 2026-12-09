@@ -34,5 +34,5 @@ export async function readThread(id: number): Promise<InboxThread> {
   const message = existing(id);
   const page = message.status === 'queued' ? await readWorkspaces() : null, active = page ? page.runs.filter(r => ['running', 'interrupted'].includes(r.status)) : [];
   const waitingFor = page ? { places: page.parallelRuns, runs: await Promise.all(active.map(async r => ({ id: r.id, workflowName: (await readRun(r.id).catch(() => null))?.workflowName || 'another workflow' }))) } : null;
-  return { ...item(message), request: message.request, events: readEvents(id), runId: message.run_id, waitingFor };
+  return { ...item(message), request: message.request, context: message.context, events: readEvents(id), runId: message.run_id, waitingFor };
 }

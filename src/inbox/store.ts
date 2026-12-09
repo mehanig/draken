@@ -9,7 +9,7 @@ import type { ModelCallMetric } from '../types';
 export type Usage = Pick<ModelCallMetric, 'model' | 'accounting'>;
 import type { InboxEvent, InboxFilter, InboxItem, InboxPage, InboxStatus, InboxSummary } from './types';
 
-export interface MessageRow { id: number; connector: string; source_ref: string; sender: string; title: string | null; request: string; status: InboxStatus;
+export interface MessageRow { id: number; connector: string; source_ref: string; sender: string; title: string | null; request: string; context: string | null; status: InboxStatus;
   workflow_id: string | null; workflow_name: string | null; run_id: string | null; created_at: string; updated_at: string }
 interface EventRow { id: number; message_id: number; author: 'user' | 'factory'; kind: InboxEvent['kind']; text: string; data_json: string; usage_json: string | null; created_at: string }
 
@@ -22,8 +22,8 @@ const now = () => new Date().toISOString();
 
 export function insertMessage(message: IncomingMessage): { id: number; created: boolean } {
   const db = getDb(), at = now();
-  const result = db.prepare(`INSERT INTO inbox_messages(connector,source_ref,sender,title,request,status,created_at,updated_at)
-    VALUES (?,?,?,?,?,'new',?,?) ON CONFLICT(connector,source_ref) DO NOTHING`).run(message.connector, message.sourceRef, message.sender, message.title?.trim() || null, message.request, at, at);
+  const result = db.prepare(`INSERT INTO inbox_messages(connector,source_ref,sender,title,request,context,status,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,'new',?,?) ON CONFLICT(connector,source_ref) DO NOTHING`).run(message.connector, message.sourceRef, message.sender, message.title?.trim() || null, message.request, message.context || null, at, at);
   if (result.changes) return { id: Number(result.lastInsertRowid), created: true };
   return { id: (db.prepare('SELECT id FROM inbox_messages WHERE connector=? AND source_ref=?').get(message.connector, message.sourceRef) as { id: number }).id, created: false };
 }

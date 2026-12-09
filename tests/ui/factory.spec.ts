@@ -206,7 +206,7 @@ test('a learned block graph shows the main path in order, optional arrows with e
 
 test('a script block is drawn as a different shape that names its script, with a legend entry only when the workflow has one', async ({ page }) => {
   const block = (id: string, label: string, extra: object = {}) => ({ id, label, instruction: `${label}.`, external: false, ...extra });
-  const blocks = [block('merge', 'Decide and merge', { script: 'dependabot-merge.mjs', external: true }), block('explain', 'Explain failures'), block('comment', 'Post comments', { script: 'dependabot-comment.mjs', external: true }), block('report', 'Report')];
+  const blocks = [block('merge', 'Decide and merge', { script: 'dependabot-merge.mjs', external: true }), block('explain', 'Explain failures'), block('comment', 'Post comments', { script: 'dependabot-comment.mjs', external: true }), block('release', 'Start the release', { start: 'Release the new version.', external: true }), block('report', 'Report')];
   const graph = { start: 'merge', tasks: 0, mainPath: blocks.map(b => b.id), blocks, edges: blocks.map((b, i) => ({ from: b.id, to: blocks[i + 1]?.id || 'done', kind: 'main', when: '', support: 0 })) };
   await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [{ ...proposal, graph: { status: 'ready', value: graph, path: '/w.dot', revision: 'r', outside: [], calls: {}, change: 'Written by hand', updating: false } }] } }));
   await page.goto('/factory'); await page.locator('.factory-workflow-summary').click();
@@ -225,6 +225,13 @@ test('a script block is drawn as a different shape that names its script, with a
   const model = page.getByRole('region', { name: 'Block Explain failures' });
   await expect(model.getByText('Done by the model', { exact: true })).toBeVisible(); await expect(model.getByText('Explain failures.', { exact: true })).toBeVisible();
   await expect(model.locator('pre')).toHaveCount(0); expect(asked).toEqual([]);
+  // Written by hand: no past tasks, so no counts and nothing marked as not seen.
+  await expect(drawing.locator('text', { hasText: 'not seen' })).toHaveCount(0); await expect(page.locator('.workflow-graph-legend').getByText('not seen in past tasks')).toHaveCount(0);
+  // A block that sends an Inbox message has its own shape and shows the message it sends.
+  await expect(drawing.locator('text', { hasText: 'sends an Inbox message' })).toBeAttached(); await expect(page.locator('.workflow-graph-legend').getByText('sends an Inbox message')).toBeAttached();
+  await open('Start the release');
+  const start = page.getByRole('region', { name: 'Block Start the release' });
+  await expect(start.getByText('Sends an Inbox message that Factory picks up as its own piece of work; no model is asked', { exact: false })).toBeVisible(); await expect(start.locator('pre')).toHaveText('Release the new version.');
   await open('Post comments');
   const script = page.getByRole('region', { name: 'Block Post comments' }); await expect(model).toHaveCount(0);
   // The open block, and only it, is marked in the drawing.
@@ -234,10 +241,10 @@ test('a script block is drawn as a different shape that names its script, with a
   await expect(script.getByLabel('Script dependabot-comment.mjs')).toHaveText('const REPO = "mehanig/draken";\n// <b>not markup</b>\n'); expect(asked).toEqual(['dependabot-comment.mjs']);
   await expect(page).toHaveURL(/\/factory$/);
   // Narrowing the page draws the graph top to bottom again and keeps the open block marked.
-  const place = async (label: string) => (await drawing.locator('g.node', { hasText: label }).first().boundingBox())!;
-  expect((await place('Done')).x).toBeGreaterThan((await place('Start')).x + 100);
+  const place = async (label: string | RegExp) => (await drawing.locator('g.node', { hasText: label }).first().boundingBox())!;
+  expect((await place('Done')).x).toBeGreaterThan((await place(/^\s*start\s*Start\s*$/)).x + 100);
   await page.setViewportSize({ width: 390, height: 800 });
-  const down = async () => { const [from, to] = [await page.locator('.workflow-graph-canvas g.node', { hasText: 'Start' }).boundingBox().catch(() => null), await page.locator('.workflow-graph-canvas g.node', { hasText: 'Done' }).boundingBox().catch(() => null)]; return from && to ? to.y - from.y : 0; };
+  const down = async () => { const [from, to] = [await page.locator('.workflow-graph-canvas g.node', { hasText: /^\s*start\s*Start\s*$/ }).boundingBox().catch(() => null), await page.locator('.workflow-graph-canvas g.node', { hasText: 'Done' }).boundingBox().catch(() => null)]; return from && to ? to.y - from.y : 0; };
   await expect.poll(down).toBeGreaterThan(100);
   await expect(drawing.locator('g.node.is-selected')).toHaveText(/Post comments/); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await script.getByRole('button', { name: 'Close' }).click(); await expect(script).toHaveCount(0); await expect(drawing.locator('g.node.is-selected')).toHaveCount(0);

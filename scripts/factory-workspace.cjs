@@ -84,7 +84,23 @@ async function main(){
   record({type:'script-result',block:block.id,script:block.script,code,stdout:output.slice(0,200000)});
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:output.slice(0,8000)}));fs.renameSync(file+'.tmp',file);
  };
+ // A start block: the Draken server sends the Inbox message. It takes the request text from this run's saved workflow and applies its
+ // own limits; from here it gets only which block was reached and the previous block's report.
+ const startWork=async event=>{
+  const file=path.join(agentDirectory,`script-${event.id}.json`);if(!Number.isInteger(event.id)||event.id<1||event.id>100||typeof event.block!=='string'||fs.existsSync(file))return;
+  let code=0,output;
+  try{
+   if(!authorization.origin)throw Error('Starting further work needs a run started by the Draken server.');
+   const response=await fetch(new URL('/api/connectors/inbox-workflow/messages',authorization.origin),{method:'POST',signal:controller.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DRAKEN_FACTORY_TOKEN},
+    body:JSON.stringify({runId:path.basename(path.dirname(output)),block:event.block,visit:event.id,report:String(event.input||'').slice(0,8000)})});
+   const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||`The server answered ${response.status}.`);
+   output=`Sent Inbox message ${body.id}. Factory picks it up as its own piece of work.`;
+  }catch(error){if(controller.signal.aborted)return;code=1;output=error.message;}
+  record({type:'start-result',block:event.block,code,detail:output});
+  fs.writeFileSync(file+'.tmp',JSON.stringify({code,output}));fs.renameSync(file+'.tmp',file);
+ };
  const receive=event=>{
+  if(event.type==='start-request'){record({type:'start-request',id:event.id,block:event.block});void startWork(event).catch(error=>{denied=`A start block could not be run: ${error.message}`;requestStop();});return;}
   if(event.type==='script-request'){record({type:'script-request',id:event.id,block:event.block});void runScript(event).catch(error=>{denied=`A script block could not be run: ${error.message}`;requestStop();});return;}
   record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;
   // The run must still be allowed each time the agent starts a block; if it is not, the run is stopped.

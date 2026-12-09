@@ -27,6 +27,7 @@ export function getDb(): Database.Database {
  * only the ones it lacks. To change the schema, append a function here; never edit one that has been released. */
 const MIGRATIONS: ((database: Database.Database) => void)[] = [
   baseline,
+  inboxContext,
 ];
 
 export function initSchema(database: Database.Database): void {
@@ -256,6 +257,11 @@ function baseline(database: Database.Database): void {
   initInboxSchema(database);
   // Automatic preparation is on for a new installation; an existing one keeps what it has.
   if (fresh) database.prepare("INSERT INTO sync_settings(key,value) VALUES ('auto_index','true')").run();
+}
+
+/** 2: what a connector knew besides the request, kept with the message. */
+function inboxContext(database: Database.Database): void {
+  database.exec('ALTER TABLE inbox_messages ADD COLUMN context TEXT');
 }
 
 export function closeDb(): void {

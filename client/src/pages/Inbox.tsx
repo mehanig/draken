@@ -154,6 +154,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
     </header>
     {thread.periodic && <Repeating periodic={thread.periodic} onChange={() => { void refresh(); onChange(); }} />}
     <p className="inbox-request">{thread.request}</p>
+    {thread.context && <p className="inbox-context muted small">{thread.context}</p>}
     <ol className="inbox-events">{thread.events.map((event, index) => <Entry key={event.id} event={event} showOutsideActions={index > lastStartedIndex} openWorkflow={openWorkflow} />)}</ol>
     {thread.status === 'queued' && thread.waitingFor && <p className="inbox-waiting small" role="status">
       Waiting for a free run place ({thread.waitingFor.runs.length} of {thread.waitingFor.places} in use{thread.waitingFor.runs.length ? `: ${thread.waitingFor.runs.map(r => r.workflowName).join(', ')}` : ''}). Starts automatically when one is free.</p>}
