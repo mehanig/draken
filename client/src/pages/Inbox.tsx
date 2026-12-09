@@ -62,7 +62,7 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
     try {
       const [page, repeating] = await Promise.all([inbox(before, controller.signal, filter), filter === 'periodic' ? periodicMessages(controller.signal) : []]);
       if (controller.signal.aborted) return;
-      setSchedules(repeating);
+      setSchedules(repeating.filter(schedule => schedule.active));
       setItems(previous => before ? [...previous, ...page.items] : page.items); setNext(page.next); setError('');
     } catch (cause) { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'The Inbox is unavailable.'); }
     finally { if (!controller.signal.aborted) setLoading(false); }

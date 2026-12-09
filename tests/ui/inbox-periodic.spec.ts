@@ -72,7 +72,8 @@ test('New message has a gear with Periodic; the heading says how often it repeat
   await expect(repeating.getByText(/Repeats every day · next /)).toBeVisible();
   await page.screenshot({ path: '.test-artifacts/inbox-periodic-list.png' });
   await repeating.getByRole('button', { name: 'Stop repeating' }).click();
-  await expect(repeating.getByText('Repeated every day · stopped')).toBeVisible(); expect(state.stops).toBe(1);
+  await expect(repeating).toHaveCount(0); expect(state.stops).toBe(1);
+  await expect(list.getByRole('button', { name: 'Repeat again' })).toHaveCount(0);
   await page.goto('/inbox/1');
   await expect(thread.getByText('Repeated every day · stopped')).toBeVisible();
   await thread.getByRole('button', { name: 'Repeat again' }).click();
@@ -92,3 +93,35 @@ test('on a phone the options menu, the repeating line and its button fit the scr
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.test-artifacts/inbox-periodic-phone.png' });
 });
+
+for (const width of [1600, 390]) {
+  test(`Periodic list hides stopped schedules and keeps active schedules at ${width}px`, async ({ page }) => {
+    await fakePeriodic(page);
+    const schedules = [
+      { id: 10, everyMinutes: 1440, active: true, nextAt: '2030-01-02T12:00:00.000Z', waiting: false, title: 'Dependabot pull requests', preview: 'Check daily', lastMessageId: null },
+      { id: 11, everyMinutes: 60, active: false, nextAt: '2030-01-02T12:00:00.000Z', waiting: false, title: 'Stopped hourly check', preview: 'Check hourly', lastMessageId: null },
+    ];
+    await page.route('**/api/connectors/inbox-periodic/schedules', route => route.fulfill({ json: schedules }));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/inbox');
+    const list = page.getByRole('region', { name: 'Messages' });
+    await list.getByLabel('Show').selectOption('periodic');
+    const repeating = list.getByRole('list', { name: 'Repeating messages' });
+    await expect(repeating.getByText('Dependabot pull requests')).toBeVisible();
+    await expect(repeating.getByText(/Repeats every day/)).toBeVisible();
+    await expect(repeating.getByRole('button', { name: 'Stop repeating' })).toBeVisible();
+    await expect(list.getByText('Stopped hourly check')).toHaveCount(0);
+    await expect(list.getByRole('button', { name: 'Repeat again' })).toHaveCount(0);
+    await expect(repeating.locator('li')).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: `.test-artifacts/inbox-periodic-active-${width}.png`, fullPage: true });
+
+    // A refreshed list with only stopped schedules should not leave an empty list behind.
+    schedules[0].active = false;
+    await list.getByLabel('Show').selectOption('');
+    await list.getByLabel('Show').selectOption('periodic');
+    await expect(repeating).toHaveCount(0);
+    await expect(list.getByText('Dependabot pull requests')).toHaveCount(0);
+    await expect(list.getByText('Stopped hourly check')).toHaveCount(0);
+  });
+}
