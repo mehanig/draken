@@ -274,14 +274,14 @@ test('blocks changed since the last run are marked new or updated in the graph, 
 });
 
 test('a workflow can be added from a file: the form posts it, reports a refusal, and the saved workflow is shown as written by hand', async ({ page }) => {
-  const id = 'c'.repeat(64), posted: string[] = [];
+  const id = 'c'.repeat(64), posted: string[] = [], scripts: unknown[] = [];
   const written = { ...proposal, id, model: 'written-by-hand', decision: null, evidence: [],
     task: { workflow: { purpose: 'Review Dependabot pull requests', appliesWhen: 'When asked to review dependency updates.', method: ['List them', 'Merge the safe ones'] }, limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
   let saved = false;
   await page.route('**/api/factory', route => route.fulfill({ json: saved ? { ...empty, proposals: [written] } : empty }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { available: false, agentAvailable: false, repository: '', maxCalls: null, parallelRuns: 12, runs: [] } }));
   await page.route('**/api/factory/workflows', route => {
-    const dot = route.request().postDataJSON().dot; posted.push(dot);
+    const dot = route.request().postDataJSON().dot; posted.push(dot); scripts.push(route.request().postDataJSON().scripts);
     if (!dot.includes('digraph')) return route.fulfill({ status: 400, json: { error: 'Invalid workflow graph: expected digraph near token 1' } });
     saved = true; return route.fulfill({ status: 201, json: { id, created: true, file: '/data/workflows/backup/review.dot' } });
   });
@@ -294,7 +294,9 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
   await form.getByLabel('Workflow file (DOT)').fill('not a graph'); await save.click();
   await expect(form.getByRole('alert')).toHaveText('Invalid workflow graph: expected digraph near token 1');
   await expect(page.getByText('No workflows yet')).toBeVisible();
-  await form.getByLabel('Workflow file (DOT)').fill('digraph workflow { }'); await save.click();
+  await form.getByLabel('Workflow file (DOT)').fill('digraph workflow { }');
+  await form.getByLabel('Scripts its blocks run').setInputFiles([{ name: 'merge.mjs', mimeType: 'text/javascript', buffer: Buffer.from('console.log(1)\n') }]);
+  await save.click();
   const card = page.locator(`#workflow-${id}`);
   await expect(card.getByRole('heading', { name: 'Review Dependabot pull requests' })).toBeVisible();
   await expect(form.getByLabel('Workflow file (DOT)')).toHaveValue('');
@@ -302,4 +304,5 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
   await expect(card.getByText('Written by hand', { exact: true })).toBeVisible();
   await expect(card.getByText('Derived from one task')).toHaveCount(0); await expect(card.getByText('Requested scope:')).toHaveCount(0);
   expect(posted).toEqual(['not a graph', 'digraph workflow { }']);
+  expect(scripts).toEqual([{}, { 'merge.mjs': 'console.log(1)\n' }]);
 });

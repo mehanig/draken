@@ -38,6 +38,8 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.locals.drakenInstance = options.instanceId;
   const staticDir = options.staticDir || path.join(__dirname, '../public');
   app.disable('x-powered-by');
+  // A written workflow arrives with the scripts its blocks run.
+  app.use('/api/factory/workflows', express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '32kb' }));
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     if (req.headers.origin) {

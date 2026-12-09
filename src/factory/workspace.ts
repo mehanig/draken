@@ -200,6 +200,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     recordRunRevision(proposal.id, runGraph.revision);
     // The run keeps the exact workflow files it used; later edits or updates do not change its record.
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
+    for (const script of runGraph.scripts) { const file = path.join(dir, 'scripts', script.name); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, script.text, { mode: 0o600, flag: 'wx' }); }
     const host = env.host, address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
     save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const log = fs.openSync(path.join(dir, 'run.log'), 'wx', 0o600);

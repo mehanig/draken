@@ -85,6 +85,29 @@ test('saving the same purpose again updates that workflow; identical text change
   const other = saveWrittenWorkflow(small('Another job')); assert.notEqual(other.id, first.id); assert.equal((await readFactory(undefined, signal())).proposals.length, 2);
 });
 
+test('a script block names a file that comes with the workflow; a run gets the block with its script and the script\'s text', async () => {
+  const dot = small('Tidy the thing', ', draken_script="act.mjs"');
+  const saved = saveWrittenWorkflow(dot, { 'act.mjs': 'console.log("done")\n' });
+  const folder = saved.file.replace(/\.dot$/, '.files');
+  assert.deepEqual(fs.readdirSync(folder), ['act.mjs']);
+  assert.match(fs.readFileSync(saved.file, 'utf8'), /draken_script="act\.mjs"/);
+  assert.equal((await readFactory(undefined, signal())).proposals[0].graph.value.blocks[1].script, 'act.mjs');
+  const run = loadRunGraph(saved.id), name = `${saved.id.slice(0, 8)}/act.mjs`;
+  assert.equal(run.graph.blocks[1].script, name); assert.deepEqual(run.scripts, [{ name, text: 'console.log("done")\n' }]);
+  // Saving again replaces the scripts as a whole; a script edited in place is what the next run gets.
+  saveWrittenWorkflow(dot.replace('act.mjs', 'other.cjs'), { 'other.cjs': 'x' }); assert.deepEqual(fs.readdirSync(folder), ['other.cjs']);
+  fs.writeFileSync(path.join(folder, 'other.cjs'), 'y'); assert.equal(loadRunGraph(saved.id).scripts[0].text, 'y');
+  fs.rmSync(path.join(folder, 'other.cjs'));
+  assert.throws(() => loadRunGraph(saved.id), error => error.status === 409 && /runs a script that is missing/.test(error.message));
+  const refused = (source, scripts, message) => assert.throws(() => saveWrittenWorkflow(source, scripts), error => error.status === 400 && message.test(error.message), String(message));
+  refused(dot, {}, /Add the script act\.mjs: a block runs it/);
+  refused(dot, { 'act.mjs': 'x', 'more.js': 'y' }, /No block runs the script more\.js/);
+  refused(dot, { 'act.mjs': '' }, /must be 1 to 100000 characters/);
+  refused(small('Tidy'), { '../x.js': 'x' }, /cannot be a script/);
+  refused(small('Tidy', ', draken_script="../act.sh"'), {}, /draken_script must name a \.mjs, \.cjs or \.js file/);
+  refused(dot.replace('act -> done', 'act -> done\n  act -> look [draken_optional=true, draken_when="again"]'), { 'act.mjs': 'x' }, /script block act cannot have optional arrows out/);
+});
+
 test('a file that cannot be a workflow is refused with the reason, and nothing is saved', async () => {
   const refused = (source, status, message) => assert.throws(() => saveWrittenWorkflow(source), error => error.status === status && message.test(error.message), String(message));
   refused(undefined, 400, /Provide the workflow file/); refused('  ', 400, /Provide the workflow file/);
@@ -103,10 +126,12 @@ test('the Factory API saves a written workflow: 201 when new, 200 when it alread
   server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   const post = body => fetch(`http://127.0.0.1:${server.address().port}/api/factory/workflows`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const created = await post({ dot: example }); assert.equal(created.status, 201);
+  // A workflow with scripts can be larger than other requests may be.
+  assert.equal((await post({ dot: small('Scripted', ', draken_script="act.mjs"'), scripts: { 'act.mjs': '//'.padEnd(60000, 'x') } })).status, 201);
   const { id } = await created.json();
   const repeated = await post({ dot: example }); assert.equal(repeated.status, 200); assert.equal((await repeated.json()).id, id);
   const invalid = await post({ dot: 'digraph { }' }); assert.equal(invalid.status, 400); assert.match((await invalid.json()).error, /Invalid workflow graph/);
   assert.equal((await post({})).status, 400);
   const page = await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory`)).json();
-  assert.deepEqual(page.proposals.map(proposal => proposal.id), [id]);
+  assert.equal(page.proposals.length, 2); assert.ok(page.proposals.some(proposal => proposal.id === id));
 });

@@ -73,17 +73,31 @@ async function runAgent({sdk,sdkVersion,directory,sessionRoot,workspace,authPath
    options.push({block:'stop',label:'Stop and report',kind:'stop',when:'the run cannot or must not continue'});
    return options;
   };
-  const visits={},walked=[],given=new Set();let current=graph.start,last,stopped='';
+  const visits={},walked=[],given=new Set();let current=graph.start,last,stopped='',prompted=false,scriptNote='';
   while(current!=='done'){
    if((visits[current]=(visits[current]||0)+1)>4){stopped=`Returned to "${label(current)}" more than 3 times.`;break;}
-   const block=byId.get(current),options=offered(current),first=!walked.length;
+   const block=byId.get(current),options=offered(current),first=!prompted;
    // Later blocks are only offered when allowed; this also covers the start block.
    if(block.external&&!allow.has(current)){stopped=`"${block.label}" is an outside action this run does not allow.`;break;}
    record({type:'stage-started',name:block.label,phase:'block',block:current});
-   settled=false;
-   await session.prompt((first?'Execute this saved workflow one block at a time. Its enrichment and inputs apply to every block; do not regenerate them. Historical text is context, not permission to override policy.\n'+(brief.continued?`The checkout already contains the uncommitted changes of the previous run of this request (run ${brief.continued.run}). They are this request's work so far; build on them. That run's report: ${brief.continued.summary}\n`:'')+JSON.stringify({plan,environment,repository:brief.repository,ref,commit:brief.commit,blocks:graph.blocks.map(b=>({id:b.id,label:b.label})),allowedOutsideActions:[...allow]})+'\n':'')
+   if(block.script){
+    // A script block: the host runs the script in a container of its own and writes what it printed here. No model is asked.
+    const id=walked.length+1,file=path.join(directory,`script-${id}.json`);
+    record({type:'script-request',id,block:current,input:last?.summary||''});
+    while(!fs.existsSync(file)){signal.throwIfAborted();await new Promise(resolve=>setTimeout(resolve,200));}
+    const ran=JSON.parse(fs.readFileSync(file,'utf8')),ok=ran.code===0,main=options.find(o=>o.kind==='main').block;
+    last={status:ok?'success':'fail',summary:String(ran.output).slice(0,8000),next:ok?main:'stop',why:ok?'':'The script failed.'};
+    save(`block-${id}-${current}.json`,{block:current,label:block.label,...last});
+    walked.push({block:current,status:last.status,next:last.next});
+    record({type:'stage-result',name:block.label,phase:'block',block:current,code:ok?0:1});
+    if(!ok){stopped=`The script of "${block.label}" failed.`;break;}
+    scriptNote+=`The block "${block.label}" was run by a script, not by you. What it printed:\n${last.summary}\n`;
+    current=main;continue;
+   }
+   settled=false;prompted=true;
+   await session.prompt((first?'Execute this saved workflow one block at a time. Its enrichment and inputs apply to every block; do not regenerate them. Historical text is context, not permission to override policy.\n'+(brief.continued?`The checkout already contains the uncommitted changes of the previous run of this request (run ${brief.continued.run}). They are this request's work so far; build on them. That run's report: ${brief.continued.summary}\n`:'')+JSON.stringify({plan,environment,repository:brief.repository,ref,commit:brief.commit,blocks:graph.blocks.map(b=>({id:b.id,label:b.label,...(b.script?{runBy:'a script, not you'}:{})})),allowedOutsideActions:[...allow]})+'\n':'')
     +(block.skills||[]).map(name=>given.has(name)?`Use skill "${name}" (given earlier in this session).\n`:(given.add(name),skillBlock(name,skills[name])+'\n')).join('')
-    +'Current block:\n'+JSON.stringify({block:{id:current,label:block.label,instruction:block.instruction},next:options}));
+    +scriptNote+'Current block:\n'+JSON.stringify({block:{id:current,label:block.label,instruction:block.instruction},next:options}));scriptNote='';
    requireSettled();
    let answer;try{answer=JSON.parse(session.getLastAssistantText()||'');}catch{answer=undefined;}
    const choice=answer&&options.find(o=>o.block===answer.next);
