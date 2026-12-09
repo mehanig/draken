@@ -36,6 +36,8 @@ export interface InboxEvent {
     continueFrom?: string };
 }
 export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
+  /** What the connector knew that the work may need; shown with the request, never treated as the request. */
+  context: string | null;
   /** The message's latest run; the page shows it as the Runs tab does. */
   runId: string | null;
   /** While queued: the run it waits for. */

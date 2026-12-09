@@ -56,3 +56,5 @@
 .inbox-schedules li { padding: 10px 12px; border-bottom: 1px solid var(--rule); display: grid; gap: 2px; }
 .inbox-schedules li:last-child { border-bottom: 0; }
 .inbox-schedules a { color: var(--ink); }
+
+.inbox-context { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--rule); padding-left: 10px; }

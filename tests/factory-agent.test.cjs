@@ -152,3 +152,16 @@ test('a script that fails stops the run with what it reported; a script block th
  const seen=[],skipped=await run(dir,'skipped',{graph:graphs.withScript(),record:scriptHost(path.join(dir,'skipped'),[],seen)});
  assert.equal(seen.length,0);assert.deepEqual(skipped.path.map(step=>step.block),['look']);assert.equal(skipped.status,'completed','the run ends before the outside action it does not allow');
 }));
+test('a start block is done by the host, not the model: it gets the previous report, and the next block is told which message was sent',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
+ const host=directory=>event=>{if(event.type!=='start-request')return;seen.push(event);fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(seen.length===1?{code:0,output:'Sent Inbox message 7.'}:{code:1,output:'A run can start at most 5 messages.'}));};
+ const result=await run(dir,'start',{graph:graphs.withStart(),allow:['follow_up'],record:host(path.join(dir,'start'))});
+ assert.equal(result.status,'completed');assert.deepEqual(seen.map(event=>[event.id,event.block,event.input]),[[2,'follow_up','Fixture finished Look']]);
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(prompts.length,2);
+ assert.match(prompts[0],/"id":"follow_up","label":"Start the release","runBy":"Draken, not you"/);
+ assert.match(prompts[1],/The block "Start the release" was done by Draken, not by you: Sent Inbox message 7\.\nCurrent block:/);
+ const refused=await run(dir,'refused',{graph:graphs.withStart(),allow:['follow_up'],record:host(path.join(dir,'refused'))});
+ assert.equal(refused.status,'blocked');assert.match(refused.summary,/^"Start the release" could not send its message\. A run can start at most 5 messages\./);
+ const before=seen.length,skipped=await run(dir,'skipped',{graph:graphs.withStart(),record:host(path.join(dir,'skipped'))});
+ assert.equal(seen.length,before,'not allowed: nothing is sent');assert.deepEqual(skipped.path.map(step=>step.block),['look']);
+}));

@@ -6,6 +6,8 @@ export interface IncomingMessage {
   sender: string;
   title?: string;
   request: string;
+  /** What the sender knows that the work may need. It is shown with the request and given to selection as discussion, never as the request. */
+  context?: string;
 }
 
 /** Public configuration summary. Never include credentials or message content. */

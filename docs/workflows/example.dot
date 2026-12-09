@@ -10,6 +10,8 @@
 //   draken_script="file.mjs" (box) the run executes this Node script for the step and asks no model; add the file with the
 //                                 workflow. It runs apart from the agent, gets {"previous": "<previous step's report>"} on
 //                                 standard input, and what it prints is the step's report. See docs/factory-plan.md.
+//   draken_start="request" (box)   the run sends this request to the Inbox as a new message, which Factory picks up as its own
+//                                 piece of work; no model is asked, and the run goes on without waiting. Always an outside action.
 //   draken_optional=true, draken_when="…" (arrow)  a shortcut or a way back, taken only in the stated case
 digraph workflow {
   graph [

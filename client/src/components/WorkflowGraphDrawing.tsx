@@ -19,14 +19,15 @@ function displayDot(saved: Ready, all: boolean): string {
     const added = saved.notRun?.added.includes(block.id), before = saved.notRun?.updated.find(u => u.id === block.id)?.before, mark = added ? 'new' : before !== undefined ? 'updated' : '';
     const called = block.call ? saved.calls[block.call] || 'a saved workflow' : '';
     const tip = (block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.script ? `Run by the script ${block.script}, not by the model. ${block.instruction}` : block.instruction) + (before !== undefined ? ` (Before: ${before})` : '');
-    const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`), ...(block.script ? [`script: ${block.script}`] : []), ...(mark ? [mark] : [])];
-    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? ', shape=component' : ''}${block.call ? '' : `, ${blockLink(block.id)}`}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
+    const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`), ...(block.script ? [`script: ${block.script}`] : []), ...(block.start ? ['sends an Inbox message'] : []), ...(mark ? [mark] : [])];
+    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? ', shape=component' : ''}${block.start ? ', shape=cds, margin="0.3,0.12"' : ''}${block.call ? '' : `, ${blockLink(block.id)}`}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
   }
   lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="#111111", weight=10]`);
   for (const edge of graph.edges.filter(edge => all || !rare(edge))) {
-    const main = edge.kind === 'main', colour = !edge.support ? '#c0392b' : main ? '#111111' : '#9136d8';
+    // A workflow written by hand has no past tasks, so its arrows carry no counts and none is marked as not seen.
+    const main = edge.kind === 'main', counted = graph.tasks > 0, colour = counted && !edge.support ? '#c0392b' : main ? '#111111' : '#9136d8';
     const tip = main ? 'Main path' : edge.when;
-    lines.push(`  ${id(edge.from)} -> ${id(edge.to)} [${main ? 'penwidth=2.4, weight=10' : 'style=dashed, penwidth=1.1, weight=1, constraint=false'}, color="${colour}", fontcolor="${edge.support ? '#6b6962' : '#c0392b'}", xlabel=${quoteDot(edge.support ? `${edge.support}/${graph.tasks}` : 'not seen')}, tooltip=${quoteDot(tip)}]`);
+    lines.push(`  ${id(edge.from)} -> ${id(edge.to)} [${main ? 'penwidth=2.4, weight=10' : 'style=dashed, penwidth=1.1, weight=1, constraint=false'}, color="${colour}", fontcolor="${edge.support ? '#6b6962' : '#c0392b'}"${counted ? `, xlabel=${quoteDot(edge.support ? `${edge.support}/${graph.tasks}` : 'not seen')}` : ''}, tooltip=${quoteDot(tip)}]`);
   }
   lines.push('}');
   return lines.join('\n');
@@ -39,16 +40,17 @@ export function WorkflowGraphDrawing({ id, saved }: { id: string; saved: Ready }
   const hidden = saved.value.edges.filter(rare).length;
   return <figure className="workflow-graph-drawing">
     <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
-      <p className="muted small">{[shown.script ? `Run by the script ${shown.script}, not by the model` : 'Done by the model', ...(shown.external ? ['outside action: runs only when a request allows it'] : []), ...(shown.skills || []).map(name => `uses skill ${name}`)].join(' · ')}</p>
+      <p className="muted small">{[shown.script ? `Run by the script ${shown.script}, not by the model` : shown.start ? 'Sends an Inbox message that Factory picks up as its own piece of work; no model is asked' : 'Done by the model', ...(shown.external ? ['outside action: runs only when a request allows it'] : []), ...(shown.skills || []).map(name => `uses skill ${name}`)].join(' · ')}</p>
       <p>{shown.instruction}</p>
+      {shown.start && <><p className="muted small">The message it sends:</p><pre className="graph-block-message">{shown.start}</pre></>}
       {shown.script && <ScriptText name={shown.script} load={() => workflowScript(id, shown.script!)} />}
     </BlockPanel>} dot={displayDot(saved, all)} label={`Workflow graph: ${saved.value.mainPath.map(b => saved.value.blocks.find(x => x.id === b)?.label).join(', then ')}`}
       failure="The graph could not be drawn. Its blocks are listed under Steps and guidance.">
       <div className="workflow-graph-notes">
       <div className="workflow-graph-legend small muted" aria-hidden="true">
-      <span><i className="legend-line" />main path</span><span><i className="legend-line optional" />optional</span><span><i className="legend-line unseen" />not seen in past tasks</span>
+      <span><i className="legend-line" />main path</span><span><i className="legend-line optional" />optional</span>{saved.value.tasks > 0 && <span><i className="legend-line unseen" />not seen in past tasks</span>}
       <span><i className="legend-box outside" />outside action</span><span><i className="legend-box call" />runs another workflow (click to open)</span>
-      {saved.value.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script, not the model</span>}<span>n/N: past tasks that took the arrow</span><span>click a block for its details</span>
+      {saved.value.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script, not the model</span>}{saved.value.blocks.some(block => block.start) && <span><i className="legend-box start" />sends an Inbox message</span>}{saved.value.tasks > 0 && <span>n/N: past tasks that took the arrow</span>}<span>click a block for its details</span>
       {saved.notRun && <span><i className="legend-box changed" />new or updated, not run yet</span>}
       </div>
       {saved.notRun && <p className="small workflow-graph-not-run" role="status">Changed since its last run: {[

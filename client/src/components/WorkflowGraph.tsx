@@ -11,7 +11,7 @@ export function WorkflowGraph({ saved }: { saved: Extract<SavedGraph, { status: 
     const block = graph.blocks.find(b => b.id === blockId)!, main = graph.edges.find(e => e.from === blockId && e.kind === 'main')!;
     const optional = graph.edges.filter(e => e.from === blockId && e.kind === 'optional');
     return <li key={blockId}>
-      <strong>{block.label}</strong>{block.external && <span className="muted small"> · outside effect</span>}{block.script && <span className="muted small"> · run by the script {block.script}</span>}{!!block.skills?.length && <span className="muted small"> · uses skill {block.skills.join(', ')}</span>}
+      <strong>{block.label}</strong>{block.external && <span className="muted small"> · outside effect</span>}{block.script && <span className="muted small"> · run by the script {block.script}</span>}{block.start && <span className="muted small"> · sends an Inbox message</span>}{!!block.skills?.length && <span className="muted small"> · uses skill {block.skills.join(', ')}</span>}
       <p className="muted small">{block.call ? `Runs the saved workflow “${saved.calls[block.call]}”. ` : ''}{block.instruction}</p>
       {!graph.mainPath.includes(blockId) && <p className="small">Then {label(main.to)} <span className="muted">· {seen(main.support, graph.tasks)}</span></p>}
       {!!optional.length && <ul className="small">{optional.map(edge => <li key={edge.to}>Or {label(edge.to)}: {edge.when} <span className="muted">· {seen(edge.support, graph.tasks)}</span></li>)}</ul>}

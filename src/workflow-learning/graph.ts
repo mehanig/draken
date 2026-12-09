@@ -27,8 +27,9 @@ Rules: do not change or remove existing blocks or edges. Add a block only for un
 
 export interface GraphTask { id: string; complete: boolean; goal: string; steps: { id: string; action: string; skills?: string[] }[] }
 /** call is the saved workflow ID this block runs; it is resolved when a run starts. skills are pi skills the block uses, by name.
- * script is the file a run executes for this block instead of asking the model; the instruction then only describes it. */
-export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string; skills?: string[]; script?: string }
+ * script is the file a run executes for this block instead of asking the model; the instruction then only describes it.
+ * start is the request of a new Inbox message the block sends, also without the model; such a block is always an outside action. */
+export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string; skills?: string[]; script?: string; start?: string }
 /** A script block's file: a Node script, named plainly (no folders). */
 export const scriptName = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:mjs|cjs|js)$/.test(value);
 export interface GraphGrouping { blocks: GraphBlock[]; assign: Record<string, string> }
@@ -334,7 +335,7 @@ export function renderGraphDot(graph: Pick<WorkflowGraph, 'start' | 'blocks' | '
     '  node [shape=box, thread_id="run"]',
     '  start [shape=Mdiamond, label="Start"]',
     '  done [shape=Msquare, label="Done"]'];
-  for (const block of graph.blocks) lines.push(`  ${block.id} [label=${quote(block.label)}, prompt=${quote(block.instruction)}${block.external ? ', draken_external=true' : ''}${block.call ? `, type="draken.workflow", draken_call=${quote(block.call)}` : ''}${block.skills?.length ? `, draken_skills=${quote(block.skills.join(','))}` : ''}${block.script ? `, draken_script=${quote(block.script)}` : ''}]`);
+  for (const block of graph.blocks) lines.push(`  ${block.id} [label=${quote(block.label)}, prompt=${quote(block.instruction)}${block.external ? ', draken_external=true' : ''}${block.call ? `, type="draken.workflow", draken_call=${quote(block.call)}` : ''}${block.skills?.length ? `, draken_skills=${quote(block.skills.join(','))}` : ''}${block.script ? `, draken_script=${quote(block.script)}` : ''}${block.start ? `, draken_start=${quote(block.start)}` : ''}]`);
   lines.push(`  start -> ${graph.start} [weight=10]`);
   for (const edge of graph.edges) lines.push(`  ${edge.from} -> ${edge.to} [${edge.kind === 'main' ? 'weight=10' : `weight=1, draken_optional=true, draken_when=${quote(edge.when)}`}]`);
   lines.push('}');
@@ -437,7 +438,9 @@ function readDot(source: string): ReadGraph & { graph: Record<string, string>; n
     if (skills.some(name => !skillName(name))) fail(`block ${id} draken_skills must be comma-separated skill names`);
     const script = a.draken_script;
     if (script !== undefined && (!scriptName(script) || call || skills.length)) fail(`block ${id} draken_script must name a .mjs, .cjs or .js file, on a block without a call or skills`);
-    blocks.push({ id, label: a.label, instruction: a.prompt, external: a.draken_external === 'true' && !call, ...(call ? { call } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}) });
+    const start = a.draken_start;
+    if (start !== undefined) { text(start, 2000, `block ${id} draken_start`); if (call || skills.length || script) fail(`block ${id} draken_start cannot be combined with a call, skills or a script`); }
+    blocks.push({ id, label: a.label, instruction: a.prompt, external: (a.draken_external === 'true' && !call) || start !== undefined, ...(call ? { call } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}), ...(start !== undefined ? { start: start.trim() } : {}) });
   }
   for (const edge of rawEdges) if (!nodes.has(edge.from) || !nodes.has(edge.to)) fail(`edge ${edge.from}->${edge.to} names an undeclared node`);
   const fromStart = rawEdges.filter(edge => edge.from === startNode);
@@ -449,8 +452,8 @@ function readDot(source: string): ReadGraph & { graph: Record<string, string>; n
     if (optional) text(when, 200, `edge ${edge.from}->${edge.to} draken_when`);
     return { from: edge.from, to: edge.to === exitNode ? 'done' : edge.to, kind: optional ? 'optional' as const : 'main' as const, when };
   });
-  // A script cannot choose: its block has only its ordinary arrow out.
-  for (const block of blocks) if (block.script && edges.some(edge => edge.from === block.id && edge.kind === 'optional')) fail(`script block ${block.id} cannot have optional arrows out`);
+  // No model runs these blocks, so nothing can choose: they have only their ordinary arrow out.
+  for (const block of blocks) if ((block.script || block.start) && edges.some(edge => edge.from === block.id && edge.kind === 'optional')) fail(`${block.script ? 'script' : 'start'} block ${block.id} cannot have optional arrows out`);
   const start = fromStart[0].to;
   return { graph, nodes, start, blocks, edges, mainPath: checkGraph(start, blocks, edges) };
 }
