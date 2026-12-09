@@ -229,9 +229,17 @@ test('a script block is drawn as a different shape that names its script, with a
   const script = page.getByRole('region', { name: 'Block Post comments' }); await expect(model).toHaveCount(0);
   // The open block, and only it, is marked in the drawing.
   await expect(drawing.locator('g.node.is-selected')).toHaveText(/Post comments/);
+  expect(await drawing.locator('g.node.is-selected polygon').first().evaluate(shape => getComputedStyle(shape).fill)).toBe('rgb(242, 194, 48)');
   await expect(script.getByText('Run by the script dependabot-comment.mjs, not by the model · outside action: runs only when a request allows it')).toBeVisible();
   await expect(script.getByLabel('Script dependabot-comment.mjs')).toHaveText('const REPO = "mehanig/draken";\n// <b>not markup</b>\n'); expect(asked).toEqual(['dependabot-comment.mjs']);
   await expect(page).toHaveURL(/\/factory$/);
+  // Narrowing the page draws the graph top to bottom again and keeps the open block marked.
+  const place = async (label: string) => (await drawing.locator('g.node', { hasText: label }).first().boundingBox())!;
+  expect((await place('Done')).x).toBeGreaterThan((await place('Start')).x + 100);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const down = async () => { const [from, to] = [await page.locator('.workflow-graph-canvas g.node', { hasText: 'Start' }).boundingBox().catch(() => null), await page.locator('.workflow-graph-canvas g.node', { hasText: 'Done' }).boundingBox().catch(() => null)]; return from && to ? to.y - from.y : 0; };
+  await expect.poll(down).toBeGreaterThan(100);
+  await expect(drawing.locator('g.node.is-selected')).toHaveText(/Post comments/); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await script.getByRole('button', { name: 'Close' }).click(); await expect(script).toHaveCount(0); await expect(drawing.locator('g.node.is-selected')).toHaveCount(0);
 });
 

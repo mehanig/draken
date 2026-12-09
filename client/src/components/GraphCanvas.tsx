@@ -40,7 +40,7 @@ export function ScriptText({ name, load }: { name: string; load: () => Promise<{
  * Full screen shows the legend and the whole graph fitted to the screen; Esc or the button closes it.
  * A click on a block (see blockLink) calls onBlock; the panel is shown under the graph. */
 export function GraphCanvas({ dot, label, failure, onBlock, selected, panel, children }: { dot: string; label: string; failure: string; onBlock?: (id: string) => void; selected?: string; panel?: ReactNode; children?: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false), [drawn, setDrawn] = useState(0);
+  const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false), [drawn, setDrawn] = useState(0), [wide, setWide] = useState(() => window.innerWidth >= 760);
   const openBlock = (event: MouseEvent<HTMLDivElement>) => {
     const link = (event.target as Element).closest('a'), id = (link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))?.match(/^#block=(.+)$/)?.[1];
     if (!id || !onBlock) return;
@@ -59,7 +59,12 @@ export function GraphCanvas({ dot, label, failure, onBlock, selected, panel, chi
       box.current.replaceChildren(svg); setError(''); setDrawn(count => count + 1);
     }).catch(() => { if (live) setError(failure); });
     return () => { live = false; };
-  }, [dot, label, failure, full]);
+  }, [dot, label, failure, full, wide]);
+  // Drawn again when the page becomes wide or narrow, such as when a phone is turned.
+  useEffect(() => {
+    const resize = () => setWide(window.innerWidth >= 760);
+    window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize);
+  }, []);
   // The open block is marked in the drawing.
   useEffect(() => {
     for (const node of box.current?.querySelectorAll('g.node') || []) {
