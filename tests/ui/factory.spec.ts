@@ -207,11 +207,21 @@ test('a script block is drawn as a different shape that names its script, with a
   await page.goto('/factory'); await page.locator('.factory-workflow-summary').click();
   const drawing = page.getByRole('img', { name: /^Workflow graph: Decide and merge/ });
   await expect(drawing.locator('text', { hasText: 'script: dependabot-merge.mjs' })).toBeAttached(); await expect(drawing.locator('text', { hasText: 'script: dependabot-comment.mjs' })).toBeAttached();
-  expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Run by the script dependabot-merge.mjs, not by the model. Decide and merge.');
+  expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Run by the script dependabot-merge.mjs, not by the model. Click to read it. Decide and merge.');
   // Graphviz draws the "component" shape with two tabs on its left side, so a script block has more outlines than a plain box.
   const outlines = (label: string) => drawing.locator('g.node', { hasText: label }).locator('polygon, polyline, path').count();
   expect(await outlines('Decide and merge')).toBeGreaterThan(await outlines('Explain failures')); expect(await outlines('Post comments')).toBe(await outlines('Decide and merge'));
-  await expect(page.locator('.workflow-graph-legend').getByText('run by a script, not the model')).toBeAttached();
+  await expect(page.locator('.workflow-graph-legend').getByText('run by a script, not the model (click to read)')).toBeAttached();
+  // Clicking a script block shows its script under the graph, loaded only then.
+  const asked: string[] = [];
+  await page.route(`**/api/factory/${proposal.id}/scripts/*`, route => { asked.push(route.request().url().split('/').pop()!); return route.fulfill({ json: { text: 'const REPO = "mehanig/draken";\n// <b>not markup</b>\n' } }); });
+  expect(asked).toEqual([]);
+  await drawing.locator('g.node', { hasText: 'Post comments' }).locator('a').click();
+  const shown = page.getByRole('region', { name: 'Script dependabot-comment.mjs' });
+  await expect(shown.locator('pre')).toHaveText('const REPO = "mehanig/draken";\n// <b>not markup</b>\n'); expect(asked).toEqual(['dependabot-comment.mjs']);
+  await expect(page).toHaveURL(/\/factory$/);
+  await shown.getByRole('button', { name: 'Close' }).click(); await expect(shown).toHaveCount(0);
+  await drawing.locator('g.node', { hasText: 'Explain failures' }).click(); await expect(page.getByRole('region', { name: /^Script/ })).toHaveCount(0);
 });
 
 test('a block that runs another workflow names it and opens it; calls that go in a circle are shown and stop runs', async ({ page }) => {

@@ -7,7 +7,7 @@ import { digest } from '../sync/normalize';
 import { defaultModels } from '../sync/models';
 import { preparationOperation, preparationOperationFailed, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { GRAPH_GROUP_PROMPT, GRAPH_DRAW_PROMPT, GRAPH_PLACE_PROMPT, GRAPH_AMEND_PROMPT, graphTasks, taskBatches, validateGrouping, countGraph, mergeCounts, withSupport,
-  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, GRAPH_REPOSITORY_PROMPT, validateRepositoryUpdate, renderGraphDot, parseGraphDot, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
+  validateGraph, validatePlacement, newEvidence, validateAmendment, placedSkills, withValidSkills, inlineCalls, callsReach, findCallLoop, GRAPH_REPOSITORY_PROMPT, validateRepositoryUpdate, renderGraphDot, parseGraphDot, scriptName, type WorkflowGraph, type GraphCounts } from '../workflow-learning';
 import { savedTaskInput, workflowTaskKeys } from './display-store';
 import { discoveryFromProposal } from './discovery';
 import { savedEnrichment, reviseGuidance } from './enrichment';
@@ -335,6 +335,12 @@ export function saveWrittenGraph(proposal: Proposal, written: { start: string; b
   return file;
 }
 
+/** The text of a script one of the workflow's blocks runs, as it is saved now. */
+export function savedScript(id: string, name: string): { text: string } {
+  const row = /^[a-f0-9]{64}$/.test(id) ? latest(id) : undefined;
+  if (!row || !scriptName(name) || !graphOf(row).blocks.some(block => block.script === name)) throw new HttpError(404, 'Script not found.');
+  try { return { text: fs.readFileSync(path.join(scriptFolder(row.path!), name), 'utf8') }; } catch { throw new HttpError(404, `The script file is missing: ${path.join(scriptFolder(row.path!), name)}`); }
+}
 export function requestGraphRebuild(id: string): void {
   if (!/^[a-f0-9]{64}$/.test(id) || !learnable().some(p => p.id === id)) throw new HttpError(404, 'Workflow not found.');
   // Asking again after a failed rebuild is a new request, so it runs again.

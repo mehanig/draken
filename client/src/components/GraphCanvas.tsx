@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 
 const escapeDot = (value: string) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
@@ -16,10 +16,20 @@ export const DOT_HEADER = ['  bgcolor="transparent"; rankdir=TB; nodesep=0.35; r
   '  edge [fontname="Helvetica", fontsize=9, arrowsize=0.7]'];
 
 let renderer: Promise<{ renderSVGElement(dot: string): SVGSVGElement }> | undefined;
+/** The link of a script block in a drawing: clicking it shows the script under the graph. */
+export const scriptLink = (name: string) => `href=${quoteDot(`#script=${name}`)}, target="_self"`;
 /** Draws display-only DOT with Graphviz, which loads only when a graph is first shown. The legend comes as children.
- * Full screen shows the legend and the whole graph fitted to the screen; Esc or the button closes it. */
-export function GraphCanvas({ dot, label, failure, children }: { dot: string; label: string; failure: string; children?: ReactNode }) {
+ * Full screen shows the legend and the whole graph fitted to the screen; Esc or the button closes it.
+ * A click on a script block loads its script with loadScript and shows it under the graph. */
+export function GraphCanvas({ dot, label, failure, loadScript, children }: { dot: string; label: string; failure: string; loadScript?: (name: string) => Promise<{ text: string }>; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null), [error, setError] = useState(''), [full, setFull] = useState(false);
+  const [script, setScript] = useState<{ name: string; text?: string; error?: string }>();
+  const openScript = (event: MouseEvent<HTMLDivElement>) => {
+    const link = (event.target as Element).closest('a'), name = (link?.getAttribute('href') ?? link?.getAttributeNS('http://www.w3.org/1999/xlink', 'href'))?.match(/^#script=(.+)$/)?.[1];
+    if (!name || !loadScript) return;
+    event.preventDefault(); setScript({ name });
+    loadScript(name).then(({ text }) => setScript(now => now?.name === name ? { name, text } : now), cause => setScript(now => now?.name === name ? { name, error: cause instanceof Error ? cause.message : 'The script could not be loaded.' } : now));
+  };
   useEffect(() => {
     let live = true;
     (renderer ||= import('@viz-js/viz').then(module => module.instance())).then(viz => {
@@ -47,6 +57,10 @@ export function GraphCanvas({ dot, label, failure, children }: { dot: string; la
   return <div className={`graph-canvas-wrap${full ? ' is-full' : ''}`} ref={wrap}>
     <div className="graph-canvas-top">{children}
       <button className="btn btn-secondary graph-full-button" type="button" onClick={() => void toggle()}>{full ? <><Minimize2 size={14} aria-hidden="true" />Exit full screen</> : <><Maximize2 size={14} aria-hidden="true" />Full screen</>}</button></div>
-    <div className="workflow-graph-canvas" ref={box} />{error && <p role="alert">{error}</p>}
+    <div className="workflow-graph-canvas" ref={box} onClick={openScript} />{error && <p role="alert">{error}</p>}
+    {script && <section className="graph-script" aria-label={`Script ${script.name.split('/').pop()}`}>
+      <div className="graph-script-top"><strong>{script.name.split('/').pop()}</strong><button className="btn btn-secondary" type="button" onClick={() => setScript(undefined)}>Close</button></div>
+      {script.error ? <p role="alert">{script.error}</p> : script.text === undefined ? <p className="muted small" role="status">Loading…</p> : <pre><code>{script.text}</code></pre>}
+    </section>}
   </div>;
 }

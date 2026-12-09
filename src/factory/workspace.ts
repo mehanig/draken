@@ -133,6 +133,13 @@ export async function readRun(id: string): Promise<RunDetail> {
   const current = run.status === 'running' && fs.existsSync(progress) ? currentBlock(fs.readFileSync(progress, 'utf8')) : null;
   return { ...run, workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks, current };
 }
+/** The text of a script a run's block ran: the copy the run kept, whatever the workflow's script is now. */
+export function runScript(id: string, name: string): { text: string } {
+  if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
+  const item = read<Request>(path.join(root(), id, 'request.json')), graph = read<{ graph?: RunDetail['graph'] }>(path.join(root(), id, 'brief.json'))?.graph;
+  if (!item || !belongsToRepository(item, config().location?.path || '') || !graph?.blocks.some(block => block.script === name)) throw new HttpError(404, 'Script not found.');
+  return { text: fs.readFileSync(path.join(root(), id, 'scripts', name), 'utf8') };
+}
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
   const settings = config(), item = read<Request>(path.join(root(), id, 'request.json'));

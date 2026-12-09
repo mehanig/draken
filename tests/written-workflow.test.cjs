@@ -127,11 +127,15 @@ test('the Factory API saves a written workflow: 201 when new, 200 when it alread
   const post = body => fetch(`http://127.0.0.1:${server.address().port}/api/factory/workflows`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const created = await post({ dot: example }); assert.equal(created.status, 201);
   // A workflow with scripts can be larger than other requests may be.
+  const scripted = await (await post({ dot: small('Read me', ', draken_script="act.mjs"'), scripts: { 'act.mjs': 'console.log(1)\n' } })).json();
+  const script = name => fetch(`http://127.0.0.1:${server.address().port}/api/factory/${scripted.id}/scripts/${name}`);
+  assert.deepEqual(await (await script('act.mjs')).json(), { text: 'console.log(1)\n' }, 'the page can show a block\'s script');
+  assert.equal((await script('other.mjs')).status, 404); assert.equal((await script('..%2Fx.mjs')).status, 404);
   assert.equal((await post({ dot: small('Scripted', ', draken_script="act.mjs"'), scripts: { 'act.mjs': '//'.padEnd(60000, 'x') } })).status, 201);
   const { id } = await created.json();
   const repeated = await post({ dot: example }); assert.equal(repeated.status, 200); assert.equal((await repeated.json()).id, id);
   const invalid = await post({ dot: 'digraph { }' }); assert.equal(invalid.status, 400); assert.match((await invalid.json()).error, /Invalid workflow graph/);
   assert.equal((await post({})).status, 400);
   const page = await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory`)).json();
-  assert.equal(page.proposals.length, 2); assert.ok(page.proposals.some(proposal => proposal.id === id));
+  assert.equal(page.proposals.length, 3); assert.ok(page.proposals.some(proposal => proposal.id === id));
 });

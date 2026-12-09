@@ -1,4 +1,5 @@
-import { GraphCanvas, DOT_HEADER, labelDot, quoteDot, shortName } from './GraphCanvas';
+import { GraphCanvas, DOT_HEADER, labelDot, quoteDot, scriptLink, shortName } from './GraphCanvas';
+import { runScript } from '../api';
 import type { RunDetail } from '../../../src/factory/workspace-types';
 
 const STATUS_FILL: Record<string, string> = { success: '#dfeee4', fail: '#fbe0dc' };
@@ -29,7 +30,7 @@ function runDot(run: RunDetail): string {
     const visit = visits.get(block.id), now = current === block.id;
     const style = now ? 'fillcolor="#fff0b8", penwidth=2.6' : visit ? `fillcolor="${STATUS_FILL[visit.status] || '#f2f0e9'}", penwidth=2.2` : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"';
     const extra = [...(block.script ? [`script: ${block.script.split('/').pop()}`] : []), ...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? ['running'] : [])];
-    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? 'shape=component, ' : ''}${style}]`);
+    nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? `shape=component, ${scriptLink(block.script)}, ` : ''}${style}]`);
   }
   // Blocks of a called workflow the run went into sit in a frame named after it; nested calls nest.
   const framed = groups.filter(g => entered(g.prefix));
@@ -67,9 +68,9 @@ export function RunGraph({ run }: { run: RunDetail }) {
   if (!run.graph) return null;
   const route = run.blocks.map(b => b.label).join(', then ') || 'not started';
   return <figure className="workflow-graph-drawing run-graph">
-    <GraphCanvas dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below.">
+    <GraphCanvas loadScript={name => runScript(run.id, name)} dot={runDot(run)} label={`Run route: ${route}`} failure="The run's graph could not be drawn. Its blocks are listed below.">
       <div className="workflow-graph-legend small muted" aria-hidden="true">
-      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />another workflow</span>}{run.graph!.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script</span>}
+      <span><i className="legend-line taken" />taken, in order</span><span><i className="legend-box done" />succeeded</span><span><i className="legend-box failed" />failed</span><span><i className="legend-box unused" />not used</span>{!!run.calls.length && <span><i className="legend-box frame" />another workflow</span>}{run.graph!.blocks.some(block => block.script) && <span><i className="legend-box script" />run by a script (click to read)</span>}
       </div>
     </GraphCanvas>
   </figure>;
