@@ -7,6 +7,9 @@
 //   draken_done          (graph)  what shows that a run is complete
 //   draken_check         (box)    how to tell that this step worked
 //   draken_external=true (box)    this step changes something outside the run; it runs only when the request allows it
+//   draken_script="file.mjs" (box) the run executes this Node script for the step and asks no model; add the file with the
+//                                 workflow. It runs apart from the agent, gets {"previous": "<previous step's report>"} on
+//                                 standard input, and what it prints is the step's report. See docs/factory-plan.md.
 //   draken_optional=true, draken_when="…" (arrow)  a shortcut or a way back, taken only in the stated case
 digraph workflow {
   graph [

@@ -70,7 +70,22 @@ async function main(){
  const resources=[];let outcome,modelCalls=0,source,image,environment,authorization,skills=new Map(),checkoutComplete=false,retainVolume=false,workerError,denied,renewal,ended=false,requestStop=()=>{};
  const agentDirectory=path.join(output,'agent');
  const accounting=()=>{const file=path.join(output,'agent/status.json');if(!fs.existsSync(file))return {};try{return JSON.parse(fs.readFileSync(file,'utf8'));}catch{return {modelCalls:null,accountingComplete:false};}};
+ // A script block: its script runs in a new container made from the run's image, where nothing the agent wrote exists. Only this
+ // container gets the script credentials file. The request comes from inside the agent's container, so only the block is taken
+ // from it, and the script is the one this run's workflow names for that block.
+ const scriptsDirectory=path.join(path.dirname(path.resolve(briefFile||'.')),'scripts'),scriptRuns={};
+ const runScript=async event=>{
+  const block=authorization.brief.graph.blocks.find(b=>b.id===event.block&&b.script),file=path.join(agentDirectory,`script-${event.id}.json`);
+  if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file)||(block.external&&!authorization.brief.allow.includes(block.id))||(scriptRuns[block.id]=(scriptRuns[block.id]||0)+1)>4)return;
+  let code=0,output;const name=`${prefix}-script-${event.id}`,credentials=process.env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE)]:[];
+  resources.push(['container',name]);
+  try{output=(await docker(['run','--rm','-i',...dockerIsolation(name,'bridge',prefix),...credentials,image,'node','/factory/scripts/'+block.script],{signal:controller.signal,timeout:600000,limit:2_000_000,input:JSON.stringify({previous:String(event.input||'').slice(0,8000)})})).toString();}
+  catch(error){if(controller.signal.aborted)return;code=error.exitCode||1;output=error.message;}
+  record({type:'script-result',block:block.id,script:block.script,code,stdout:output.slice(0,200000)});
+  fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:output.slice(0,8000)}));fs.renameSync(file+'.tmp',file);
+ };
  const receive=event=>{
+  if(event.type==='script-request'){record({type:'script-request',id:event.id,block:event.block});void runScript(event).catch(error=>{denied=`A script block could not be run: ${error.message}`;requestStop();});return;}
   record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;
   // The run must still be allowed each time the agent starts a block; if it is not, the run is stopped.
   if(event.type==='stage-started'&&event.phase==='block')void authorization.authorize(controller.signal).catch(error=>{if(!controller.signal.aborted&&!denied){denied=error.message;requestStop();}});
@@ -98,9 +113,13 @@ async function main(){
   }
   // Image 2, built for every run without network access: image 1 plus the two scripts that run in the container.
   const worker=fs.readFileSync(path.join(__dirname,'factory-workspace/worker.cjs')),runner=fs.readFileSync(path.join(__dirname,'factory-workspace/runner.cjs'));
-  const key=fingerprint({environment,commit:source.commit,pi:piTag,runner:crypto.createHash('sha256').update(runner).digest('hex'),worker:crypto.createHash('sha256').update(worker).digest('hex'),platform:process.arch,wrapper:5});
+  // The scripts of the workflow's script blocks go into the image too: the agent can read them, and nothing in a container can change them.
+  const scripts=[...new Set(authorization.brief.graph.blocks.flatMap(block=>block.script?[block.script]:[]))].sort().map(name=>{
+   if(!/^[a-f0-9]{8}\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name))throw Error('Invalid script name in the workflow');return [name,fs.readFileSync(path.join(scriptsDirectory,name),'utf8')];});
+  const key=fingerprint({environment,commit:source.commit,pi:piTag,runner:crypto.createHash('sha256').update(runner).digest('hex'),worker:crypto.createHash('sha256').update(worker).digest('hex'),scripts,platform:process.arch,wrapper:6});
   const context=path.join(output,'image');fs.mkdirSync(context,{mode:0o700});fs.writeFileSync(path.join(context,'runner.cjs'),runner);fs.writeFileSync(path.join(context,'worker.cjs'),worker);
-  fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${piTag}\nUSER root\nRUN mkdir -p /factory/out /factory/sessions /workspace && chown 65532:65532 /workspace\nCOPY worker.cjs runner.cjs /factory/\nRUN chmod 644 /factory/worker.cjs /factory/runner.cjs\nLABEL draken.environment=${key}\nUSER 65532:65532\nWORKDIR /workspace\nCMD ["node", "/factory/worker.cjs"]\n`);
+  fs.mkdirSync(path.join(context,'scripts'));for(const [name,text] of scripts){fs.mkdirSync(path.dirname(path.join(context,'scripts',name)),{recursive:true});fs.writeFileSync(path.join(context,'scripts',name),text);}
+  fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${piTag}\nUSER root\nRUN mkdir -p /factory/out /factory/sessions /workspace && chown 65532:65532 /workspace\nCOPY worker.cjs runner.cjs /factory/\nCOPY scripts/ /factory/scripts/\nRUN chmod 644 /factory/worker.cjs /factory/runner.cjs && chmod -R a+rX /factory/scripts\nLABEL draken.environment=${key}\nUSER 65532:65532\nWORKDIR /workspace\nCMD ["node", "/factory/worker.cjs"]\n`);
   image=(await docker(['build','--network=none','--quiet','-t','draken-workspace:'+key,context],{signal:controller.signal,timeout:180000})).toString().trim().split('\n').at(-1);
   if(!/^sha256:[a-f0-9]{64}$/.test(image))throw Error('Build did not return a pinned image ID');
   save('image.json',{id:image,base:environment.image,pi:piTag,recipe:key});

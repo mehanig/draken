@@ -120,6 +120,8 @@ export function pendingWorkflowGraphs(): boolean {
   return learnable().some(p => work(p, model));
 }
 
+/** Where a workflow file's scripts are kept: review-prs-1a2b3c4d.dot has review-prs-1a2b3c4d.files/. */
+const scriptFolder = (file: string) => file.replace(/\.dot$/, '') + '.files';
 const slug = (value: string, max: number) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max) || 'workflow';
 /** The rule every saved graph follows: no call may lead back to its own workflow, directly or through others. Checked right
  * before saving, against the other workflows' saved graphs, so no learning, update or hand edit can save a circle. */
@@ -310,7 +312,7 @@ export async function prepareWorkflowGraph(id: string, owner: Owner, model: stri
 
 /** Save the graph of a workflow written by hand: its file and, when the text changed, a new revision. No model is asked.
  * Later hand edits of the saved file are picked up like those of any workflow. */
-export function saveWrittenGraph(proposal: Proposal, written: { start: string; blocks: WorkflowGraph['blocks']; edges: Omit<WorkflowGraph['edges'][number], 'support'>[]; mainPath: string[] }): string {
+export function saveWrittenGraph(proposal: Proposal, written: { start: string; blocks: WorkflowGraph['blocks']; edges: Omit<WorkflowGraph['edges'][number], 'support'>[]; mainPath: string[] }, scripts: Record<string, string> = {}): string {
   const db = getDb();
   for (const block of written.blocks.filter(b => b.call)) {
     if (!db.prepare('SELECT 1 FROM active_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
@@ -321,6 +323,10 @@ export function saveWrittenGraph(proposal: Proposal, written: { start: string; b
   const graph = withSupport(written, counts), previous = latest(proposal.id);
   const dot = renderGraphDot(graph, { label: workflowOf(proposal)!.purpose, workflowId: proposal.id }), revision = digest(dot);
   const file = writeFile(proposal, dot, previous?.path || undefined);
+  // The scripts its script blocks run are kept in a folder beside the workflow file, replaced as a whole.
+  fs.rmSync(scriptFolder(file), { recursive: true, force: true });
+  if (Object.keys(scripts).length) fs.mkdirSync(scriptFolder(file), { mode: 0o700 });
+  for (const [name, text] of Object.entries(scripts)) fs.writeFileSync(path.join(scriptFolder(file), name), text, { mode: 0o600 });
   if (previous?.revision !== revision) {
     const at = new Date().toISOString();
     db.prepare(`INSERT INTO workflow_graphs(workflow_id,kind,recipe_version,model,run_id,status,graph_json,counts_json,path,revision,reason,created_at,completed_at)
@@ -361,18 +367,27 @@ export function savedGraph(id: string): SavedGraph | undefined {
     ...(attempt?.status === 'failed' && attempt.kind !== 'learn' ? { problem: attempt.error || 'The last update failed' } : {}) };
 }
 
-/** Run start: the current file (hand edits checked and saved as a revision) with called workflows resolved, plus the file texts to keep with the run. */
-export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: string; files: { workflowId: string; text: string }[] } {
-  const files: { workflowId: string; text: string }[] = [];
+/** Run start: the current file (hand edits checked and saved as a revision) with called workflows resolved, plus the file texts to keep with the run.
+ * Script blocks then name their script as <first 8 of the workflow ID>/<file>, which is where the run keeps its text. */
+export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: string; files: { workflowId: string; text: string }[]; scripts: { name: string; text: string }[] } {
+  const files: { workflowId: string; text: string }[] = [], scripts: { name: string; text: string }[] = [];
   const load = (workflowId: string): WorkflowGraph => {
     const saved = latest(workflowId);
     if (!saved) throw new HttpError(409, workflowId === id ? 'Workflow blocks are not learned yet. Wait for preparation, or use Retry if it failed.' : 'A workflow this one calls has no learned blocks yet.');
     const row = reconcile(saved);
     if (!files.some(f => f.workflowId === workflowId)) files.push({ workflowId, text: fs.readFileSync(row.path!, 'utf8') });
-    return graphOf(row);
+    const graph = graphOf(row);
+    return { ...graph, blocks: graph.blocks.map(block => {
+      if (!block.script) return block;
+      const name = `${workflowId.slice(0, 8)}/${block.script}`, file = path.join(scriptFolder(row.path!), block.script);
+      if (!scripts.some(s => s.name === name)) {
+        try { scripts.push({ name, text: fs.readFileSync(file, 'utf8') }); } catch { throw new HttpError(409, `Block "${block.label}" runs a script that is missing: ${file}`); }
+      }
+      return { ...block, script: name };
+    }) };
   };
   const own = load(id);
   let graph: WorkflowGraph;
   try { graph = inlineCalls(own, load, [id]); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(409, (error as Error).message); }
-  return { graph, revision: latest(id)!.revision!, files };
+  return { graph, revision: latest(id)!.revision!, files, scripts };
 }

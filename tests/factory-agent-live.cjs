@@ -15,11 +15,18 @@ async function main(){
  fs.writeFileSync(path.join(repo,'second'),'second commit');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@localhost','commit','-qm','Second');
  fs.rmSync(path.join(repo,'.pi'),{recursive:true});
  const environmentFile=path.join(root,'task.env');fs.writeFileSync(environmentFile,'WORKFLOW_TEST_TOKEN=configured-for-worker\n',{mode:0o600});
+ const scriptEnvironmentFile=path.join(root,'script.env');fs.writeFileSync(scriptEnvironmentFile,'SCRIPT_TOKEN=only-for-scripts\n',{mode:0o600});
+ // The script of the fixture graph's script block, kept beside the brief the way a run keeps it.
+ fs.mkdirSync(path.join(root,'scripts/12345678'),{recursive:true});fs.writeFileSync(path.join(root,'scripts/12345678/act.mjs'),`import fs from 'node:fs';
+let input='';for await(const part of process.stdin)input+=part;
+const refused=file=>{try{fs.writeFileSync(file,'x');return false;}catch{return true;}};
+console.log(JSON.stringify({token:process.env.SCRIPT_TOKEN,agentToken:process.env.WORKFLOW_TEST_TOKEN??null,previous:JSON.parse(input).previous,checkout:fs.existsSync('/workspace/repo'),user:process.getuid(),readOnly:refused(new URL(import.meta.url).pathname)&&refused('/factory/scripts/new.mjs')}));
+`);
  const location=workflowLocation(repo).key,workflow={id:'fixture',revision:'1',locationKey:location,purpose:'Fixture lifecycle',appliesWhen:'Testing host control',method:['Inspect','Edit','Test'],limitations:['Stand-in pi, not a paid model proof']};
- const env={...process.env,...pi.env,DRAKEN_PI_BIN:'/not-called',DRAKEN_FACTORY_TOKEN:'host-only-not-forwarded',DRAKEN_WORKSPACE_ENV_FILE:environmentFile,DRAKEN_WORKSPACE_REMOTE:'https://github.com/mehanig/draken.git'};delete env.DRAKEN_WORKSPACE_LOCATION_KEY;
+ const env={...process.env,...pi.env,DRAKEN_PI_BIN:'/not-called',DRAKEN_FACTORY_TOKEN:'host-only-not-forwarded',DRAKEN_WORKSPACE_ENV_FILE:environmentFile,DRAKEN_WORKSPACE_SCRIPT_ENV_FILE:scriptEnvironmentFile,DRAKEN_WORKSPACE_REMOTE:'https://github.com/mehanig/draken.git'};delete env.DRAKEN_WORKSPACE_LOCATION_KEY;
  const docker=(args,input)=>cp.execFileSync(env.DRAKEN_DOCKER_BIN,args,{env:{...env,DOCKER_HOST:env.DRAKEN_DOCKER_HOST},input,encoding:'utf8',timeout:120000});
- const graph=()=>{const value=graphs.single();value.blocks[0].skills=['careful'];return value;};
- function start(name,task,maxCalls){const brief=path.join(root,name+'.json'),out=path.join(root,name);fs.writeFileSync(brief,JSON.stringify({plan:sessionPlan(workflow,task,location,require('./fixtures/workflow-enrichment.cjs')(workflow),maxCalls),graph:graph(),allow:[],authorization:{kind:'operator'}}));const child=cp.spawn(process.execPath,['scripts/factory-workspace.cjs',repo,'HEAD',out,brief],{env,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d);child.stderr.on('data',d=>log+=d);return {out,child,log:()=>log,done:new Promise(resolve=>child.once('close',resolve))};}
+ const skilled=()=>{const value=graphs.single();value.blocks[0].skills=['careful'];return value;};
+ function start(name,task,maxCalls,graph=skilled,allow=[]){const brief=path.join(root,name+'.json'),out=path.join(root,name);fs.writeFileSync(brief,JSON.stringify({plan:sessionPlan(workflow,task,location,require('./fixtures/workflow-enrichment.cjs')(workflow),maxCalls),graph:graph(),allow,authorization:{kind:'operator'}}));const child=cp.spawn(process.execPath,['scripts/factory-workspace.cjs',repo,'HEAD',out,brief],{env,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d);child.stderr.on('data',d=>log+=d);return {out,child,log:()=>log,done:new Promise(resolve=>child.once('close',resolve))};}
  const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
  const everyFile=dir=>fs.readdirSync(dir,{withFileTypes:true,recursive:true}).filter(entry=>entry.isFile()).map(entry=>path.join(entry.parentPath,entry.name));
 
@@ -37,6 +44,18 @@ async function main(){
 
  const blocked=start('blocked','fixture-blocked',2);assert.equal(await blocked.done,1,blocked.log());assert.equal(json(path.join(blocked.out,'result.json')).status,'blocked');
 
+ // A script block: the host runs the workflow's script in a container of its own, with the script credentials and nothing of the agent's.
+ const scripted=start('script','fixture-script',4,graphs.withScript,['act']);assert.equal(await scripted.done,0,scripted.log());
+ const blocks=fs.readdirSync(path.join(scripted.out,'agent')).filter(file=>file.startsWith('block-')).sort();assert.deepEqual(blocks,['block-1-look.json','block-2-act.json','block-3-report.json']);
+ assert.deepEqual(JSON.parse(json(path.join(scripted.out,'agent/block-2-act.json')).summary),{token:'only-for-scripts',agentToken:null,previous:'Fixture finished Look',checkout:false,user:65532,readOnly:true});
+ assert.equal(json(path.join(scripted.out,'result.json')).modelCalls,4,'two model blocks, two calls each from the stand-in');
+ const scriptEvents=fs.readFileSync(path.join(scripted.out,'events.jsonl'),'utf8').trim().split('\n').map(JSON.parse).filter(event=>event.type==='script-result');
+ assert.deepEqual(scriptEvents.map(event=>[event.block,event.script,event.code]),[['act','12345678/act.mjs',0]]);
+ assert.ok(!fs.readFileSync(path.join(scripted.out,'progress.jsonl'),'utf8').includes('only-for-scripts'),'what a script printed is not in the progress file');
+ // Not allowed as an outside action: the run ends before it, and the script is not run.
+ const unallowed=start('unallowed','fixture-script',4,graphs.withScript);assert.equal(await unallowed.done,0,unallowed.log());
+ assert.ok(!fs.readFileSync(path.join(unallowed.out,'events.jsonl'),'utf8').includes('script-re'));
+
  // The host's token is now due for renewal in a moment; the next run must get the refreshed one while it is going.
  const stored=json(path.join(agent,'auth.json'));stored.fixture.expires=Date.now()+6000;fs.writeFileSync(path.join(agent,'auth.json'),JSON.stringify(stored));
  const cancelled=start('cancel','fixture-cancel',3);try{
@@ -47,7 +66,7 @@ async function main(){
   assert.equal(inside("const fs=require('fs'),a=require('node:assert/strict');a.equal(process.getuid(),65532);a.equal(fs.existsSync('/var/run/docker.sock'),false);a.equal(fs.existsSync('/factory/tool.cjs'),false);"
    +"a.throws(()=>fs.writeFileSync('/factory/runner.cjs','x'));a.throws(()=>fs.writeFileSync('/etc/changed','x'));a.equal(fs.existsSync('/home/"+os.userInfo().username+"'),false);"
    +"a.ok(fs.existsSync('/factory/pi/node_modules/@earendil-works/pi-coding-agent/dist/index.js'));a.match(fs.readFileSync('/workspace/repo/.pi/skills/careful/SKILL.md','utf8'),/Work carefully/);console.log('isolated')"),'isolated\n');
-  const environment=docker(['exec',container,'env']);assert.match(environment,/WORKFLOW_TEST_TOKEN=configured-for-worker/);assert.doesNotMatch(environment,/host-only-not-forwarded|DRAKEN_FACTORY_TOKEN|PI_SESSION|API_KEY|AUTH_TOKEN|fixture-access|fixture-refresh/);
+  const environment=docker(['exec',container,'env']);assert.match(environment,/WORKFLOW_TEST_TOKEN=configured-for-worker/);assert.doesNotMatch(environment,/SCRIPT_TOKEN|only-for-scripts|host-only-not-forwarded|DRAKEN_FACTORY_TOKEN|PI_SESSION|API_KEY|AUTH_TOKEN|fixture-access|fixture-refresh/);
   assert.match(inside("fetch('https://registry.npmjs.org/draken/0.10.0').then(r=>r.json()).then(p=>console.log(p.version))"),/0\.10\.0/,'ordinary network access');
   // The login: only in the container's temporary storage, an access token without the refresh token, replaced when the host refreshes.
   const login=()=>JSON.parse(docker(['exec',container,'cat','/tmp/pi-auth/auth.json'])).fixture;
@@ -62,8 +81,8 @@ async function main(){
   assert.equal(fs.existsSync(path.join(repo,'cancelled.txt')),false);assert.equal(git('status','--porcelain'),' D .pi/skills/careful/SKILL.md\n','the host checkout is as it was');
   for(const file of everyFile(cancelled.out))assert.ok(!/fixture-access|fixture-refresh/.test(fs.readFileSync(file,'latin1')),'no login in '+file);
   // Everything the container wrote can be removed by this user.
-  fs.rmSync(cancelled.out,{recursive:true});fs.rmSync(edited.out,{recursive:true});
-  console.log('Passed: pi in the run image, call limit, edits with pi\'s own tools, access-token-only login renewed during the run, cancellation, read-only patch collection, unchanged host checkout.');
+  fs.rmSync(cancelled.out,{recursive:true});fs.rmSync(edited.out,{recursive:true});fs.rmSync(scripted.out,{recursive:true});
+  console.log('Passed: pi in the run image, call limit, edits with pi\'s own tools, access-token-only login renewed during the run, a script block run apart from the agent with its own credentials, cancellation, read-only patch collection, unchanged host checkout.');
  }finally{if(cancelled.child.exitCode===null)cancelled.child.kill('SIGTERM');try{docker(['rmi',piTag]);}catch{}}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

@@ -132,3 +132,23 @@ test('a block that uses a skill gets it in pi\'s format with its real location, 
  assert.ok(prompts[0].includes(`<skill name="untangle" location="${folder}/SKILL.md">\nReferences are relative to ${folder}.\n\nRefactor carefully.\n</skill>`));
  assert.ok(!prompts[0].includes('name: untangle'),'frontmatter is left out');assert.ok(!prompts[1].includes('<skill'),'a block without the skill does not repeat it');
 }));
+
+// The host's part of a script block, as the runner sees it: after the request, the script's result appears as a file.
+const scriptHost=(directory,results,seen=[])=>event=>{if(event.type!=='script-request')return;seen.push(event);fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(results.shift()));};
+test('a script block is run by the host, not the model: it gets the previous block\'s report, and the next block is told what it printed',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
+ const result=await run(dir,'script',{graph:graphs.withScript(),allow:['act'],record:scriptHost(path.join(dir,'script'),[{code:0,output:'merged #7'}],seen)});
+ assert.equal(result.status,'completed');assert.equal(result.modelCalls,4,'the stand-in model makes two calls for each of the two model blocks, none for the script block');
+ assert.deepEqual(result.path.map(step=>[step.block,step.status]),[['look','success'],['act','success'],['report','success']]);
+ assert.deepEqual(seen.map(event=>[event.id,event.block,event.input]),[[2,'act','Fixture finished Look']]);
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(prompts.length,2);
+ assert.match(prompts[0],/"id":"act","label":"Act","runBy":"a script, not you"/);
+ assert.match(prompts[1],/The block "Act" was run by a script, not by you\. What it printed:\nmerged #7\nCurrent block:/);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'script/block-2-act.json'))).summary,'merged #7');
+}));
+test('a script that fails stops the run with what it reported; a script block that is an outside action runs only when allowed',async()=>inTemp(async dir=>{
+ const failed=await run(dir,'failed',{graph:graphs.withScript(),allow:['act'],record:scriptHost(path.join(dir,'failed'),[{code:1,output:'GH_TOKEN is not set'}])});
+ assert.equal(failed.status,'blocked');assert.equal(failed.modelCalls,2);assert.match(failed.summary,/^The script of "Act" failed\. GH_TOKEN is not set/);
+ const seen=[],skipped=await run(dir,'skipped',{graph:graphs.withScript(),record:scriptHost(path.join(dir,'skipped'),[],seen)});
+ assert.equal(seen.length,0);assert.deepEqual(skipped.path.map(step=>step.block),['look']);assert.equal(skipped.status,'completed','the run ends before the outside action it does not allow');
+}));
