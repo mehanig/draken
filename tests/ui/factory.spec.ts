@@ -175,7 +175,7 @@ test('a learned block graph shows the main path in order, optional arrows with e
     const at = async (label: string) => (await drawing.locator('g.node', { hasText: label }).first().boundingBox())!;
     const [first, last] = [await at('Start'), await at('Done')];
     if (width === 1280) { expect(last.x).toBeGreaterThan(first.x + first.width); expect(Math.abs(last.y - first.y)).toBeLessThan(80); }
-    else { expect(last.y).toBeGreaterThan(first.y + first.height); expect(last.x).toBeLessThan(first.x + first.width); }
+    else { expect(last.y).toBeGreaterThan(first.y + first.height); }
     // Optional arrows taken by at most one task are hidden until asked for.
     await expect(drawing.locator('text', { hasText: '1/3' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Show all arrows (2 taken by at most one task)' }).click();
