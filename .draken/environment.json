@@ -4,7 +4,8 @@
   "setup": [
     { "name": "Install server dependencies", "argv": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"] },
     { "name": "Install SQLite addon", "argv": ["npm", "rebuild", "better-sqlite3"] },
-    { "name": "Install client dependencies", "argv": ["npm", "ci", "--prefix", "client", "--ignore-scripts", "--no-audit", "--no-fund"] }
+    { "name": "Install client dependencies", "argv": ["npm", "ci", "--prefix", "client", "--ignore-scripts", "--no-audit", "--no-fund"] },
+    { "name": "Install GitHub CLI into $HOME/bin (checksum verified)", "argv": ["sh","-c","set -e; v=2.106.1; f=/tmp/gh_${v}_linux_amd64; mkdir -p \"$HOME/bin\"; curl -fsSL -o $f.tar.gz https://github.com/cli/cli/releases/download/v$v/gh_${v}_linux_amd64.tar.gz; echo \"1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d  $f.tar.gz\" | sha256sum -c - >/dev/null; tar -xzf $f.tar.gz -C /tmp; mv $f/bin/gh \"$HOME/bin/gh\"; rm -rf $f $f.tar.gz"] }
   ],
   "checks": [
     { "name": "Types and unused code", "argv": ["npm", "run", "check"] },

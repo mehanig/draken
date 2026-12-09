@@ -121,4 +121,6 @@ async function main(){
  finally{clearInterval(cancel);}
 }
 module.exports={runAgent};
+// Tools a setup step installed into $HOME/bin are on PATH for the agent's shell (see worker.cjs).
+if(require.main===module)process.env.PATH=`${process.env.HOME}/bin:${process.env.PATH}`;
 if(require.main===module)main().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});

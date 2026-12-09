@@ -78,7 +78,7 @@ Use ordinary Docker bridge networking. Do not add a broker, custom network clien
 
 ### Environment and credentials
 
-Keep the agreed committed `.draken/environment.json` requirement for image, setup and repository checks. It describes the environment, not the workflow. Do not infer a replacement environment or require model-generated environment proposals. A missing tool is an environment prerequisite, not a reason to create an action-specific Factory executor.
+Keep the agreed committed `.draken/environment.json` requirement for image, setup and repository checks. It describes the environment, not the workflow. A setup step can install a command-line tool the image lacks into `$HOME/bin`; that folder comes first on `PATH` for the following setup steps and for the agent. Do not infer a replacement environment or require model-generated environment proposals. A missing tool is an environment prerequisite, not a reason to create an action-specific Factory executor.
 
 The selected workflow's stated endpoint and the user's run authorization determine the intended work, within actual user-configured permissions. Historical instructions alone are not authorization. Do not require repeated human approval merely to advance already-authorized steps. Ask only for a real unresolved decision, missing prerequisite or scope change.
 
