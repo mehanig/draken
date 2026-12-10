@@ -80,6 +80,7 @@ Runs and workflows are matched to the configured repository by its canonical pat
 - `setfacl` (package `acl`) and an entry for Draken's user in `/etc/subuid`, which rootless Docker already requires.
 - `DRAKEN_WORKSPACE_REMOTE`: optional remote URL to configure as `origin` inside the workspace. Use a credential-free URL. Host Git configuration is not copied.
 - `DRAKEN_WORKSPACE_ENV_FILE`: optional private Docker-format environment file, explicitly supplied to the task container. Use it for workflow credentials and configuration, such as `GH_TOKEN`, registry settings or Git identity. Bash inherits the container environment. The host's ambient environment is not forwarded. Container inspection receipts omit environment values. Tools can use these credentials, so supply only credentials appropriate to the approved work; do not print them in command output.
+- `DRAKEN_GITHUB_TOKEN`: optional token the GitHub connector reads issues with. Without it the connector uses the GitHub CLI's sign-in of the server's user (`gh auth token`). It is used by the server only and is not given to runs.
 - `DRAKEN_WORKSPACE_SCRIPT_ENV_FILE`: optional private Docker-format environment file given only to the containers that run a workflow's script blocks, never to the agent's container. Put a credential here, and not in `DRAKEN_WORKSPACE_ENV_FILE`, when only fixed scripts should be able to use it.
 - Model selection uses the normal final model: `DRAKEN_PI_FINAL_MODEL`, then `DRAKEN_PI_MODEL`, then `openai/gpt-6-astra`.
 

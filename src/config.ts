@@ -42,6 +42,10 @@ export const config = {
   get codexHome() { return read('DRAKEN_CODEX_HOME'); },
 
   get workspaceRepo() { return read('DRAKEN_WORKSPACE_REPO') || ''; },
+  /** The repository's address on GitHub, as configured for runs. */
+  get workspaceRemote() { return read('DRAKEN_WORKSPACE_REMOTE') || ''; },
+  /** A GitHub token for the GitHub connector; without it the connector uses the GitHub CLI's sign-in on this machine. */
+  get githubToken() { return read('DRAKEN_GITHUB_TOKEN') || ''; },
   get workspaceAllowedImages() { return read('DRAKEN_WORKSPACE_ALLOWED_IMAGES'); },
   get dockerBin() { return read('DRAKEN_DOCKER_BIN'); },
   get dockerHost() { return read('DRAKEN_DOCKER_HOST'); },

@@ -9,9 +9,9 @@ export { listMessages, summary, cancel, startInbox, stopInbox };
 const RETRY = ['needs_workflow', 'cannot_start', 'interrupted', 'failed'];
 
 /** The one way connectors deliver work. A repeated delivery returns the existing message and starts nothing new. */
-export function receive(message: IncomingMessage): number {
+export function receive(message: IncomingMessage, onCreated?: () => void): number {
   const { id, created } = insertMessage(message);
-  if (created) pickUp(id);
+  if (created) { onCreated?.(); pickUp(id); }
   return id;
 }
 function existing(id: number) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { connectors } from '../api';
+import { connectors, setConnectorEnabled } from '../api';
 import type { ConnectorSettings } from '../../../src/connectors/types';
 
 export function Connectors() {
@@ -26,6 +26,10 @@ export function Connectors() {
           <p>{connector.description}</p>
           {connector.settings.length ? <dl>{connector.settings.map(setting => <div key={setting.label}><dt>{setting.label}</dt><dd>{setting.value}</dd></div>)}</dl>
             : <p className="muted small">No settings.</p>}
+          {connector.enabled !== undefined && <button type="button" className={`btn ${connector.enabled ? 'btn-secondary' : 'btn-primary'}`} onClick={async () => {
+            try { await setConnectorEnabled(connector.id, !connector.enabled); setAttempt(value => value + 1); }
+            catch (cause) { setError(cause instanceof Error ? cause.message : 'The connector could not be changed.'); }
+          }}>{connector.enabled ? 'Turn off' : 'Turn on'}</button>}
         </section>
       </li>)}</ul>}
   </section>;

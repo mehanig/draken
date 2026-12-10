@@ -16,4 +16,6 @@ export interface ConnectorSettings {
   name: string;
   description: string;
   settings: { label: string; value: string }[];
+  /** Set for a connector the user turns on and off in Settings. */
+  enabled?: boolean;
 }
