@@ -84,3 +84,25 @@ test('bare CLI discovers a non-default authenticated bind, rejects stale/wrong i
   await start();assert.notEqual(JSON.parse(fs.readFileSync(record(),'utf8')).instance,first.instance);status=await command(['status']);assert.equal(status.code,0,status.err);
  }finally{await stop();if(fake)await new Promise(resolve=>fake.close(resolve));}
 });
+
+test('several listed addresses each answer on both ports; status uses the first; a listed address that cannot bind stops the start',async()=>{
+ const free=()=>new Promise(resolve=>{const s=net.createServer().listen(0,'127.0.0.2',()=>{const n=s.address().port;s.close(()=>resolve(n));});});
+ const port=await free(),httpsPort=await free(),tlsDir=path.join(root,'tls');
+ require('node:child_process').execFileSync(process.execPath,[path.resolve(__dirname,'../voice/tls.mjs'),'--host','127.0.0.2'],{env:{...process.env,PATH:saved.PATH,DRAKEN_TLS_DIR:tlsDir}});
+ const tls={DRAKEN_HTTPS_PORT:String(httpsPort),DRAKEN_TLS_CERT:path.join(tlsDir,'draken-server.crt'),DRAKEN_TLS_KEY:path.join(tlsDir,'draken-server.key')};
+ const env={...process.env,...tls,DRAKEN_HOST:'127.0.0.2, 127.0.0.3',DRAKEN_PORT:String(port),DRAKEN_NO_AUTH:'false',DRAKEN_USERNAME:'synthetic',DRAKEN_PASSWORD:'synthetic',DRAKEN_JWT_SECRET:'synthetic-local-status-test-only'};
+ const run=runEnv=>{const child=spawn(process.execPath,[cli],{env:runEnv,cwd:root,stdio:['ignore','pipe','pipe']});const state={child,text:'',error:''};state.closed=new Promise(resolve=>child.once('exit',resolve));child.stdout.on('data',v=>state.text+=v);child.stderr.on('data',v=>state.error+=v);return state;};
+ const get=(host,secure)=>new Promise((resolve,reject)=>(secure?require('node:https'):http).get({host,port:secure?httpsPort:port,path:'/api/auth/status',rejectUnauthorized:false},res=>{res.resume();res.once('end',()=>resolve(res.statusCode));}).once('error',reject));
+ const server=run(env);
+ try{
+  for(let n=0;n<150&&!server.text.includes('Draken sync running');n++){if(server.child.exitCode!==null)throw Error(server.error);await new Promise(resolve=>setTimeout(resolve,30));}
+  assert.match(server.text,new RegExp(`http://127\\.0\\.0\\.2:${port}, http://127\\.0\\.0\\.3:${port}`));
+  for(const host of ['127.0.0.2','127.0.0.3']){assert.equal(await get(host),200);assert.equal(await get(host,true),200);}
+  await assert.rejects(get('127.0.0.1'),/ECONNREFUSED/,'an address that is not listed is not served');
+  assert.equal(new URL(JSON.parse(fs.readFileSync(record(),'utf8')).http_url).hostname,'127.0.0.2');
+  let status=await command(['status']);assert.equal(status.code,0,status.err);
+  status=await command(['status'],env);assert.equal(status.code,0,status.err);assert.match(status.out,new RegExp(`127\\.0\\.0\\.2:${port}`));
+ }finally{server.child.kill('SIGTERM');await server.closed;}
+ const failed=run({...env,DRAKEN_HOST:'127.0.0.2,192.0.2.77'});
+ assert.equal(await failed.closed,1);assert.match(failed.error,/could not listen \(EADDRNOTAVAIL\)/);
+});

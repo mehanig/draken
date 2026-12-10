@@ -31,7 +31,7 @@ export function isNoAuthMode(): boolean {
     throw new Error('DRAKEN_NO_AUTH must be true or false, or unset for automatic local mode');
   }
   const credentialsConfigured = Boolean(config.username || config.password || config.jwtSecret);
-  return isLoopbackHost(config.host) && !credentialsConfigured;
+  return config.hosts.every(isLoopbackHost) && !credentialsConfigured;
 }
 
 export function getAuthConfig(): AuthConfig | null {
