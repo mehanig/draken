@@ -92,4 +92,5 @@ export const periodicMessages = (signal?: AbortSignal) => request<PeriodicSchedu
 export const stopPeriodic = (id: number) => request<void>(`/connectors/inbox-periodic/schedules/${id}/stop`, 'POST');
 export const resumePeriodic = (id: number) => request<void>(`/connectors/inbox-periodic/schedules/${id}/resume`, 'POST');
 
+export const setConnectorEnabled = (id: string, enabled: boolean) => request<void>(`/connectors/${id}`, 'POST', { enabled });
 export const connectors = (signal?: AbortSignal) => request<ConnectorSettings[]>('/connectors', 'GET', undefined, signal);
