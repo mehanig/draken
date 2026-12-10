@@ -6,9 +6,15 @@ const read = (name: string): string | undefined => process.env[name] || undefine
 export const config = {
   get dataDir() { return read('DRAKEN_DATA_DIR'); },
 
-  /** The address the server listens on. `configuredHost`/`configuredPort` are unset when the default applies. */
-  get host() { return read('DRAKEN_HOST') || '127.0.0.1'; },
-  get configuredHost() { return read('DRAKEN_HOST'); },
+  /** The addresses the server listens on: DRAKEN_HOST holds one address, or several separated by commas.
+   * `host` is the first of them; status checks and Factory runs reach the server there.
+   * `configuredHost`/`configuredPort` are unset when the default applies. */
+  get hosts() {
+    const listed = (read('DRAKEN_HOST') || '').split(',').map(host => host.trim()).filter(Boolean);
+    return listed.length ? listed : ['127.0.0.1'];
+  },
+  get host() { return this.hosts[0]; },
+  get configuredHost() { return read('DRAKEN_HOST') ? this.hosts[0] : undefined; },
   get port() { return Number(read('DRAKEN_PORT') || 40333); },
   get configuredPort() { return read('DRAKEN_PORT'); },
   /** 0 means no HTTPS listener. */

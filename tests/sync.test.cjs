@@ -412,11 +412,14 @@ test('plain loopback launch needs no login or auth environment configuration', a
 
 test('LAN bindings and explicitly configured credentials do not silently become anonymous', () => {
   delete process.env.DRAKEN_NO_AUTH;
-  for (const host of ['0.0.0.0', '192.168.3.112', '::']) {
+  for (const host of ['0.0.0.0', '192.168.3.112', '::', '127.0.0.1,192.168.3.112']) {
     process.env.DRAKEN_HOST = host;
     assert.equal(isNoAuthMode(), false);
     assert.throws(() => getAuthConfig(), /Authentication is required/);
   }
+  process.env.DRAKEN_HOST = '127.0.0.1, ::1';
+  assert.equal(isNoAuthMode(), true, 'a list of loopback addresses is still local-only');
+  process.env.DRAKEN_HOST = '127.0.0.1,192.168.3.112';
   process.env.DRAKEN_NO_AUTH = 'true';
   assert.throws(() => startServer(), /only bind to loopback/);
   delete process.env.DRAKEN_HOST;

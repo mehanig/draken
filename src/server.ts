@@ -84,10 +84,10 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
 export function startServer(trayOwned = false, options: { historyDays?: number | null; yes?: boolean } = {}): void {
   if (trayOwned && (!process.send || !process.connected)) throw new Error('The tray launcher disconnected. No server was started.');
   validateAuthConfig();
-  const host = config.host;
+  const hosts = config.hosts;
   const port = config.port;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DRAKEN_PORT must be between 1 and 65535');
-  if (isNoAuthMode() && !isLoopbackHost(host)) {
+  if (isNoAuthMode() && !hosts.every(isLoopbackHost)) {
     throw new Error('No-auth mode may only bind to loopback. Configure authentication before exposing Draken.');
   }
   const httpsPort = config.httpsPort;
@@ -100,7 +100,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
   app.use((_req, res, next) => ready ? next() : res.status(503).json({ error: 'Draken is starting or stopping.' }));
   app.use(createApp({ instanceId }));
   const bound = async () => {
-    if (++listening !== (tls ? 2 : 1) || stopping) return;
+    if (++listening !== hosts.length * (tls ? 2 : 1) || stopping) return;
     try {
       releaseDirectory = ownServerDirectory(getDataDir());
       const db = getDb();
@@ -108,21 +108,21 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       if (options.historyDays !== undefined) await configureStartupWindow(db, options.historyDays, options.yes);
       if (stopping) return;
       recoverInterruptedRuns(); recoverLiveCalls(); recordPastRunRevisions();
-      const httpAddress = server.address(), secureAddress = secureServer?.address();
+      const httpAddress = servers[0].address(), secureAddress = secureServers[0]?.address();
       if (!httpAddress || typeof httpAddress === 'string' || typeof secureAddress === 'string') throw new Error('Cannot record the listening address');
       const target = rememberServer(instanceId, httpAddress, secureAddress || undefined);
       ready = true;
       if (trayOwned) process.send!({ type: 'draken-ready', target }, error => { if (error) shutdown(1); });
-      const display = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-      console.log(`Draken sync running at http://${display}:${port}`);
-      if (tls) console.log(`Draken voice page: https://${display}:${httpsPort}`);
+      const display = hosts.map(host => host.includes(':') && !host.startsWith('[') ? `[${host}]` : host);
+      console.log(`Draken sync running at ${display.map(host => `http://${host}:${port}`).join(', ')}`);
+      if (tls) console.log(`Draken voice page: ${display.map(host => `https://${host}:${httpsPort}`).join(', ')}`);
       console.log((trayOwned ? 'Managed by Draken tray. Use its menu to stop the server; closing the browser does not.\n' : 'Keep this terminal open. Ctrl+C stops the server; closing the browser does not.\n') + 'First use / missing pi: draken setup → draken login (inside pi, type /login, then /quit).\nAlready have pi? Keep your configured installation; draken doctor checks summary setup.\nVoice: draken voice setup → draken voice login (separate ChatGPT sign-in).\nUse the same server user and environment for these commands. Select history in Settings → Agents & sessions, then Sync with Draken.\nCheck server connectivity with draken status. No startup login, model download, provider call or microphone capture is performed.');
       startBackgroundIndexing();
       void startInbox().then(() => { startPeriodic(); startGithub(); }).catch(error => logFailure('Inbox could not resume', {}, error));
     } catch (error) { console.error(error instanceof Error ? error.message : 'Draken startup failed'); shutdown(1); }
   };
-  const secureServer = tls ? https.createServer(tls, app).listen(httpsPort, host, bound) : null;
-  const server = app.listen(port, host, bound);
+  const secureServers = tls ? hosts.map(host => https.createServer(tls, app).listen(httpsPort, host, bound)) : [];
+  const servers = hosts.map(host => app.listen(port, host, bound));
   const shutdown = (code = 0) => {
     if (stopping) return; stopping = true; ready = false;
     stopPeriodic(); stopGithub(); stopInbox();
@@ -135,9 +135,8 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       reported = true; process.exitCode = 1;
     };
     const deadline = setTimeout(unconfirmed, 6500);
-    const closed = new Promise<void>(resolve => server.close(() => resolve()));
-    const secureClosed = new Promise<void>(resolve => secureServer ? secureServer.close(() => resolve()) : resolve());
-    void Promise.allSettled([closed, secureClosed, activityStopped, stopBackgroundIndexing(),
+    const closed = [...servers, ...secureServers].map(listener => new Promise<void>(resolve => listener.close(() => resolve())));
+    void Promise.allSettled([...closed, activityStopped, stopBackgroundIndexing(),
       stopWorkspaces(), stopManagerProcesses(), shutdownHistory(), shutdownLiveVoice(), stopPiChecks()]).then(results => {
       if (results.some(result => result.status === 'rejected')) { unconfirmed(); return; }
       try { closeDb(); releaseDirectory?.(); }
@@ -149,7 +148,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
     console.error(error.code === 'EADDRINUSE' ? 'Draken could not bind: a configured port is already in use. Run draken status; do not start a second server.' : `Draken could not listen (${error.code || 'unknown error'}). Check the bind address, ports and server log.`);
     shutdown(1);
   };
-  server.once('error', failed); secureServer?.once('error', failed);
+  for (const listener of [...servers, ...secureServers]) listener.once('error', failed);
   if (trayOwned) {
     process.on('message', (received: unknown) => {
       const message = received as TrayToServer | null;

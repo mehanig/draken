@@ -68,7 +68,8 @@ DRAKEN_PI_FINAL_MODEL          Final model (default: openai/gpt-6-astra)
 DRAKEN_PI_SESSIONS_DIR         Pi history source, not the summarization runtime
 DRAKEN_CODEX_SESSIONS_DIR / DRAKEN_CLAUDE_SESSIONS_DIR
                                Optional history roots; enable in Settings
-DRAKEN_HOST / DRAKEN_PORT      Bind address/port (default: 127.0.0.1:40333)
+DRAKEN_HOST / DRAKEN_PORT      Bind address/port (default: 127.0.0.1:40333);
+                               DRAKEN_HOST may list several addresses, comma-separated
 
 Loopback needs no dashboard login. LAN bindings require authentication:
 DRAKEN_USERNAME / DRAKEN_PASSWORD / DRAKEN_JWT_SECRET; use trusted HTTPS.
