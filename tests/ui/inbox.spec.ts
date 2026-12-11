@@ -207,3 +207,45 @@ test('Inbox pagination keeps the selected filter and switching filters resets th
   await expect(page.locator('.inbox-row')).toContainText('Completed');
   expect(queries.at(-1)?.has('before')).toBe(false);
 });
+
+test('a run that waits at a question block shows the question under its graph; Approve and Reject answer it with an optional note', async ({ page }) => {
+  const state = await fakeInbox(page), answers: unknown[] = [];
+  const asking = { ...graph, mainPath: ['change', 'confirm', 'check'], blocks: [graph.blocks[0], { id: 'confirm', label: 'Confirm the merge', instruction: 'Asks whether it may be merged.', external: false, ask: 'May it be merged?' }, graph.blocks[1]],
+    edges: [{ from: 'change', to: 'confirm', kind: 'main', when: '', support: 0 }, { from: 'confirm', to: 'check', kind: 'main', when: '', support: 0 }, graph.edges[1]] };
+  const run = { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId, workflowName: 'Implement a change', modelCalls: 2, stages: [], patchBytes: 0, allow: [], costUsd: 0.2, graph: asking, calls: [],
+    blocks: [{ id: 'change', label: 'Make the change', status: 'success', nextId: 'confirm', next: 'Confirm the merge', why: '', summary: 'Export added.' }],
+    current: { id: 'confirm', label: 'Confirm the merge', startedAt: at(2), tool: null, action: null, actionAt: null, asking: true } as any };
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: run }));
+  const message = item(1, 'Add CSV export', 'needs_reply', { workflowName: 'Implement a change' });
+  const thread = { ...message, request: 'Implement CSV export.', runId, waitingFor: null, ask: { label: 'Confirm the merge' } as { label: string } | null, events: [
+    event(1, 'factory', 'started', `Started run ${runId.slice(0, 8)}.`, { runId }),
+    event(2, 'factory', 'question', 'May it be merged?\n\nThe report of the step before, as information:\nExport added.', { runId, ask: { block: 'confirm', label: 'Confirm the merge', visit: 2 } })] };
+  state.items = [message]; state.threads.set(1, thread); state.summary = { attention: 1, active: false };
+  await page.route(/\/api\/inbox\/1\/answer$/, route => {
+    answers.push(route.request().postDataJSON());
+    thread.status = 'running'; thread.ask = null; run.current = null; thread.events.push(event(3, 'user', 'reply', 'Approved: Squash it.', { runId, approved: true }));
+    return route.fulfill({ status: 204 });
+  });
+  await page.goto('/inbox/1');
+  const view = page.locator('.inbox-thread');
+  await expect(view.locator('.inbox-event').last()).toContainText('May it be merged?');
+  // The waiting block is marked in the run above the question.
+  await expect(view.locator('.factory-run-blocks [aria-current="step"]')).toContainText('Confirm the merge'); await expect(view.locator('.factory-run-blocks [aria-current="step"]')).toContainText('waiting for you');
+  await expect(view.locator('.factory-run-blocks [aria-current="step"]')).toContainText('Waiting for your answer.');
+  await expect(view.getByRole('link', { name: 'Answer in the Inbox' })).toHaveCount(0);
+  const form = view.getByRole('form', { name: 'Answer “Confirm the merge”' });
+  await expect(form.getByRole('button', { name: 'Approve' })).toBeVisible(); await expect(form.getByRole('button', { name: 'Reject' })).toBeVisible();
+  await expect(view.getByRole('textbox', { name: 'Reply' })).toHaveCount(0); await expect(view.getByRole('button', { name: 'Send' })).toHaveCount(0);
+  await page.screenshot({ path: '.test-artifacts/inbox-question-desktop.png', fullPage: true });
+  await form.getByRole('textbox', { name: 'Note to the run' }).fill('Squash it.'); await form.getByRole('button', { name: 'Approve' }).click();
+  await expect(view.locator('.inbox-event').last()).toContainText('Approved: Squash it.');
+  expect(answers).toEqual([{ approved: true, note: 'Squash it.' }]);
+  await expect(form).toHaveCount(0); await expect(view.getByRole('textbox', { name: 'Reply' })).toHaveCount(0);
+  // Rejecting sends the other answer; a note is not required.
+  thread.status = 'needs_reply'; thread.ask = { label: 'Confirm the merge' }; await page.reload();
+  await view.getByRole('button', { name: 'Reject' }).click();
+  await expect.poll(() => answers).toEqual([{ approved: true, note: 'Squash it.' }, { approved: false, note: '' }]);
+  await page.setViewportSize({ width: 320, height: 700 }); thread.status = 'needs_reply'; thread.ask = { label: 'Confirm the merge' }; await page.reload();
+  await expect(view.getByRole('button', { name: 'Approve' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

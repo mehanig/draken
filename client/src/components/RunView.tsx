@@ -9,7 +9,9 @@ function since(at: string): string {
   return minutes < 1 ? '<1 min' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 /** One run as the Runs tab shows it: result, cost, inputs, its route on the graph and each block. Refreshes while running. */
-export function RunView({ id, openWorkflow, onChange }: { id: string; openWorkflow: (id: string) => void; onChange?: () => void }) {
+export function RunView({ id, openWorkflow, onChange, answerInInbox }: { id: string; openWorkflow: (id: string) => void; onChange?: () => void;
+  /** Outside the Inbox: say where a waiting run's question is answered. */
+  answerInInbox?: boolean }) {
   const [run, setRun] = useState<RunDetail | null>(null), [log, setLog] = useState(''), [error, setError] = useState('');
   const refresh = useCallback(async (signal?: AbortSignal) => {
     try { const detail = await factoryRun(id, signal); if (!signal?.aborted) setRun(detail); }
@@ -32,9 +34,9 @@ export function RunView({ id, openWorkflow, onChange }: { id: string; openWorkfl
       <p className="small muted">{block.summary}</p>
     </li>)}
       {run.current && <li className="is-running" aria-current="step">
-        <div className="factory-line"><strong>{run.current.label}</strong><span className="factory-run-status factory-run-running">running</span>
+        <div className="factory-line"><strong>{run.current.label}</strong><span className={`factory-run-status factory-run-${run.current.asking ? 'failed' : 'running'}`}>{run.current.asking ? 'waiting for you' : 'running'}</span>
           {run.current.startedAt && <span className="muted small">{since(run.current.startedAt)}</span>}</div>
-        <p className="small muted">{run.current.action ? <>Last: <code>{run.current.action}</code>{run.current.actionAt ? ` (${since(run.current.actionAt)} ago)` : ''}</> : 'Working…'}</p>
+        <p className="small muted">{run.current.asking ? <>Waiting for your answer.{answerInInbox && <> <a href="/inbox">Answer in the Inbox</a></>}</> : run.current.action ? <>Last: <code>{run.current.action}</code>{run.current.actionAt ? ` (${since(run.current.actionAt)} ago)` : ''}</> : 'Working…'}</p>
       </li>}</ol> : !!run.stages.length && <ol className="factory-run-steps">{run.stages.map((stage, i) => <li key={i}><span>{stage.name}</span><span>{stage.status}</span></li>)}</ol>}
     <div className="factory-run-actions">
       {run.workflowId && <button className="btn btn-secondary" type="button" onClick={() => openWorkflow(run.workflowId!)}>Open workflow</button>}

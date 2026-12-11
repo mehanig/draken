@@ -8,7 +8,7 @@ import { selectWorkflow } from '../factory/select-workflow';
 import { cancelWorkspace, onRunStopped, readRun, startWorkspace } from '../factory/workspace';
 import { NO_FREE_PLACE } from '../factory/execution-owner';
 import type { WorkspaceRun } from '../factory/workspace-types';
-import { ACTIVE, addEvent, messagesIn, queued, readEvents, readMessage, setStatus, type MessageRow, type Usage } from './store';
+import { ACTIVE, addEvent, messagesIn, pendingAsk, queued, readEvents, readMessage, setStatus, type MessageRow, type Usage } from './store';
 import type { InboxEvent, InboxStatus } from './types';
 import { logFailure } from '../log';
 
@@ -88,7 +88,9 @@ function finished(id: number, run: WorkspaceRun): void {
 /** Record the result of every message whose run has ended. This runs whenever any run ends and at startup, so a result
  * that could not be recorded once is recorded the next time. */
 async function recordEnded(): Promise<void> {
-  for (const message of messagesIn(['running'])) {
+  // A run can also end while it waits for a person's answer: cancelled, or cut off by a restart.
+  for (const message of messagesIn(['running', 'needs_reply'])) {
+    if (message.status === 'needs_reply' && !pendingAsk(message)) continue;
     // A run record that cannot be read now is tried again at the next run end or restart.
     const run = await readRun(message.run_id!).catch(() => null);
     if (run && run.status !== 'running') finished(message.id, run);
@@ -133,7 +135,7 @@ export function cancel(id: number): void {
   if (!message) throw new HttpError(404, 'Message not found.');
   if (message.status === 'selecting') selecting.get(id)?.abort();
   else if (message.status === 'queued') { addEvent(id, 'factory', 'cancelled', 'Removed from the queue.'); setStatus(id, 'cancelled'); }
-  else if (message.status === 'running' && message.run_id) cancelWorkspace(message.run_id);
+  else if ((message.status === 'running' || pendingAsk(message)) && message.run_id) cancelWorkspace(message.run_id);
   else throw new HttpError(409, 'Factory is not working on this message.');
 }
 

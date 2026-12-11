@@ -13,4 +13,6 @@ module.exports={
  // look (model) > follow_up (sends an Inbox message) > report (model)
  withStart:()=>({start:'look',tasks:0,mainPath:['look','follow_up','report'],blocks:[block('look','Look'),{...block('follow_up','Start the release',true),start:'Release the new version.'},block('report','Report')],
   edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
+ withAsk:()=>({start:'look',tasks:0,mainPath:['look','follow_up','report'],blocks:[block('look','Look'),{...block('follow_up','Confirm the release'),ask:'May the new version be released?'},block('report','Report')],
+  edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
 };

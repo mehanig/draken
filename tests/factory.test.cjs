@@ -296,8 +296,11 @@ test('a running run shows the block it is in, since when, and the agent\'s lates
  const log=line({type:'stage-started',name:'Inspect',phase:'block',block:'inspect',at:'2026-12-07T07:40:00.000Z'})+line({type:'stage-result',name:'Inspect',phase:'block',block:'inspect',code:0,at:'2026-12-07T07:41:00.000Z'})
   +line({type:'stage-started',name:'Run tests',phase:'block',block:'test',at:'2026-12-07T07:43:00.000Z'})+line({type:'agent-tool',tool:'bash',id:'1',action:'npm test',at:'2026-12-07T07:44:00.000Z'})
   +line({type:'agent-request',call:5,at:'2026-12-07T07:45:00.000Z'})+line({type:'agent-tool',tool:'bash',id:'2',action:'npx playwright test',at:'2026-12-07T07:50:00.000Z'});
- assert.deepEqual(currentBlock(log),{id:'test',label:'Run tests',startedAt:'2026-12-07T07:43:00.000Z',tool:'bash',action:'npx playwright test',actionAt:'2026-12-07T07:50:00.000Z'});
+ assert.deepEqual(currentBlock(log),{id:'test',label:'Run tests',startedAt:'2026-12-07T07:43:00.000Z',tool:'bash',action:'npx playwright test',actionAt:'2026-12-07T07:50:00.000Z',asking:false});
  assert.equal(currentBlock(log+line({type:'stage-result',name:'Run tests',phase:'block',block:'test',code:1})),null,'a block with a result is not current');
- assert.deepEqual(currentBlock(line({type:'stage-started',name:'Run tests',phase:'block',block:'test'})),{id:'test',label:'Run tests',startedAt:null,tool:null,action:null,actionAt:null},'older runs have no times');
+ assert.deepEqual(currentBlock(line({type:'stage-started',name:'Run tests',phase:'block',block:'test'})),{id:'test',label:'Run tests',startedAt:null,tool:null,action:null,actionAt:null,asking:false},'older runs have no times');
+ // A question block that has asked and has no result yet: the run waits for a person.
+ assert.equal(currentBlock(line({type:'stage-started',name:'Confirm',phase:'block',block:'confirm'})+line({type:'ask-request',id:3,block:'confirm'})).asking,true);
+ assert.equal(currentBlock(line({type:'ask-request',id:1,block:'confirm'})+line({type:'stage-started',name:'Run tests',phase:'block',block:'test'})).asking,false,'an earlier question does not make a later block wait');
  assert.equal(currentBlock(line({type:'stage-started',name:'Install server dependencies',phase:'setup'})),null,'setup is not a block');
 });

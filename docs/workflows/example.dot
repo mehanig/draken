@@ -12,6 +12,8 @@
 //                                 standard input, and what it prints is the step's report. See docs/factory-plan.md.
 //   draken_start="request" (box)   the run sends this request to the Inbox as a new message, which Factory picks up as its own
 //                                 piece of work; no model is asked, and the run goes on without waiting. Always an outside action.
+//   draken_ask="question" (box)    the run waits here and puts this question in its Inbox thread; a person answers with Approve
+//                                 (the run goes on, with their note if they wrote one) or Reject (the run stops). No model is asked.
 //   draken_optional=true, draken_when="…" (arrow)  a shortcut or a way back, taken only in the stated case
 digraph workflow {
   graph [

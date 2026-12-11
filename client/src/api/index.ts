@@ -86,6 +86,7 @@ export const inbox = (before?: string, signal?: AbortSignal, filter?: InboxFilte
 export const inboxSummary = (signal?: AbortSignal) => request<InboxSummary>('/inbox/summary', 'GET', undefined, signal);
 export const inboxThread = (id: number, signal?: AbortSignal) => request<InboxThread>(`/inbox/${id}`, 'GET', undefined, signal);
 export const replyInbox = (id: number, text: string) => request<void>(`/inbox/${id}/reply`, 'POST', { text });
+export const answerInbox = (id: number, approved: boolean, note: string) => request<void>(`/inbox/${id}/answer`, 'POST', { approved, note });
 export const retryInbox = (id: number) => request<void>(`/inbox/${id}/retry`, 'POST');
 export const cancelInbox = (id: number) => request<void>(`/inbox/${id}/cancel`, 'POST');
 export const sendManualMessage = (requestId: string, title: string | undefined, body: string) => request<{ id: number }>('/connectors/inbox-manual/messages', 'POST', { requestId, title, request: body });

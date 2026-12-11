@@ -20,10 +20,12 @@ const ATTENTION: InboxStatus[] = ['needs_reply', 'needs_workflow', 'cannot_start
 const FILTERS: Record<Exclude<InboxFilter, 'periodic'>, InboxStatus[]> = { needs_you: ATTENTION, working: ['new', ...ACTIVE], stopped: ['blocked', 'failed', 'cancelled'], done: ['completed', 'declined'] };
 const now = () => new Date().toISOString();
 
-export function insertMessage(message: IncomingMessage): { id: number; created: boolean } {
+/** `run` is given for the thread of a run that is already going: the message is not waiting to be picked up, it follows that run. */
+export function insertMessage(message: IncomingMessage, run?: { id: string; workflowId?: string; workflowName: string }): { id: number; created: boolean } {
   const db = getDb(), at = now();
-  const result = db.prepare(`INSERT INTO inbox_messages(connector,source_ref,sender,title,request,context,repository,status,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,'new',?,?) ON CONFLICT(connector,source_ref) DO NOTHING`).run(message.connector, message.sourceRef, message.sender, message.title?.trim() || null, message.request, message.context || null, message.repository || null, at, at);
+  const result = db.prepare(`INSERT INTO inbox_messages(connector,source_ref,sender,title,request,context,repository,status,run_id,workflow_id,workflow_name,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(connector,source_ref) DO NOTHING`).run(message.connector, message.sourceRef, message.sender, message.title?.trim() || null, message.request, message.context || null, message.repository || null,
+    run ? 'running' : 'new', run?.id ?? null, run?.workflowId ?? null, run?.workflowName ?? null, at, at);
   if (result.changes) return { id: Number(result.lastInsertRowid), created: true };
   return { id: (db.prepare('SELECT id FROM inbox_messages WHERE connector=? AND source_ref=?').get(message.connector, message.sourceRef) as { id: number }).id, created: false };
 }
@@ -40,6 +42,13 @@ export function readEvents(messageId: number): InboxEvent[] {
   return (getDb().prepare('SELECT * FROM inbox_events WHERE message_id=? ORDER BY id').all(messageId) as EventRow[]).map(row => ({
     id: row.id, author: row.author, kind: row.kind, text: row.text, data: JSON.parse(row.data_json), createdAt: row.created_at,
     costUsd: row.usage_json ? recordedCost(JSON.parse(row.usage_json)).usd : null }));
+}
+/** The question a going run of this message waits at: the thread needs the person, and its latest entry is that run's question. */
+export function pendingAsk(message: MessageRow): { runId: string; block: string; label: string; visit: number } | null {
+  if (message.status !== 'needs_reply' || !message.run_id) return null;
+  const last = getDb().prepare('SELECT kind,data_json FROM inbox_events WHERE message_id=? ORDER BY id DESC LIMIT 1').get(message.id) as Pick<EventRow, 'kind' | 'data_json'> | undefined;
+  const data: InboxEvent['data'] = last?.kind === 'question' ? JSON.parse(last.data_json) : {};
+  return data.ask && data.runId === message.run_id ? { runId: message.run_id, ...data.ask } : null;
 }
 /** Queued messages in the order they will start. */
 export const queued = () => (getDb().prepare("SELECT id FROM inbox_messages WHERE status='queued' ORDER BY updated_at,id").all() as { id: number }[]).map(r => r.id);

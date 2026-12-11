@@ -137,6 +137,18 @@ test('a start block sends an Inbox message with the request written in the workf
   assert.throws(() => saveWrittenWorkflow(dot.replace('act -> done', 'act -> done\n  act -> look [draken_optional=true, draken_when="again"]')), /start block act cannot have optional arrows out/);
 });
 
+test('a block can ask a person: the question is saved with the workflow, takes no model, and has one arrow out', () => {
+  const dot = small('Merge when approved', ', draken_ask=" Review the diff. May it be merged? "').replace(', draken_external=true', '');
+  const saved = saveWrittenWorkflow(dot), block = loadRunGraph(saved.id).graph.blocks[1];
+  assert.equal(block.ask, 'Review the diff. May it be merged?'); assert.equal(block.external, false, 'asking is not an outside action');
+  assert.match(fs.readFileSync(saved.file, 'utf8'), /draken_ask="Review the diff\. May it be merged\?"/);
+  assert.equal(parseGraphDot(fs.readFileSync(saved.file, 'utf8')).blocks[1].ask, block.ask, 'the saved file reads back the same');
+  const invalid = (extra, text) => assert.throws(() => saveWrittenWorkflow(small('Other', extra)), error => error.status === 400 && text.test(error.message), String(text));
+  invalid(', draken_ask=""', /draken_ask must be 1-2000 characters/); invalid(`, draken_ask="${'q'.repeat(2001)}"`, /draken_ask must be 1-2000 characters/);
+  for (const other of ['draken_script="a.mjs"', 'draken_start="Do more."', 'draken_skills="tidy"', `type="draken.workflow", draken_call="${'a'.repeat(64)}"`]) invalid(`, draken_ask="x", ${other}`, /draken_ask cannot be combined with a call, skills, a script or draken_start|calls a workflow that does not exist/);
+  assert.throws(() => saveWrittenWorkflow(dot.replace('act -> done', 'act -> done\n  act -> look [draken_optional=true, draken_when="again"]')), /question block act cannot have optional arrows out/);
+});
+
 test('a file that cannot be a workflow is refused with the reason, and nothing is saved', async () => {
   const refused = (source, status, message) => assert.throws(() => saveWrittenWorkflow(source), error => error.status === status && message.test(error.message), String(message));
   refused(undefined, 400, /Provide the workflow file/); refused('  ', 400, /Provide the workflow file/);

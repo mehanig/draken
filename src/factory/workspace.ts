@@ -110,7 +110,7 @@ export function currentBlock(log: string): RunDetail['current'] {
   const started = events.map(e => e.type === 'stage-started' && e.phase === 'block').lastIndexOf(true);
   if (started < 0 || events.slice(started).some(e => e.type === 'stage-result' && e.phase === 'block')) return null;
   const open = events[started], tool = events.slice(started).filter(e => e.type === 'agent-tool').at(-1);
-  return { id: open.block!, label: open.name!, startedAt: open.at || null, tool: tool?.tool || null, action: tool?.action || null, actionAt: tool?.at || null };
+  return { id: open.block!, label: open.name!, startedAt: open.at || null, tool: tool?.tool || null, action: tool?.action || null, actionAt: tool?.at || null, asking: events.slice(started).some(e => e.type === 'ask-request') };
 }
 export async function readRun(id: string): Promise<RunDetail> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
@@ -239,6 +239,15 @@ export function removeRepository(folder: unknown): void {
   const going = [...jobs.keys()].some(id => { const request = read<Request>(path.join(root(), id, 'request.json')); return !!request && repositoryOf(request) === folder; });
   if (going) throw new HttpError(409, 'A run is going in this repository. Cancel it or wait for it to end, then remove the repository.');
   deleteRepository(folder);
+}
+/** A person's answer to the question a going run waits at. The runner in the container reads it where it reads a script's result:
+ * approved continues the run and gives it the note; rejected stops it. An answer already given is not replaced. */
+export function answerRunQuestion(id: string, visit: number, approved: boolean, note: string): void {
+  if (!validId(id) || !Number.isInteger(visit) || visit < 1 || visit > 100) throw new HttpError(400, 'Invalid run question.');
+  if (!jobs.has(id)) throw new HttpError(409, 'The run is no longer waiting: it has ended.');
+  const file = path.join(root(), id, 'work/agent', `script-${visit}.json`);
+  if (fs.existsSync(file)) throw new HttpError(409, 'This question was already answered.');
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ code: approved ? 0 : 1, output: note })); fs.renameSync(file + '.tmp', file);
 }
 export function cancelWorkspace(id: string): void {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
