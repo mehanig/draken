@@ -74,6 +74,7 @@
 .legend-box.start { background: transparent; clip-path: polygon(0 0, 75% 0, 100% 50%, 75% 100%, 0 100%); background: #111111; }
 .graph-block-body pre.graph-block-message { white-space: pre-wrap; overflow-wrap: anywhere; }
 .legend-box.script { background: transparent; border-left-width: 4px; }
+.legend-box.ask { border: 0; background: #111111; clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%); }
 
 .factory-tab-count { font-size: 10px; letter-spacing: .04em; padding: 2px 7px; border: 1px solid currentColor; }
 .factory-tab-count.is-running { background: var(--yellow); color: var(--ink); border-color: var(--ink); }

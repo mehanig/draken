@@ -72,6 +72,27 @@ test('the DOT file follows the Attractor subset, escapes text, keeps counts out,
  const back=parseGraphDot(dot);assert.equal(back.workflowId,'abc');assert.deepEqual(back.blocks,graph.blocks);assert.deepEqual(back.mainPath,graph.mainPath);
  assert.deepEqual(back.edges,graph.edges.map(({support,...e})=>e));
 });
+test('a question block is written to the file and read back; it stands alone, has one arrow out, and a repository update keeps it',()=>{
+ const b=(id,extra={})=>({id,label:id,instruction:id+'.',external:false,...extra}),e=(from,to,kind='main',when='')=>({from,to,kind,when});
+ const graph={start:'change',blocks:[b('change'),b('confirm',{ask:'May "it" be merged?'}),b('merge',{external:true})],edges:[e('change','confirm'),e('confirm','merge'),e('merge','done')]};
+ const dot=renderGraphDot(graph,{label:'Merge',workflowId:'abc'});
+ assert.ok(dot.includes('  confirm [label="confirm", prompt="confirm.", draken_ask="May \\"it\\" be merged?"]'));assert.equal(dot.match(/draken_ask/g).length,1,'only the question block has it');
+ const back=parseGraphDot(dot);assert.deepEqual(back.blocks,graph.blocks);assert.equal(back.blocks[1].external,false,'asking is not an outside action');
+ const edit=(from,to)=>parseGraphDot(dot.replace(from,to));
+ assert.equal(edit('draken_ask="May \\"it\\" be merged?"','draken_ask="  Trimmed?  "').blocks[1].ask,'Trimmed?');
+ assert.throws(()=>edit('draken_ask="May \\"it\\" be merged?"','draken_ask=""'),/block confirm draken_ask must be 1-2000 characters/);
+ assert.throws(()=>edit('draken_ask="May \\"it\\" be merged?"',`draken_ask="${'q'.repeat(2001)}"`),/block confirm draken_ask must be 1-2000 characters/);
+ assert.equal(edit('draken_ask="May \\"it\\" be merged?"',`draken_ask="${'q'.repeat(2000)}"`).blocks[1].ask.length,2000);
+ for(const other of ['draken_script="a.mjs"','draken_start="More."','draken_skills="tidy"',`type="draken.workflow", draken_call="${'a'.repeat(64)}"`])
+  assert.throws(()=>edit('prompt="confirm.",',`prompt="confirm.", ${other},`),/block confirm draken_ask cannot be combined with a call, skills, a script or draken_start/,other);
+ assert.throws(()=>edit('  merge -> done','  confirm -> change [weight=1, draken_optional=true, draken_when="Again"]\n  merge -> done'),/question block confirm cannot have optional arrows out/);
+ assert.doesNotThrow(()=>edit('  merge -> done','  change -> change [weight=1, draken_optional=true, draken_when="Again"]\n  merge -> done'),'a model block may have them');
+ // A correction after repository changes: the model does not repeat the question; a block that keeps its id keeps it, others get none.
+ const saved={...graph,tasks:0,mainPath:['change','confirm','merge'],edges:graph.edges.map(x=>({...x,support:0}))};
+ const update=validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'change',blocks:[b('change'),b('confirm',{instruction:'Ask before merging.'}),b('publish')],edges:[e('change','confirm'),e('confirm','publish'),e('publish','done')],guidance_steps:[]}),saved,0);
+ assert.deepEqual(update.graph.blocks,[b('change'),b('confirm',{instruction:'Ask before merging.',ask:'May "it" be merged?'}),b('publish')]);
+ assert.throws(()=>validateRepositoryUpdate(JSON.stringify({kind:'update',reason:'r',start:'change',blocks:[b('change',{ask:'New?'})],edges:[e('change','done')],guidance_steps:[]}),saved,0),/exactly id, label, instruction, external/,'no new questions');
+});
 test('hand edits are read with comments, chains and other node names; broken files are rejected with a reason',()=>{
  const edited=`// edited by hand
 digraph release { graph [draken_workflow="w1"]; node [shape=box]

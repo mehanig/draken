@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings, User } from 'lucide-react';
-import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
+import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, answerInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
 import { INBOX_FILTERS, PERIODIC_INTERVALS, type InboxFilter } from '../../../src/inbox/types';
@@ -163,7 +163,14 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
       {RETRY.includes(thread.status) && <button className="btn btn-primary" type="button" disabled={busy} onClick={act(() => retryInbox(id))}>Retry</button>}
       {['selecting', 'queued'].includes(thread.status) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={act(() => cancelInbox(id))}>Cancel</button>}
     </div>
-    {!active && <form className="inbox-reply" onSubmit={event => { event.preventDefault(); void act(async () => { await replyInbox(id, reply); setReply(''); })(); }}>
+    {thread.ask && <form className="inbox-reply" aria-label={`Answer “${thread.ask.label}”`} onSubmit={event => event.preventDefault()}>
+      <textarea rows={3} aria-label="Note to the run" placeholder="Note to the run (optional)" value={reply} onChange={event => setReply(event.target.value)} />
+      <div className="factory-run-actions">
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={act(async () => { await answerInbox(id, true, reply); setReply(''); })}>Approve</button>
+        <button className="btn btn-secondary" type="button" disabled={busy} onClick={act(async () => { await answerInbox(id, false, reply); setReply(''); })}>Reject</button>
+      </div>
+    </form>}
+    {!active && !thread.ask && <form className="inbox-reply" onSubmit={event => { event.preventDefault(); void act(async () => { await replyInbox(id, reply); setReply(''); })(); }}>
       <textarea rows={3} aria-label="Reply" placeholder="Reply" value={reply} onChange={event => setReply(event.target.value)} />
       <button className="btn btn-primary" type="submit" disabled={busy || !reply.trim()}>Send</button>
     </form>}

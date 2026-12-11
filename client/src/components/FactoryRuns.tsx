@@ -32,7 +32,7 @@ export function FactoryRuns({ openWorkflow, severalRepositories }: { openWorkflo
         <span className="factory-run-ref muted small">{run.ref}{run.commit ? ` · ${run.commit.slice(0, 7)}` : ''}</span>
         <time className="muted small" dateTime={run.createdAt}>{when(run.createdAt)}</time>
       </button>
-      {open === run.id && <RunView id={run.id} openWorkflow={openWorkflow} onChange={() => void load()} />}
+      {open === run.id && <RunView id={run.id} openWorkflow={openWorkflow} onChange={() => void load()} answerInInbox />}
     </li>)}</ol>
     {next && <button className="btn btn-secondary" type="button" onClick={() => void load(next)}>Load older runs</button>}
   </section>;

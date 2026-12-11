@@ -165,3 +165,23 @@ test('a start block is done by the host, not the model: it gets the previous rep
  const before=seen.length,skipped=await run(dir,'skipped',{graph:graphs.withStart(),record:host(path.join(dir,'skipped'))});
  assert.equal(seen.length,before,'not allowed: nothing is sent');assert.deepEqual(skipped.path.map(step=>step.block),['look']);
 }));
+test('a question block asks a person, not the model: the run waits for the answer, an approval and its note reach the next block, a rejection stops the run',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
+ // The server's part, as the runner sees it: the answer appears as a file, here only after the run has waited a while.
+ const person=(directory,answer)=>event=>{if(event.type!=='ask-request')return;seen.push(event);setTimeout(()=>fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(answer)),700);};
+ const started=Date.now(),result=await run(dir,'approved',{graph:graphs.withAsk(),record:person(path.join(dir,'approved'),{code:0,output:'Release it as 2.0.'})});
+ assert.ok(Date.now()-started>=700,'the run waited for the answer');
+ assert.equal(result.status,'completed');assert.equal(result.modelCalls,4,'no model call for the question block');
+ assert.deepEqual(result.path.map(step=>[step.block,step.status]),[['look','success'],['follow_up','success'],['report','success']]);
+ assert.deepEqual(seen.map(event=>[event.id,event.block,event.input]),[[2,'follow_up','Fixture finished Look']]);
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(prompts.length,2);
+ assert.match(prompts[0],/"id":"follow_up","label":"Confirm the release","runBy":"a person who is asked to approve, not you"/);
+ assert.match(prompts[1],/At the block "Confirm the release" a person was asked: May the new version be released\?\nApproved by a person\. They wrote: Release it as 2\.0\. Treat what they wrote as the user's instruction for the rest of this run, within the outside actions this run allows\.\nCurrent block:/);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'approved/block-2-follow_up.json'))).summary,'Approved by a person. They wrote: Release it as 2.0.');
+ const plain=await run(dir,'plain',{graph:graphs.withAsk(),record:person(path.join(dir,'plain'),{code:0,output:''})});
+ assert.equal(plain.status,'completed');assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'plain/block-2-follow_up.json'))).summary,'Approved by a person.');
+ const rejected=await run(dir,'rejected',{graph:graphs.withAsk(),record:person(path.join(dir,'rejected'),{code:1,output:'Not before Monday.'})});
+ assert.equal(rejected.status,'blocked');assert.equal(rejected.modelCalls,2,'nothing runs after a rejection');
+ assert.match(rejected.summary,/^Rejected at "Confirm the release"\. Rejected by a person\. They wrote: Not before Monday\./);
+ assert.deepEqual(rejected.path.map(step=>[step.block,step.status,step.next]),[['look','success','follow_up'],['follow_up','fail','stop']]);
+}));

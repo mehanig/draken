@@ -122,3 +122,23 @@ test('a run starts in its workflow’s repository with that repository’s addre
     assert.equal(spawned.length, 2); assert.deepEqual((await workspace.readRuns()).runs.map(r => r.repository), [second]);
   } finally { childProcess.spawn = spawn; for (const { child } of spawned) child.emit('close', 0); }
 });
+
+test('the answer to a going run’s question is written where the run waits for it, once, and only while the run is going', async () => {
+  getDb(); const first = folder('first'); saveRepository({ path: first });
+  const workflow = saveWrittenWorkflow(small('Tidy the first'), {}, first).id, spawned = [], spawn = childProcess.spawn;
+  childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
+  try {
+    const run = await workspace.startWorkspace({ requestId: '55555555-5555-4555-8555-555555555555', ref: 'main', workflowId: workflow, inputs: {} }, 'token');
+    const agent = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', run.id, 'work/agent'); fs.mkdirSync(agent, { recursive: true });
+    const refused = (given, status, text) => assert.throws(() => workspace.answerRunQuestion(...given), error => error.status === status && text.test(error.message), String(text));
+    refused(['../escape', 1, true, ''], 400, /Invalid run question/); refused([run.id, 0, true, ''], 400, /Invalid run question/); refused([run.id, 101, true, ''], 400, /Invalid run question/);
+    refused(['66666666-6666-4666-8666-666666666666', 1, true, ''], 409, /no longer waiting/);
+    workspace.answerRunQuestion(run.id, 2, true, 'Squash it.'); workspace.answerRunQuestion(run.id, 3, false, '');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent, 'script-2.json'), 'utf8')), { code: 0, output: 'Squash it.' });
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent, 'script-3.json'), 'utf8')), { code: 1, output: '' });
+    assert.deepEqual(fs.readdirSync(agent).sort(), ['script-2.json', 'script-3.json']);
+    refused([run.id, 2, false, 'No.'], 409, /already answered/); assert.equal(JSON.parse(fs.readFileSync(path.join(agent, 'script-2.json'), 'utf8')).code, 0);
+    spawned[0].emit('close', 0); await new Promise(resolve => setImmediate(resolve));
+    refused([run.id, 4, true, ''], 409, /no longer waiting/);
+  } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
+});

@@ -8,7 +8,7 @@ test('connector catalogue lists the Manual, Periodic and Workflow connectors wit
   const { closeDb } = require('../dist/db/schema'), { connectorSettings, connectorName } = require('../dist/connectors');
   t.after(() => { closeDb(); if (previous === undefined) delete process.env.DRAKEN_DATA_DIR; else process.env.DRAKEN_DATA_DIR = previous; fs.rmSync(root, { recursive: true, force: true }); });
   const items = connectorSettings();
-  assert.deepEqual(items.map(item => [item.id, item.name]), [['inboxManual', 'Manual'], ['inboxPeriodic', 'Periodic'], ['inboxWorkflow', 'Workflow'], ['github', 'GitHub']]);
+  assert.deepEqual(items.map(item => [item.id, item.name]), [['inboxManual', 'Manual'], ['inboxPeriodic', 'Periodic'], ['inboxWorkflow', 'Workflow'], ['factoryRun', 'Run'], ['github', 'GitHub']]);
   assert.equal(connectorName('inboxManual'), 'Manual'); assert.equal(connectorName('inboxPeriodic'), 'Periodic');
   assert.equal(connectorName('future'), 'future');
   assert.deepEqual(items[0].settings, []);

@@ -3,6 +3,8 @@ import { PERIODIC_CONNECTOR, activePeriodicCount } from './periodic-store';
 import { GITHUB_CONNECTOR, githubSettings } from './github-store';
 
 export const WORKFLOW_CONNECTOR = 'inboxWorkflow';
+/** The thread of a run that was started outside the Inbox and has a question for a person. */
+export const RUN_CONNECTOR = 'factoryRun';
 
 /** Every connector that can send messages to the Inbox, including its public settings. */
 const CONNECTORS: ConnectorSettings[] = [{
@@ -19,6 +21,11 @@ const CONNECTORS: ConnectorSettings[] = [{
   id: WORKFLOW_CONNECTOR,
   name: 'Workflow',
   description: 'A running workflow’s start block sends a message for further work.',
+  settings: [],
+}, {
+  id: RUN_CONNECTOR,
+  name: 'Run',
+  description: 'A run started outside the Inbox asks its questions here.',
   settings: [],
 }, {
   id: GITHUB_CONNECTOR,

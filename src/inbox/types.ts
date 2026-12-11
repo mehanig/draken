@@ -33,12 +33,16 @@ export interface InboxEvent {
   data: { workflowId?: string; workflowName?: string; ref?: string; inputs?: Record<string, string>; allow?: string[]; note?: string;
     runId?: string; status?: string; closest?: { id: string; name: string }[];
     /** The earlier run of this message whose changes the next run starts from. */
-    continueFrom?: string };
+    continueFrom?: string;
+    /** On a question from a run (`runId`): the question block that waits for an answer, and which visit of it. On the reply to it: what was decided. */
+    ask?: { block: string; label: string; visit: number }; approved?: boolean };
 }
 export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   /** What the connector knew that the work may need; shown with the request, never treated as the request. */
   context: string | null;
   /** The message's latest run; the page shows it as the Runs tab does. */
   runId: string | null;
+  /** Set while a going run waits at a question block: the thread is answered with Approve or Reject, not with a reply. */
+  ask: { label: string } | null;
   /** While queued: the run it waits for. */
   waitingFor: { runs: { id: string; workflowName: string }[]; places: number } | null };
