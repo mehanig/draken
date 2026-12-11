@@ -21,6 +21,7 @@ export function withEvidenceRef(item: Evidence, ref: string): Evidence {
   if (pointer) pointers.set(copy, pointer);
   return copy;
 }
+const EXCERPT_MARKER = '\n[excerpt truncated]';
 const UNAVAILABLE_EVIDENCE = 'Original session evidence is unavailable or changed. Restore the original session file; Draken does not keep a text copy.';
 /** The saved location of a row's original record. A row saved without one gives a pointer that RecordReader.read refuses as invalid. */
 export const recordPointer = (row: { [Key in keyof RecordPointer]: RecordPointer[Key] | null }): RecordPointer => ({ record_offset: row.record_offset, record_bytes: row.record_bytes, record_hash: row.record_hash }) as RecordPointer;
@@ -57,7 +58,10 @@ export class EvidenceReader {
         }
         if (pointer.clip) {
           if (pointer.clip.limit !== 2000) throw new Error('Unknown frozen excerpt limit');
-          text = cleanText(text, pointer.clip.limit, pointer.clip.normalization);
+          // The saved hash says which text was saved. An earlier version marked a whole text as clipped when it was
+          // exactly as long as a clipped one; such a text is returned whole.
+          const clipped = cleanText(text, pointer.clip.limit, pointer.clip.normalization);
+          if (digest(clipped) === pointer.text_hash) text = clipped;
         }
         if (digest(text) !== pointer.text_hash) throw new Error('Frozen projection changed');
         return text;
@@ -91,7 +95,8 @@ export class EvidenceReader {
       if (!edit || edit.target_id !== item.entry_id || !edit.record_hash) throw new Error('Cannot freeze an unverified context edit');
       pointer.edit = { ...recordPointer(edit), entry_id: edit.entry_id, event_key: edit.event_key, normalization: edit.normalization ?? 2 };
     }
-    if (row.effective_length > 2000 && item.text.length === 2000 + '\n[excerpt truncated]'.length) pointer.clip = { limit: 2000, normalization: 2 };
+    // Clipped means cut to 2000 characters with the marker added. Length alone does not show it: a whole text can be exactly that long.
+    if (row.effective_length > 2000 && item.text.length === 2000 + EXCERPT_MARKER.length && item.text.endsWith(EXCERPT_MARKER)) pointer.clip = { limit: 2000, normalization: 2 };
     pointers.set(item, pointer); return encodeEvidence(item, pointer);
   }
   close() { this.reader.close(); this.paths.clear(); }

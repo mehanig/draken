@@ -199,6 +199,23 @@ test('frozen pointers pin edits and excerpts, survive appends/branch changes, an
   assert.equal(db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=?').get(first.id).evidence_json,encoded);
 });
 
+test('a whole text exactly as long as a clipped one is saved and read back whole, also when an earlier version marked it as clipped', async () => {
+  const whole='w'.repeat(2020),other='o'.repeat(2021);
+  source([event('exact',null,whole),event('longer','exact',other)]);await scanSessions();
+  const first=store.startSync(),saved=()=>db.prepare("SELECT rowid,evidence_json FROM sync_items WHERE sync_id=? AND json_extract(evidence_json,'$.entry_id')='exact'").get(first.id);
+  assert.equal(first.items.find(item=>item.entry_id==='exact').text,whole);
+  assert.equal(JSON.parse(saved().evidence_json).source_pointer.clip,undefined,'not marked as clipped');
+  assert.equal(store.getSync(first.id).items.find(item=>item.entry_id==='exact').text,whole);
+  // As saved by the earlier version: the hash of the whole text, with the clipped mark.
+  const marked=JSON.parse(saved().evidence_json);marked.source_pointer.clip={limit:2000,normalization:2};
+  db.prepare('UPDATE sync_items SET evidence_json=? WHERE rowid=?').run(JSON.stringify(marked),saved().rowid);
+  assert.equal(store.getSync(first.id).items.find(item=>item.entry_id==='exact').text,whole);
+  assert.ok([...historySources(db)].some(record=>record.kind==='snapshot'&&record.text===whole),'local indexing reads it instead of stopping');
+  // A text that really changed is still refused.
+  marked.source_pointer.text_hash=digest('something else');db.prepare('UPDATE sync_items SET evidence_json=? WHERE rowid=?').run(JSON.stringify(marked),saved().rowid);
+  assert.throws(()=>thaw(saved().evidence_json),/unavailable or changed/);
+});
+
 test('background clipping and legacy normalization are pinned without retaining text bodies', async () => {
   const s=source([event('old',null,'Long 🐉 '+ 'detail '.repeat(600)),{...event('new','old','Current progress'),timestamp:'2021-01-01T00:00:00.000Z'}]);
   await scanSessions();const first=store.startSync('2021-01-01T00:00:00.000Z');assert.equal(first.context.length,1);assert.match(first.context[0].text,/excerpt truncated/);
