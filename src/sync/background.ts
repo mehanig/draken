@@ -1,5 +1,5 @@
 import { getDb } from '../db/schema';
-import { recordPreparationError } from './preparation-errors';
+import { recordPreparationError, recordUnreadableSessions } from './preparation-errors';
 import { getDataDir } from '../data-dir';
 import { sourceStamps, loadSourceCheckpoint } from '../memory/stamps';
 import { scanSessions } from './collector';
@@ -108,7 +108,7 @@ export function startBackgroundIndexing() {
   worker ||= createAutoIndexer({ enabled, idle: () => activity.backgroundIdle && !historyProgress().active && !historyProgress().queued,
     reportError: (operation, error) => recordPreparationError(undefined, 'local-preparation', operation, error, undefined, {}, 2),
     now: Date.now, expire: expireConversations, needsPreparation: () => !historyReadiness().ready,
-    scan: scanSessions, stamp: before => sourceStamps(getDb(), before), baseline: () => loadSourceCheckpoint(getDataDir()), prepare: (before, signal) => prepareHistory(before, signal, true),
+    scan: scanSessions, stamp: before => sourceStamps(getDb(), before), baseline: () => loadSourceCheckpoint(getDataDir()), prepare: async (before, signal) => { recordUnreadableSessions((await prepareHistory(before, signal, true)).unreadable); },
     prepareSummaries: signal => warmSummaryCache(signal, () => { if (worker) worker.state.phase = 'summarizing'; }),
     completed: at => { getDb().prepare("INSERT INTO sync_settings(key,value) VALUES ('auto_last_completed',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(at); } });
   const owner = worker;

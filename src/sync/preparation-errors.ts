@@ -71,6 +71,15 @@ export function recordPreparationError(run: number | undefined, scope: string, k
     console.warn(`Preparation error #${id} (${scope}) recorded. Continuing independent work.`);
   })();
 }
+/** Sessions with saved records whose original text local indexing could not read. Each session is recorded once;
+ * the records are left out of local search and everything else is indexed. */
+export function recordUnreadableSessions(sessions: string[]): void {
+  for (const session of sessions) {
+    const key = `Unreadable records: ${session}`;
+    if (getDb().prepare("SELECT 1 FROM preparation_errors WHERE scope='local-preparation' AND operation_key=?").get(key)) continue;
+    recordPreparationError(undefined, 'local-preparation', key, new Error('Some saved records of this session could not be read from its original session file, or the file changed. They are left out of local search; everything else was indexed.'), session, {}, 2);
+  }
+}
 export async function preparationOperation<T>(run: number | undefined, scope: string, key: string, signal: AbortSignal, work: () => Promise<T>, entity?: string, details?: () => unknown): Promise<{ ok: true; value: T } | { ok: false }> {
   const check = () => { if (signal.aborted) throw new HttpError(409, 'Generation cancelled'); };
   check();

@@ -146,7 +146,7 @@ export async function prepareHistory(before: string, signal: AbortSignal, backgr
     if (scan.warnings.length) throw new HttpError(409, 'History import is incomplete. Check session sources before calling.');
   }
   signal.throwIfAborted();
-  return request<void>('prepare', { before }, signal, background);
+  return request<{ unreadable: string[] }>('prepare', { before }, signal, background);
 }
 export const searchPreparedHistory = (query: HistoryQuery, signal?: AbortSignal) => request<HistoryResults>('search-prepared', { query: validateHistoryQuery(query) }, signal);
 export const searchHistory = (query: HistoryQuery, signal?: AbortSignal) => request<HistoryResults>('search', { query: validateHistoryQuery(query) }, signal);

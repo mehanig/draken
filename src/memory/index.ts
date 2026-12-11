@@ -18,6 +18,8 @@ const LIMITATIONS = 'Search of retained, currently admitted history, not exhaust
 export class HistoryIndex {
   private modelPrepared = false;
   private current = new Map<string, SourceRecord>();
+  /** Sessions with records the latest listing left out because their original text could not be read. */
+  private unreadable = new Set<string>();
   private normalized = new NormalizationCache();
   constructor(private db: Database.Database, private source: Database.Database, private model: Embedder, private root: RootInput = getSourceRoots()) {
     vec.load(db);
@@ -30,7 +32,7 @@ export class HistoryIndex {
     })();
   }
   private refresh(addNew = true) {
-    const current = new Map<string, SourceRecord>();
+    const current = new Map<string, SourceRecord>(), unreadable = new Set<string>();
     this.source.transaction(() => this.db.transaction(() => {
       const inactive = new Set((this.source.prepare(`SELECT s.id FROM agent_sessions s JOIN agent_sources a ON a.id=s.agent WHERE s.included=1 AND s.missing=0 AND a.enabled=1 AND COALESCE(${recentSession('s')},0)=0`).all() as { id: string }[]).map(row => row.id));
       const retained = new Set((this.db.prepare('SELECT ref,session_id FROM records').all() as { ref: string; session_id: string | null }[]).filter(row => row.session_id && inactive.has(row.session_id)).map(row => row.ref));
@@ -40,7 +42,7 @@ export class HistoryIndex {
       const find = this.db.prepare('SELECT id FROM passages WHERE hash=?');
       const words = this.db.prepare('INSERT INTO words(rowid,body) VALUES(?,?)');
       const chunk = this.db.prepare('INSERT INTO chunk_links(ref,offset,passage_id) VALUES(?,?,?)');
-      for (const item of historySources(this.source, this.root, this.normalized)) {
+      for (const item of historySources(this.source, this.root, this.normalized, {}, undefined, session => unreadable.add(session))) {
         retained.add(item.ref);
         if (existing.has(item.ref)) { current.set(item.ref, item); continue; }
         if (!addNew) continue;
@@ -56,11 +58,12 @@ export class HistoryIndex {
       for (const ref of existing) if (!retained.has(ref)) { remove.run(ref); removed = true; }
       if (removed) this.db.exec('DELETE FROM passages WHERE id NOT IN (SELECT passage_id FROM chunk_links)');
     })())();
-    this.current = current;
+    this.current = current; this.unreadable = unreadable;
   }
   /** Automatic, on demand. A search never requires a separate setup/update action.
    * Freeze the candidate set here; revalidation may remove records, but arrivals
-   * during this lookup belong to the next one rather than a partial keyword mode. */
+   * during this lookup belong to the next one rather than a partial keyword mode.
+   * Returns the sessions that have records left out because their original text could not be read. */
   async prepare(scope: Partial<HistoryQuery> = {}, report?: ReportHistory, checkpoint = !scope.session_id && !scope.session_ids && !scope.kind && !scope.sync_id && !scope.before) {
     report?.(historyUpdate('scanning'));
     const before = scope.before || new Date().toISOString();
@@ -84,7 +87,7 @@ export class HistoryIndex {
       remaining_seconds: completed === total ? 0 : measured >= 8 ? Math.ceil((total - completed) * meanMs / 1000) : null }));
     if (!total) {
       if (reused && !this.model.ready()) { notify('loading'); await this.ensureModel(report); }
-      finish(); notify('indexing'); return;
+      finish(); notify('indexing'); return { unreadable: [...this.unreadable] };
     }
     notify('loading'); await this.ensureModel(report);
     const getChunk = this.db.prepare(`SELECT c.ref,c.offset,p.hash FROM chunk_links c JOIN passages p ON p.id=c.passage_id JOIN records r ON r.ref=c.ref WHERE p.id=? ${filter.sql} ORDER BY c.id LIMIT 1`);
@@ -125,6 +128,7 @@ export class HistoryIndex {
     }
     commit(); notify('indexing'); this.refresh(false);
     finish();
+    return { unreadable: [...this.unreadable] };
   }
   private loadPrepared(ref: string, scope: Partial<HistoryQuery>) {
     if (this.current.has(ref)) return true;

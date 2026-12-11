@@ -145,7 +145,7 @@ test('with summaries explicitly off, the timer indexes originals and small tails
  fs.writeFileSync(root+'/sessions/auto.jsonl',contents);const index=new HistoryIndex(cache,getDb(),{fingerprint:'auto-synthetic-only',ready:()=>true,setup:async()=>{},embed:async()=>{embeddings++;const v=new Float32Array(384);v[0]=1;return v;}});
  await index.prepare();
  service.historyReadiness=()=>require('../dist/memory/readiness').indexReadiness(cache,getDb());
- service.prepareHistory=async(before,signal,background=false)=>{assert.equal(signal.aborted,false);if(background)jobs++;else foregroundJobs++;await index.prepare({before},undefined,true);};
+ service.prepareHistory=async(before,signal,background=false)=>{assert.equal(signal.aborted,false);if(background)jobs++;else foregroundJobs++;return index.prepare({before},undefined,true);};
  t.mock.timers.enable({apis:['setInterval','Date'],now});
  try{
   assert.equal(autoIndexSettings().enabled,true);startBackgroundIndexing();assert.equal(jobs,0);assert.equal(getDb().prepare('SELECT COUNT(*) n FROM agent_sessions').get().n,0);
@@ -193,7 +193,7 @@ test('an active production conversation gets a two-record local tail on the next
  const id=Number(db.prepare("INSERT INTO syncs(created_at,snapshot_at,status,briefing) VALUES(?,?,'open','Immutable initial briefing')").run(new Date(now).toISOString(),before).lastInsertRowid);
  markConversationPrepared(id,before);
  const originalPrepare=service.prepareHistory,originalReadiness=service.historyReadiness;
- service.prepareHistory=async(cutoff,signal,background)=>{assert.equal(signal.aborted,false);assert.equal(background,true);jobs++;await index.prepare({before:cutoff},undefined,true);};
+ service.prepareHistory=async(cutoff,signal,background)=>{assert.equal(signal.aborted,false);assert.equal(background,true);jobs++;return index.prepare({before:cutoff},undefined,true);};
  service.historyReadiness=captured=>indexReadiness(cache,db,captured);
  t.mock.method(service,'historyPreparationStatus',()=>indexReadiness(cache,null));
  const saved=JSON.stringify(db.prepare('SELECT * FROM syncs WHERE id=?').get(id));
@@ -211,4 +211,15 @@ test('an active production conversation gets a two-record local tail on the next
   for(const table of ['sync_items','sync_messages','sync_runs','sync_coverage','summary_cache','background_runs','live_calls'])assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,0,table);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM syncs').get().n,1);
  }finally{await stopBackgroundIndexing();t.mock.timers.reset();service.prepareHistory=originalPrepare;service.historyReadiness=originalReadiness;cache.close();}
+});
+
+test('sessions with records local indexing could not read are recorded once each, as errors that do not stop preparation',()=>{
+ const {getDb,closeDb}=require('../dist/db/schema'),{recordUnreadableSessions,preparationErrorCount}=require('../dist/sync/preparation-errors');
+ try{
+  const db=getDb(),rows=()=>db.prepare("SELECT scope,operation_key,entity_id,retry_state,error FROM preparation_errors ORDER BY id").all();
+  recordUnreadableSessions([]);assert.deepEqual(rows(),[]);
+  recordUnreadableSessions(['session-a','session-b']);recordUnreadableSessions(['session-a']);recordUnreadableSessions(['session-b','session-c']);
+  assert.deepEqual(rows().map(row=>[row.scope,row.operation_key,row.entity_id,row.retry_state]),['a','b','c'].map(name=>['local-preparation','Unreadable records: session-'+name,'session-'+name,2]));
+  assert.match(rows()[0].error,/left out of local search; everything else was indexed/);assert.equal(preparationErrorCount(),3);
+ }finally{closeDb();}
 });
