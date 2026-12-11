@@ -35,7 +35,7 @@ test('checkpoint-only status reads no corpus tables; actual readiness retains so
   try {
     db.exec('CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)');
     const put=db.prepare('INSERT INTO meta VALUES(?,?)'), before=new Date().toISOString();
-    put.run('schema','history-index-v3-contentless'); put.run('model','synthetic');
+    put.run('schema','history-index-v4-records-once'); put.run('model','synthetic');
     put.run('call-history-ready-v1',JSON.stringify({version:2,before,stamp:'0'.repeat(64),model:'synthetic'}));
     assert.deepEqual(indexReadiness(db,null),{ready:true,before});
     assert.deepEqual(indexReadiness(db,db),{ready:false,before:null},'A marker alone cannot authorize actual use; missing corpus tables fail closed');

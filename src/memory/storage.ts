@@ -1,15 +1,28 @@
 import type Database from 'better-sqlite3';
 import { EMBEDDING_DIMENSIONS } from './embedding-contract';
 
+export const HISTORY_STORAGE_VERSION = 'history-index-v4-records-once';
+/** The version before: it also held one record for every item of every sync, copies of the session records. */
+const WITH_SYNC_ITEM_RECORDS = 'history-index-v3-contentless';
+
 /** Create the search index tables, or accept an index this version already made. The index holds attribution,
- * passage hashes, vectors and word postings; never passage text. A different embedding model empties it. */
-export function initHistoryStorage(db: Database.Database, fingerprint: string): void {
-  const version = 'history-index-v3-contentless';
+ * passage hashes, vectors and word postings; never passage text. A different embedding model empties it.
+ * Returns true when it removed the previous version's per-sync records, so the caller can give the space back to the disk. */
+export function initHistoryStorage(db: Database.Database, fingerprint: string): boolean {
+  const version = HISTORY_STORAGE_VERSION;
   db.exec('CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   const get = db.prepare('SELECT value FROM meta WHERE key=?');
   const prior = (get.get('schema') as { value: string } | undefined)?.value, model = (get.get('model') as { value: string } | undefined)?.value;
-  if (prior === version && model === fingerprint) return;
-  if ((prior && prior !== version) || (!prior && db.prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('records','chunks','vectors','passages')").get())) throw new Error('Unknown history storage version; existing data was not reset');
+  if (prior === version && model === fingerprint) return false;
+  if (prior === WITH_SYNC_ITEM_RECORDS) {
+    // Session records, their passages and vectors stay as they are; a passage only the removed records used goes with them.
+    db.transaction(() => {
+      db.exec(`DELETE FROM records WHERE json_extract(json,'$.kind')='snapshot'; DELETE FROM passages WHERE id NOT IN (SELECT passage_id FROM chunk_links)`);
+      db.prepare("UPDATE meta SET value=? WHERE key='schema'").run(version);
+    })();
+    if (model === fingerprint) return true;
+  }
+  else if ((prior && prior !== version) || (!prior && db.prepare("SELECT 1 FROM sqlite_schema WHERE name IN ('records','chunks','vectors','passages')").get())) throw new Error('Unknown history storage version; existing data was not reset');
   db.transaction(() => {
     db.exec(`
       CREATE TABLE IF NOT EXISTS records(ref TEXT PRIMARY KEY,json TEXT NOT NULL,session_id TEXT,sync_id INTEGER,at TEXT,group_id TEXT NOT NULL,position INTEGER NOT NULL);
@@ -30,4 +43,5 @@ export function initHistoryStorage(db: Database.Database, fingerprint: string): 
     const metadata = db.prepare('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE meta.value!=excluded.value');
     metadata.run('schema', version); metadata.run('model', fingerprint);
   })();
+  return prior === WITH_SYNC_ITEM_RECORDS;
 }

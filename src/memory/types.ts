@@ -1,9 +1,10 @@
 export interface HistoryRecord {
   ref: string;
-  kind: 'session' | 'snapshot' | 'discussion' | 'decisions' | 'carry_forward';
+  kind: 'session' | 'discussion' | 'decisions' | 'carry_forward';
   session_id: string | null;
   sync_id: number | null;
-  origin_ref: string | null;
+  /** Always null. It stays in the record because a record's reference is a hash of the whole record: removing the field would change every existing reference. */
+  origin_ref: null;
   title: string;
   workspace: string;
   role: string;

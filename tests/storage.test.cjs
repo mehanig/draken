@@ -122,10 +122,10 @@ test('saved search vectors are reused by ordinary preparation and prepared-only 
   await restored.prepare(); assert.equal(queries, 0);
   assert.deepEqual(links(), expectedLinks(records));
 
-  const snapshot = store.startSync(), aliases = [...historySources(db)];
-  assert.equal(aliases.length, 4);
+  // A sync saves pointers to these records; the index does not list them a second time.
+  store.startSync(); assert.deepEqual([...historySources(db)], records);
   await restored.prepare(); assert.equal(queries, 0);
-  assert.deepEqual(links(), expectedLinks(aliases)); assert.deepEqual(bytes(), expectedBytes);
+  assert.deepEqual(links(), expectedLinks(records)); assert.deepEqual(bytes(), expectedBytes);
   assert.ok((await restored.search({ question: 'Frozen', session_id: 'frozen-multi' })).results.length);
   assert.equal(queries, 1, 'ordinary search embeds only its question');
 
@@ -133,29 +133,29 @@ test('saved search vectors are reused by ordinary preparation and prepared-only 
   const cold = new HistoryIndex(old, db, { ...embedder, setup: async (_report, allowDownload) => assert.equal(allowDownload, false) });
   const writes = old.prepare('SELECT total_changes() n').get().n;
   const canonical = JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage'].map(table => db.prepare(`SELECT * FROM ${table}`).all()));
-  for (const scope of [{ session_id: 'frozen-multi' }, { session_id: 'frozen-unicode' }, { sync_id: snapshot.id }]) {
+  for (const scope of [{ session_id: 'frozen-multi' }, { session_id: 'frozen-unicode' }]) {
     const found = await cold.search({ question: 'Frozen', before: cutoff, ...scope }, undefined, true);
     assert.ok(found.results.length);
     for (const result of found.results) {
-      assert.ok(aliases.some(record => record.ref === result.ref));
+      assert.ok(records.some(record => record.ref === result.ref));
       for (const [key, value] of Object.entries(scope)) assert.equal(result[key], value);
     }
   }
-  assert.equal(queries, 4, 'three prepared queries, no passage inference');
+  assert.equal(queries, 3, 'two prepared queries, no passage inference');
   for (const record of records) {
     const page = cold.read(record.ref, 700, cutoff);
     assert.equal(page.record.ref, record.ref); assert.equal(page.offset, 700);
     assert.equal(page.record.text, record.text.slice(700)); assert.equal(page.total, record.text.length);
   }
   assert.equal(old.prepare('SELECT total_changes() n').get().n, writes, 'prepared lookups and source reads do not rewrite the cache');
-  assert.deepEqual(bytes(), expectedBytes); assert.deepEqual(links(), expectedLinks(aliases));
+  assert.deepEqual(bytes(), expectedBytes); assert.deepEqual(links(), expectedLinks(records));
   assert.equal(JSON.stringify(['agent_entries', 'syncs', 'sync_items', 'sync_coverage'].map(table => db.prepare(`SELECT * FROM ${table}`).all())), canonical);
 
   const file = db.prepare("SELECT path FROM agent_sessions WHERE id='frozen-multi'").get().path;
   const original = fs.readFileSync(file, 'utf8');
   fs.writeFileSync(file, original.replace('a'.repeat(699), 'z'.repeat(699)));
   await assert.rejects(cold.search({ question: 'Frozen', session_id: 'frozen-multi', before: cutoff }, undefined, true), /unavailable/);
-  assert.equal(queries, 5, 'query inference precedes selected-source verification');
+  assert.equal(queries, 4, 'query inference precedes selected-source verification');
   assert.deepEqual(bytes(), expectedBytes);
   fs.writeFileSync(file, original);
   db.prepare("UPDATE agent_sessions SET included=0 WHERE id='frozen-multi'").run();
@@ -211,26 +211,26 @@ test('a whole text exactly as long as a clipped one is saved and read back whole
   const marked=JSON.parse(saved().evidence_json);marked.source_pointer.clip={limit:2000,normalization:2};
   replaceItem(db,JSON.stringify(marked),first.id,saved().event_key);
   assert.equal(store.getSync(first.id).items.find(item=>item.entry_id==='exact').text,whole);
-  assert.ok([...historySources(db)].some(record=>record.kind==='snapshot'&&record.text===whole),'local indexing reads it instead of stopping');
+  assert.deepEqual([...historySources(db)].filter(record=>record.text===whole).map(record=>record.kind),['session'],'the index lists the record once, as a session record');
   // A text that really changed is still refused.
   marked.source_pointer.text_hash=digest('something else');replaceItem(db,JSON.stringify(marked),first.id,saved().event_key);
   assert.throws(()=>thaw(saved().evidence_json),/unavailable or changed/);
 });
 
-test('one saved record that cannot be read does not stop local indexing: the rest is prepared and found, and its session is named', async () => {
+test('a sync item whose session record was rewritten is shown as unavailable in its sync and does not touch local indexing', async () => {
   source([event('good', null, 'Readable deployment note')], 'readable'); const broken = source([event('bad', null, 'Rewritten release note')], 'rewritten');
   await scanSessions(); const first = store.startSync();
   // The session file is rewritten, and a scan sees it: the saved sync item now points at a record that no longer exists.
   fs.writeFileSync(broken.file, fs.readFileSync(broken.file, 'utf8').replace('Rewritten release note', 'Entirely different text')); await scanSessions();
   assert.ok(store.getSync(first.id).items.find(item => item.session_id === 'rewritten').unavailable);
   const derived = cache(), embedder = model(), index = new HistoryIndex(derived, db, embedder);
-  assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: ['rewritten'] });
+  assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: [] }, 'the index reads session records, not the sync\'s saved items');
   const { indexReadiness } = require('../dist/memory/readiness'); assert.equal(indexReadiness(derived, db, false).ready, true, 'preparation completed');
   const texts = (await index.search({ question: 'note' })).results.map(item => item.text);
   assert.ok(texts.some(text => /Readable deployment note/.test(text)), 'the readable session is indexed and found');
   assert.ok(texts.some(text => /Entirely different text/.test(text)), 'the rewritten session is indexed with its current text');
   assert.ok(texts.every(text => !/Rewritten release note/.test(text)), 'text that can no longer be read is not served');
-  const calls = embedder.calls; assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: ['rewritten'] }); assert.equal(embedder.calls, calls, 'the next pass does no work again');
+  const calls = embedder.calls; assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: [] }); assert.equal(embedder.calls, calls, 'the next pass does no work again');
 });
 
 test('background clipping and legacy normalization are pinned without retaining text bodies', async () => {
@@ -267,7 +267,7 @@ test('contentless search preserves embeddings and keywords but stores no source 
   const derived=cache(),index=new HistoryIndex(derived,db,model());const result=await index.search({question:'archival'});assert.ok(result.results.length);
   assert.ok(!derived.pragma('table_info(passages)').some(column=>column.name==='body'));
   assert.equal(derived.prepare('SELECT COUNT(*) n FROM words WHERE body IS NOT NULL').get().n,0);
-  assert.equal(derived.prepare("SELECT COUNT(*) n FROM words WHERE words MATCH 'archival'").get().n,2);
+  assert.equal(derived.prepare("SELECT COUNT(*) n FROM words WHERE words MATCH 'archival'").get().n,1,'one posting: the sync adds none');
   fs.unlinkSync(s.file);await scanSessions();assert.deepEqual((await index.search({question:'archival'})).results,[]);
   assert.equal(derived.prepare("SELECT COUNT(*) n FROM words WHERE words MATCH 'archival'").get().n,0);
   assert.ok(store.getSync(first.id).items[0].unavailable);
