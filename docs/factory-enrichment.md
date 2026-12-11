@@ -52,7 +52,7 @@ Rules: [Factory plan](factory-plan.md), section 4. Reasoning and trials: [propos
 
 The host creates a Docker workspace from the selected committed revision and its reachable Git history. Dirty/untracked host files, host Git configuration, hooks and credentials are not copied. Committed filenames are not filtered. Submodules and LFS declarations are not rejected: the workflow can initialize/fetch their content using ordinary Git tools, its configured remote and credentials.
 
-The committed `.draken/environment.json` chooses an approved pinned image, optional setup commands and optional suggested checks. Draken's own file uses Microsoft's Playwright image (Node 26 with Chromium, Firefox and WebKit installed), so runs can execute the browser tests; its Playwright version must match `@playwright/test` in `package.json` (1.64.1). The SQLite addon is downloaded prebuilt because the image has no compiler. Setup runs before the agent. **Checks, review, repair and delivery belong to the workflow**, not a fixed host-side baseline/patch-verification sequence. The agent receives the suggested checks and decides how they apply. Required checks must precede dependent delivery actions.
+The committed `.draken/environment.json` names a Docker image, optional setup commands and optional suggested checks. The image is any image name, with a tag (`node:22`) or a digest. Draken uses the copy already on the machine and downloads the image only when it is not there, so a tag changes only when you run `docker pull` yourself. Each run saves the ID of the image it used in `image.json`. Draken's own file uses Microsoft's Playwright image (Node 26 with Chromium, Firefox and WebKit installed), so runs can execute the browser tests; its Playwright version must match `@playwright/test` in `package.json` (1.64.1). The SQLite addon is downloaded prebuilt because the image has no compiler. Setup runs before the agent. **Checks, review, repair and delivery belong to the workflow**, not a fixed host-side baseline/patch-verification sequence. The agent receives the suggested checks and decides how they apply. Required checks must precede dependent delivery actions.
 
 One Pi session executes the complete user-approved workflow, one block at a time. Pi itself runs inside the container, next to the checkout, and uses its own read/write/edit/bash tools there; Draken does not forward tool calls and there is no host fallback.
 
@@ -86,7 +86,6 @@ Only the paths of the two files are saved; their contents are read by Docker whe
 ## Host configuration
 
 - `DRAKEN_DOCKER_BIN`, `DRAKEN_DOCKER_HOST`: Docker CLI and local rootless socket.
-- `DRAKEN_WORKSPACE_ALLOWED_IMAGES`: JSON array of approved digest-pinned images.
 - `DRAKEN_FACTORY_PI_SDK`: `dist/index.js` of the pi SDK installed on this machine. Draken uses it to keep the model login fresh and to find installed skills; any version with `ModelRuntime.getAuth` works. The agent itself runs with the Pi in the run image.
 - `DRAKEN_FACTORY_PI_RUNTIME`: optional folder with a `package.json` and `package-lock.json` to install into run images instead of the packaged `runtime/factory-pi`.
 - `setfacl` (package `acl`) and an entry for Draken's user in `/etc/subuid`, which rootless Docker already requires.

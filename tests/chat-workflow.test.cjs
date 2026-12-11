@@ -288,7 +288,7 @@ test('a newer native turn supersedes pending workflow selection before launch',a
 });
 test('real Factory text and native voice launches complete disposable container workflows with a deterministic SDK', {skip:process.env.DRAKEN_TEST_FACTORY_DOCKER!=='1',timeout:240000},async()=>{
  const cp=require('node:child_process'),repo=path.join(root,'repo'),pi=require('./fixtures/factory-stand-in-pi.cjs')(root);
- fs.mkdirSync(path.join(repo,'.draken'));fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image:JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0],setup:[],checks:[]}));
+ fs.mkdirSync(path.join(repo,'.draken'));fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image:require('../.draken/environment.json').image,setup:[],checks:[]}));
  const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@localhost');git('add','.');git('commit','-qm','Disposable launch fixture');
  Object.assign(process.env,pi.env);require('../dist/factory/repositories').saveRepository({path:repo});
  control.taskWorkflowDefinition={purpose:'fixture-chat-execution: write and verify a disposable marker',method:['Write chat-launched.txt inside the container','Check the marker exists; retain the patch without deployment or publication'],appliesWhen:'Synthetic launch qualification in a disposable repository only'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));

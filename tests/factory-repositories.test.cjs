@@ -24,7 +24,7 @@ beforeEach(() => {
   closeDb(); prior = { ...process.env }; root = fs.mkdtempSync(path.join(os.tmpdir(), 'draken-repositories-'));
   for (const key of ['DRAKEN_WORKSPACE_REPO', 'DRAKEN_WORKSPACE_REMOTE', 'DRAKEN_WORKSPACE_ENV_FILE', 'DRAKEN_WORKSPACE_SCRIPT_ENV_FILE']) delete process.env[key];
   Object.assign(process.env, { DRAKEN_DATA_DIR: path.join(root, 'data'), DRAKEN_NO_AUTH: 'true', DRAKEN_HOST: '127.0.0.1',
-    DRAKEN_WORKSPACE_ALLOWED_IMAGES: '["approved"]', DRAKEN_DOCKER_BIN: '/not-called', DRAKEN_DOCKER_HOST: 'unix:///not-called', DRAKEN_FACTORY_PI_SDK: __filename });
+    DRAKEN_DOCKER_BIN: '/not-called', DRAKEN_DOCKER_HOST: 'unix:///not-called', DRAKEN_FACTORY_PI_SDK: __filename });
 });
 afterEach(() => { closeDb(); for (const key of Object.keys(process.env)) if (!(key in prior)) delete process.env[key]; Object.assign(process.env, prior); fs.rmSync(root, { recursive: true, force: true }); });
 
