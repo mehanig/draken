@@ -78,13 +78,16 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
   const aliases = createHash('sha256');
   const original = source.prepare('SELECT record_offset,record_bytes,record_hash,present FROM agent_entries WHERE session_id=? AND entry_id=?');
   const verified = new Set<string>();
-  const frozenPointer = (session: string, entry: string, pointer: { record_offset: number; record_bytes: number; record_hash: string }) => {
-    requirePointer(session, pointer);
+  /** Whether the saved item's original record is still the one the scan recorded. */
+  const frozenPointer = (session: string, entry: string, pointer: { record_offset: number; record_bytes: number; record_hash: string }): boolean => {
     const key = JSON.stringify([session, entry, pointer]);
-    if (verified.has(key)) return;
-    const row = original.get(session, entry) as { record_offset: number; record_bytes: number; record_hash: string; present: number } | undefined;
-    if (!row?.present || row.record_hash !== pointer.record_hash || row.record_offset !== pointer.record_offset || row.record_bytes !== pointer.record_bytes) throw new Error('Original frozen session record is unavailable or changed.');
-    verified.add(key);
+    if (!verified.has(key)) {
+      const row = original.get(session, entry) as { record_offset: number; record_bytes: number; record_hash: string; present: number } | undefined;
+      if (!row?.present || row.record_hash !== pointer.record_hash || row.record_offset !== pointer.record_offset || row.record_bytes !== pointer.record_bytes) return false;
+      verified.add(key);
+    }
+    requirePointer(session, pointer);
+    return true;
   };
   const frozen = (sync: number, item: SavedEvidence) => {
     if (!sessions.has(item.session_id) || item.timestamp < since) return;
@@ -92,9 +95,10 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
       if (before === undefined) until = Math.min(until, Date.parse(item.timestamp));
       return;
     }
-    if (!item.source_pointer) throw new Error('History requires verified frozen pointers.');
-    frozenPointer(item.session_id, item.entry_id, item.source_pointer.original);
-    if (item.source_pointer.edit) frozenPointer(item.session_id, item.source_pointer.edit.entry_id, item.source_pointer.edit);
+    // A saved item whose original record is gone or changed cannot be read. Indexing leaves it out (see historySources),
+    // so it is not part of what must be prepared and does not hold up the rest.
+    if (!item.source_pointer || !frozenPointer(item.session_id, item.entry_id, item.source_pointer.original)
+      || (item.source_pointer.edit && !frozenPointer(item.session_id, item.source_pointer.edit.entry_id, item.source_pointer.edit))) return;
     aliases.update(JSON.stringify([sync, item]));
   };
   for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.rowid").iterate() as Iterable<{ sync_id: number; evidence_json: string }>) frozen(row.sync_id, JSON.parse(row.evidence_json));

@@ -216,6 +216,22 @@ test('a whole text exactly as long as a clipped one is saved and read back whole
   assert.throws(()=>thaw(saved().evidence_json),/unavailable or changed/);
 });
 
+test('one saved record that cannot be read does not stop local indexing: the rest is prepared and found, and its session is named', async () => {
+  source([event('good', null, 'Readable deployment note')], 'readable'); const broken = source([event('bad', null, 'Rewritten release note')], 'rewritten');
+  await scanSessions(); const first = store.startSync();
+  // The session file is rewritten, and a scan sees it: the saved sync item now points at a record that no longer exists.
+  fs.writeFileSync(broken.file, fs.readFileSync(broken.file, 'utf8').replace('Rewritten release note', 'Entirely different text')); await scanSessions();
+  assert.ok(store.getSync(first.id).items.find(item => item.session_id === 'rewritten').unavailable);
+  const derived = cache(), embedder = model(), index = new HistoryIndex(derived, db, embedder);
+  assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: ['rewritten'] });
+  const { indexReadiness } = require('../dist/memory/readiness'); assert.equal(indexReadiness(derived, db, false).ready, true, 'preparation completed');
+  const texts = (await index.search({ question: 'note' })).results.map(item => item.text);
+  assert.ok(texts.some(text => /Readable deployment note/.test(text)), 'the readable session is indexed and found');
+  assert.ok(texts.some(text => /Entirely different text/.test(text)), 'the rewritten session is indexed with its current text');
+  assert.ok(texts.every(text => !/Rewritten release note/.test(text)), 'text that can no longer be read is not served');
+  const calls = embedder.calls; assert.deepEqual(await index.prepare({}, undefined, true), { unreadable: ['rewritten'] }); assert.equal(embedder.calls, calls, 'the next pass does no work again');
+});
+
 test('background clipping and legacy normalization are pinned without retaining text bodies', async () => {
   const s=source([event('old',null,'Long 🐉 '+ 'detail '.repeat(600)),{...event('new','old','Current progress'),timestamp:'2021-01-01T00:00:00.000Z'}]);
   await scanSessions();const first=store.startSync('2021-01-01T00:00:00.000Z');assert.equal(first.context.length,1);assert.match(first.context[0].text,/excerpt truncated/);
@@ -265,19 +281,21 @@ test('normalization reuse always re-verifies source bytes and cannot hide rewrit
     const before=[...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)];assert.equal(calls,1,'snapshot and live projection share normalization after separate verification');
     assert.deepEqual([...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)],before);assert.equal(calls,1);
     const stat=fs.statSync(s.file),bytes=fs.readFileSync(s.file);fs.writeFileSync(s.file,bytes.toString().replace('Original result','Modified result'));fs.utimesSync(s.file,stat.atime,stat.mtime);
-    assert.throws(()=>[...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)],/unavailable/);
+    // A rewritten record is left out, never served from the reused normalization; reading that one record fails.
+    const unreadable=[];assert.deepEqual([...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache,{},undefined,session=>unreadable.push(session))],[]);assert.deepEqual([...new Set(unreadable)],['demo']);
+    assert.throws(()=>[...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache,{},before[0])],/unavailable/);
     fs.writeFileSync(s.file,bytes);assert.deepEqual([...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)],before);assert.equal(calls,1);
-    fs.unlinkSync(s.file);assert.throws(()=>[...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)],/unavailable/);
+    fs.unlinkSync(s.file);assert.deepEqual([...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache)],[]);assert.throws(()=>[...historySources(db,process.env.DRAKEN_PI_SESSIONS_DIR,cache,{},before[0])],/unavailable/);
   }finally{normalize.normalizeEntry=original;}
 });
 
-test('search never serves stale derived text after a source changes; frozen pages and cached vectors survive the failure', async () => {
+test('search never serves stale derived text after a source changes and still works; the frozen page says its text is unavailable', async () => {
   const s = source([event('one', null, 'Original reported result')]); await scanSessions(); const frozen = store.startSync();
   const derived = cache(), index = new HistoryIndex(derived, db, model()); const result = await index.search({ question: 'result' });
-  const vectors = derived.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all();
   fs.writeFileSync(s.file, fs.readFileSync(s.file, 'utf8').replace('Original', 'Modified'));
-  assert.throws(() => index.read(result.results[0].ref), /unavailable/);
-  await assert.rejects(index.search({ question: 'result' }), /unavailable/);
-  assert.deepEqual(derived.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(), vectors);
+  assert.throws(() => index.read(result.results[0].ref), /no longer admitted or its text changed/);
+  // After the next scan has seen the changed file, search works again and never returns the old text.
+  await scanSessions(); const after = await index.search({ question: 'result' });
+  assert.ok(after.results.every(item => !/Original/.test(item.text) && item.ref !== result.results[0].ref), 'the changed record is no longer found; the search itself works');
   assert.ok(store.getSync(frozen.id).items[0].unavailable); assert.equal(store.getSync(frozen.id).items[0].ref, frozen.items[0].ref);
 });

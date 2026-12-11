@@ -246,19 +246,30 @@ test('rollover reuse never bypasses original verification, exclusions or missing
   const file = db.prepare("SELECT path FROM agent_sessions WHERE id='session-a'").get().path;
   const original = fs.readFileSync(file), calls = model.calls.length;
   fs.renameSync(file, file + '.missing');
-  await assert.rejects(index.prepare(), /ENOENT|unavailable|changed/);
-  await assert.rejects(index.prepare({ sync_id: combined.id }), /unavailable|changed/, 'scoped preparation must verify original bytes too');
+  // A record that cannot be read is still refused when asked for, and a search never returns it.
   assert.throws(() => index.read(refs[0]), /unavailable|changed/);
-  await assert.rejects(index.search({ question: 'VERIFY', sync_id: combined.id }, undefined, true), /unavailable|changed/);
-  assert.equal(model.calls.length, calls); assert.equal(model.queries.length, 1, 'query inference selects candidates before original validation');
-  fs.renameSync(file + '.missing', file); await prepareDelta([]);
-  fs.writeFileSync(file, original.toString().replace('VERIFY', 'BROKEN'));
-  await assert.rejects(index.prepare({ sync_id: combined.id }), /unavailable|changed/);
-  assert.throws(() => index.read(refs[0]), /unavailable|changed/);
+  const found = await index.search({ question: 'VERIFY', sync_id: combined.id }, undefined, true);
+  assert.ok(found.results.every(item => !refs.includes(item.ref)));
+  assert.equal(model.calls.length, calls); assert.equal(model.queries.length, 1);
+  // Preparation does not stop at it: its records are left out, its session is named, and the other session stays indexed.
+  assert.deepEqual(await index.prepare({ sync_id: combined.id }), { unreadable: ['session-a'] }, 'scoped preparation verifies original bytes too');
+  assert.equal(cache.prepare("SELECT COUNT(*) n FROM records WHERE session_id='session-a'").get().n, 0); retained(safeVectors);
+  assert.ok(cache.prepare("SELECT COUNT(*) n FROM records WHERE session_id='session-b'").get().n > 0);
   assert.equal(model.calls.length, calls);
+  fs.renameSync(file + '.missing', file);
+  assert.deepEqual(await index.prepare(), { unreadable: [] });
+  assert.deepEqual(cache.prepare("SELECT ref FROM records WHERE session_id='session-a'").all().map(row => row.ref).sort(), [...refs].sort(), 'readable again: indexed again');
+  // The same when the file's text was changed and a scan has since recorded the file's new time.
+  fs.writeFileSync(file, original.toString().replace('VERIFY', 'BROKEN'));
+  db.prepare("UPDATE agent_sessions SET modified_at=? WHERE id='session-a'").run(fs.statSync(file).mtime.toISOString());
+  const again = model.calls.length;
+  assert.deepEqual(await index.prepare(), { unreadable: ['session-a'] });
+  assert.throws(() => index.read(refs[0]), /unavailable|changed|no longer admitted/);
+  assert.equal(model.calls.length, again); retained(safeVectors); assert.equal(indexReadiness(cache, db, false).ready, true, 'the rest is prepared');
   fs.writeFileSync(file, original);
   db.prepare("UPDATE agent_sessions SET modified_at=? WHERE id='session-a'").run(fs.statSync(file).mtime.toISOString());
-  await prepareDelta([]);
+  // Readable again: its passages are embedded again, nothing else is.
+  const returned = expectedMissing(); assert.ok(returned.length > 0); await prepareDelta(returned); retained(safeVectors);
   for (const flag of ['included=0', 'missing=1']) {
     db.prepare(`UPDATE agent_sessions SET ${flag} WHERE id='session-a'`).run();
     await prepareDelta([]); retained(safeVectors);

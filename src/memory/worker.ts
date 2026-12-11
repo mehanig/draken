@@ -33,7 +33,7 @@ process.on('message', async (received: unknown) => {
       }
     };
     let value;
-    if (message.method === 'prepare') { await index.prepare({ before: message.before }, report, true); value = null; }
+    if (message.method === 'prepare') value = await index.prepare({ before: message.before }, report, true);
     else if (message.method === 'search') value = await index.search(message.query, report);
     else if (message.method === 'search-prepared') value = await index.search(message.query, report, true);
     else if (message.method === 'read' || message.method === 'read-prepared') { report(historyUpdate('reading')); value = index.read(message.ref, message.offset, message.method === 'read-prepared' ? message.before : undefined); }
