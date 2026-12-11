@@ -5,6 +5,15 @@
 .connector-card dt { font-weight: 700; }
 .connector-card dd { margin: 4px 0 0; }
 
+.repository-list { list-style: none; padding: 0; margin: 0 0 16px; }
+.repository-list > li { border-bottom: 2px solid var(--line); overflow-wrap: anywhere; }
+.repository-list summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 12px 0; }
+.repository-list summary h3 { margin: 0; font-size: 1rem; }
+.repository-list summary::-webkit-details-marker { display: none; }
+.repository-list summary::after { content: '+'; margin-left: auto; font-weight: 700; }
+.repository-list details[open] > summary::after { content: '−'; }
+.repository-list details[open] { padding-bottom: 16px; }
+.repository-add { margin-top: 16px; }
 .repository-form { display: grid; gap: 12px; }
 .repository-form label { display: grid; gap: 4px; font-weight: 700; }
 .repository-actions { display: flex; gap: 12px; flex-wrap: wrap; }

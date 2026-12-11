@@ -28,9 +28,9 @@ function RepositoryForm({ saved, onDone }: { saved?: FactoryRepository; onDone: 
   </form>;
 }
 
-/** The repositories Factory runs workflows in. */
+/** The repositories Factory runs workflows in: one line each, opened to change its settings. */
 export function Repositories() {
-  const [items, setItems] = useState<FactoryRepository[] | null>(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0);
+  const [items, setItems] = useState<FactoryRepository[] | null>(null), [error, setError] = useState(''), [attempt, setAttempt] = useState(0), [adding, setAdding] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void factoryRepositories(controller.signal).then(value => { if (!controller.signal.aborted) { setItems(value); setError(''); } })
@@ -39,20 +39,17 @@ export function Repositories() {
   }, [attempt]);
   const reload = () => setAttempt(value => value + 1);
   return <section aria-label="Repositories">
-    <p className="muted small">Factory runs workflows in these repositories. Credentials files are Docker-format environment files on this machine; only their paths are saved.</p>
     {error && <><p role="alert">{error}</p><button type="button" className="btn btn-secondary" onClick={reload}>Retry</button></>}
     {items === null && !error && <p role="status">Loading repositories…</p>}
-    {items && <ul className="connector-list">{items.map(repository => <li key={repository.path}>
-      <section className="connector-card" aria-labelledby={`repository-${repository.path}`}>
-        <h3 id={`repository-${repository.path}`}>{repository.name}</h3>
-        <p className="muted small">{repository.path}</p>
-        <RepositoryForm saved={repository} onDone={reload} />
-      </section>
-    </li>)}
-      <li><section className="connector-card" aria-labelledby="repository-add">
-        <h3 id="repository-add">Add a repository</h3>
-        <RepositoryForm onDone={reload} />
-      </section></li>
-    </ul>}
+    {items && <>
+      <ul className="repository-list">{items.map(repository => <li key={repository.path}>
+        <section aria-labelledby={`repository-${repository.path}`}><details>
+          <summary><h3 id={`repository-${repository.path}`}>{repository.name}</h3><span className="muted small">{repository.path}</span></summary>
+          <RepositoryForm saved={repository} onDone={reload} />
+        </details></section>
+      </li>)}</ul>
+      <button type="button" className="btn btn-secondary" aria-expanded={adding} onClick={() => setAdding(value => !value)}>{adding ? 'Cancel' : '+ Add repository'}</button>
+      {adding && <section className="repository-add" aria-label="Add a repository"><RepositoryForm onDone={() => { setAdding(false); reload(); }} /></section>}
+    </>}
   </section>;
 }
