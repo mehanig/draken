@@ -147,7 +147,7 @@ test('native actual user turn invokes the same creation service and delivers a s
 const startQuestion='Run the saved parser workflow on main to its review-ready PR endpoint.';
 async function launchFixture(){
  await chat();const proposal=(await readFactory(undefined,signal())).proposals[0],started=[];
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:started.map(x=>x.run)});
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repositories:[path.join(root,'repo')],maxCalls:16,runs:started.map(x=>x.run)});
  workspace.startWorkspace=async(body,token,options)=>{options.signal.throwIfAborted();options.checkCurrent();assert.equal(token,'test-session-token');const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',inputs:body.inputs};started.push({body,run,options});return run;};
  control.evidencePlan.action='start_workflow';control.workflowRunSelection={kind:'start',workflowId:proposal.id,ref:'main',inputs:{},allow:[]};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  return {proposal,started};
@@ -216,9 +216,9 @@ test('declined execution never starts, even when initial action recognition was 
  assert.equal(started.length,0);
 });
 test('non-ready, different-repository and unknown workflow selections do not launch',async()=>{
- const {proposal,started}=await launchFixture();workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:'other',maxCalls:16,runs:[]});
+ const {proposal,started}=await launchFixture();workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repositories:['other'],maxCalls:16,runs:[]});
  await startChat();assert.equal(lastStart().result.kind,'blocked');
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,runs:[]});
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repositories:[path.join(root,'repo')],maxCalls:16,runs:[]});
  db.prepare("UPDATE workflow_enrichments SET status='failed',output_json=NULL").run();await startChat();assert.match(lastStart().result.message,/not Ready/);
  control.workflowRunSelection.workflowId='f'.repeat(64);fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));await startChat();assert.equal(lastStart().result.kind,'failed');assert.ok(lastStart().row.raw_output);assert.equal(started.length,0);
 });
@@ -290,7 +290,7 @@ test('real Factory text and native voice launches complete disposable container 
  const cp=require('node:child_process'),repo=path.join(root,'repo'),pi=require('./fixtures/factory-stand-in-pi.cjs')(root);
  fs.mkdirSync(path.join(repo,'.draken'));fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image:JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0],setup:[],checks:[]}));
  const git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@localhost');git('add','.');git('commit','-qm','Disposable launch fixture');
- Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:repo,...pi.env});
+ Object.assign(process.env,pi.env);require('../dist/factory/repositories').saveRepository({path:repo});
  control.taskWorkflowDefinition={purpose:'fixture-chat-execution: write and verify a disposable marker',method:['Write chat-launched.txt inside the container','Check the marker exists; retain the patch without deployment or publication'],appliesWhen:'Synthetic launch qualification in a disposable repository only'};fs.writeFileSync(process.env.DRAKEN_FAKE_CONTROL,JSON.stringify(control));
  const locations=require('../dist/factory/location'),locate=locations.workflowLocation;locations.workflowLocation=workspace=>({...locate(workspace),key:'legacy-filesystem-identity'});
  try{await generateReply(syncId,'Save a workflow for the disposable marker test; no deployment or publication.',randomUUID());}finally{locations.workflowLocation=locate;}

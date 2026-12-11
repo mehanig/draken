@@ -54,7 +54,7 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
     try { const result = await workspaceLog(id); setLogs(previous => ({ ...previous, [id]: result.text })); }
     catch (cause) { setLogs({}); setError(cause instanceof Error ? cause.message : 'Log unavailable.'); }
   }
-  if (!data || repository !== data.repository) return null;
+  if (!data || !data.repositories.includes(repository)) return null;
   const blocked = busy || data.runs.some(run => ['running', 'interrupted'].includes(run.status));
   // The workflow shows its latest run; every run is on the Runs tab.
   const all = data.runs.filter(run => run.workflowId === workflowId || !!run.workflowId && aliases.includes(run.workflowId)), runs = all.slice(0, 1);

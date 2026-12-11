@@ -5,6 +5,8 @@ import fs from 'fs';
 import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
 import { oneOf, SYNC_STATUSES } from './statuses';
+import { config } from '../config';
+import { workflowLocation } from '../factory/location';
 
 let db: Database.Database | null = null;
 
@@ -28,6 +30,7 @@ export function getDb(): Database.Database {
 const MIGRATIONS: ((database: Database.Database) => void)[] = [
   baseline,
   inboxContext,
+  factoryRepositories,
 ];
 
 export function initSchema(database: Database.Database): void {
@@ -262,6 +265,18 @@ function baseline(database: Database.Database): void {
 /** 2: what a connector knew besides the request, kept with the message. */
 function inboxContext(database: Database.Database): void {
   database.exec('ALTER TABLE inbox_messages ADD COLUMN context TEXT');
+}
+
+/** 3: the repositories Factory runs in are saved here and set in Settings, and a message can name its repository.
+ * An installation that named its repository in the environment until now has it copied in, this once. */
+function factoryRepositories(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE factory_repositories (path TEXT PRIMARY KEY, remote TEXT NOT NULL, env_file TEXT NOT NULL, script_env_file TEXT NOT NULL);
+    ALTER TABLE inbox_messages ADD COLUMN repository TEXT;
+  `);
+  const before = config.retiredWorkspace, location = before.repository ? workflowLocation(before.repository) : null;
+  if (location?.kind === 'repository') database.prepare('INSERT INTO factory_repositories(path,remote,env_file,script_env_file) VALUES (?,?,?,?)')
+    .run(location.path, before.remote, before.envFile && path.resolve(before.envFile), before.scriptEnvFile && path.resolve(before.scriptEnvFile));
 }
 
 export function closeDb(): void {

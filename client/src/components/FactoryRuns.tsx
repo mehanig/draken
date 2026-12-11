@@ -5,8 +5,8 @@ import type { ListedRun } from '../../../src/factory/workspace-types';
 
 const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-/** Every run of the repository, newest first. A row opens to show what each block did. */
-export function FactoryRuns({ openWorkflow }: { openWorkflow: (id: string) => void }) {
+/** Every run, newest first. A row opens to show what each block did. Runs name their repository when Factory runs in several. */
+export function FactoryRuns({ openWorkflow, severalRepositories }: { openWorkflow: (id: string) => void; severalRepositories: boolean }) {
   const [runs, setRuns] = useState<ListedRun[]>([]), [next, setNext] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(true);
   const request = useRef<AbortController | null>(null);
@@ -28,7 +28,7 @@ export function FactoryRuns({ openWorkflow }: { openWorkflow: (id: string) => vo
     <ol className="factory-run-list">{runs.map(run => <li key={run.id} className={open === run.id ? 'is-open' : ''}>
       <button type="button" className="factory-run-row" aria-expanded={open === run.id} onClick={() => setOpen(current => current === run.id ? null : run.id)}>
         <span className={`factory-run-status factory-run-${run.status}`}>{run.status}</span>
-        <span className="factory-run-name">{run.workflowName}</span>
+        <span className="factory-run-name">{run.workflowName}{severalRepositories && run.repository && <span className="muted small"> · {run.repository.split('/').pop()}</span>}</span>
         <span className="factory-run-ref muted small">{run.ref}{run.commit ? ` · ${run.commit.slice(0, 7)}` : ''}</span>
         <time className="muted small" dateTime={run.createdAt}>{when(run.createdAt)}</time>
       </button>

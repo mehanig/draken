@@ -6,9 +6,9 @@ import { config } from '../config';
 import { receive } from '../inbox';
 import { logFailure } from '../log';
 import { getAuthConfig } from '../auth/middleware';
-import { GITHUB_CONNECTOR, GITHUB_LABEL, githubEnabled, githubRepository, lastCheck, setGithubEnabled } from './github-store';
+import { GITHUB_CONNECTOR, GITHUB_LABEL, githubEnabled, githubRepositories, lastCheck, setGithubEnabled } from './github-store';
 
-/** github: an open issue of the repository Factory works in becomes an Inbox message, once. It is taken only when it
+/** github: an open issue of a repository Factory runs in becomes an Inbox message for that repository, once. It is taken only when it
  * carries the label and was opened by someone who can write to the repository: on a public repository anyone can open
  * an issue, and an issue's text is a request for work on this machine. The issue's title and text are the message;
  * comments are not read. Turned on in Settings; checked every two minutes; nothing is written to GitHub. */
@@ -29,15 +29,21 @@ export async function checkGithub(fetchIssues = issues): Promise<void> {
   if (checking || !githubEnabled()) return;
   checking = true; lastCheck.at = new Date().toISOString(); lastCheck.problem = undefined; lastCheck.delivered = 0;
   try {
-    const repository = githubRepository();
-    if (!repository) throw Error('The repository’s GitHub address is not set (DRAKEN_WORKSPACE_REMOTE).');
-    const sender = getAuthConfig()?.username || 'local';
-    for (const issue of await fetchIssues(repository)) {
-      if (issue.pull_request || !WRITERS.includes(issue.author_association)) continue;
-      const before = lastCheck.delivered!;
-      receive({ connector: GITHUB_CONNECTOR, sourceRef: issue.html_url, sender, title: issue.title.slice(0, 200), request: (issue.body?.trim() || issue.title).slice(0, 20000),
-        context: `GitHub issue #${issue.number} of ${repository}, opened by ${issue.user?.login || 'unknown'}: ${issue.html_url}` }, () => { lastCheck.delivered = before + 1; });
+    const repositories = githubRepositories();
+    if (!repositories.length) throw Error('No repository has a GitHub address. Give one in Settings → Repositories.');
+    const sender = getAuthConfig()?.username || 'local', problems: string[] = [];
+    for (const repository of repositories) {
+      // One repository that cannot be read does not stop the others.
+      try {
+        for (const issue of await fetchIssues(repository.name)) {
+          if (issue.pull_request || !WRITERS.includes(issue.author_association)) continue;
+          const before = lastCheck.delivered!;
+          receive({ connector: GITHUB_CONNECTOR, sourceRef: issue.html_url, sender, title: issue.title.slice(0, 200), request: (issue.body?.trim() || issue.title).slice(0, 20000), repository: repository.path,
+            context: `GitHub issue #${issue.number} of ${repository.name}, opened by ${issue.user?.login || 'unknown'}: ${issue.html_url}` }, () => { lastCheck.delivered = before + 1; });
+        }
+      } catch (error) { problems.push(error instanceof Error ? error.message : String(error)); logFailure('GitHub issues could not be checked', { repository: repository.name }, error); }
     }
+    if (problems.length) lastCheck.problem = [...new Set(problems)].join(' ');
   } catch (error) { lastCheck.problem = error instanceof Error ? error.message : String(error); logFailure('GitHub issues could not be checked', {}, error); }
   finally { checking = false; }
 }

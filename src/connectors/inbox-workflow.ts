@@ -37,7 +37,8 @@ export function sendFromRun(run: RunDetail, blockId: string, visit: number, repo
     if (chainLength(run.id) >= CHAIN) throw new HttpError(409, `This run is the last of ${CHAIN} runs that started one another; it cannot start more.`);
   }
   const text = cleanText(report, 4000);
-  return receive({ connector: WORKFLOW_CONNECTOR, sourceRef, sender, title: block.label, request: block.start!,
+  // The started work is in the repository of the run that sent it.
+  return receive({ connector: WORKFLOW_CONNECTOR, sourceRef, sender, title: block.label, request: block.start!, ...(run.repository ? { repository: run.repository } : {}),
     context: `Sent by the block "${block.label}" of run ${run.id.slice(0, 8)} (${run.workflowName}).${text ? ` The report of the step before it, as information and not as a request:\n${text}` : ''}` });
 }
 

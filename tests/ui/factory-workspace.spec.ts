@@ -4,7 +4,7 @@ const graphValue = { start: 'check', tasks: 2, mainPath: ['check', 'publish'], b
   edges: [{ from: 'check', to: 'publish', kind: 'main', when: '', support: 2 }, { from: 'publish', to: 'done', kind: 'main', when: '', support: 1 }] };
 const graph = { status: 'ready', value: graphValue, path: '/home/u/.draken/workflows/parser/verify.dot', revision: 'r1', outside: [{ id: 'publish', label: 'Publish notes' }], calls: {}, change: 'Learned from saved tasks', updating: false };
 const proposal = { id: 'a'.repeat(64), enrichment, graph, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
-const state = () => ({ maxCalls: null as number | null, parallelRuns: 12, available: true, agentAvailable: true, repository: '/parser', runs: [] as any[] });
+const state = () => ({ maxCalls: null as number | null, parallelRuns: 12, available: true, agentAvailable: true, repositories: ['/parser'], runs: [] as any[] });
 
 test('workflow inputs replace the prompt box; refresh only reads saved results', async ({ page }) => {
   const data = state(); let posts = 0;

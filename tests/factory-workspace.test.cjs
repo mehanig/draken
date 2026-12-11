@@ -28,7 +28,7 @@ test('snapshot includes all committed files, retains reachable history but exclu
 test('workspace API reads historical results, preserves unknown usage and requires a workflow for new runs',async()=>{
  const {readWorkspaces,startWorkspace,cancelWorkspace,workspaceLog}=require('../dist/factory/workspace');const f=fixture(),prior={...process.env};
  try{
-  Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_REPO:f.dir,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/not-executed',DRAKEN_DOCKER_HOST:'unix:///not-executed'});
+  Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/not-executed',DRAKEN_DOCKER_HOST:'unix:///not-executed'});const repositories=require('../dist/factory/repositories'),{removeRepository}=require('../dist/factory/workspace');repositories.saveRepository({path:f.dir});
   assert.deepEqual((await readWorkspaces()).runs,[]);const id='12345678-1234-4234-8234-123456789abc',dir=path.join(f.dir,'data/factory-workspaces',id);fs.mkdirSync(path.join(dir,'work'),{recursive:true});
   fs.writeFileSync(path.join(dir,'request.json'),JSON.stringify({id,ref:'HEAD',propose:false,location:'pre-reboot-filesystem-key',createdAt:new Date().toISOString()}));
   fs.writeFileSync(path.join(dir,'work/source.json'),JSON.stringify({repo:f.dir}));const receipt=fs.readFileSync(path.join(dir,'request.json'),'utf8');
@@ -39,15 +39,17 @@ test('workspace API reads historical results, preserves unknown usage and requir
   fs.writeFileSync(path.join(dir,'work/result.json'),JSON.stringify({status:'blocked',detail:'Missing workflow credential',modelCalls:2}));fs.writeFileSync(path.join(dir,'work/progress.jsonl'),JSON.stringify({type:'stage-started',name:'Run workflow'})+'\n'+JSON.stringify({type:'stage-result',name:'Run workflow',status:'blocked',code:1})+'\n');const blocked=(await readWorkspaces()).runs[0];assert.equal(blocked.status,'blocked');assert.equal(blocked.stages[0].status,'blocked');assert.equal(blocked.detail,'Missing workflow credential');
   delete process.env.DRAKEN_DOCKER_HOST;assert.equal((await readWorkspaces()).available,false);assert.equal((await readWorkspaces()).runs.length,1);assert.match((await workspaceLog(id)).text,/Missing workflow credential/);
   assert.equal(fs.readFileSync(path.join(dir,'request.json'),'utf8'),receipt);
-  process.env.DRAKEN_WORKSPACE_REPO=path.join(f.dir,'another');execFileSync('git',['init','-q',process.env.DRAKEN_WORKSPACE_REPO]);assert.deepEqual((await readWorkspaces()).runs,[]);await assert.rejects(workspaceLog(id),/unavailable/);
-  delete process.env.DRAKEN_WORKSPACE_REPO;assert.equal((await readWorkspaces()).available,false);assert.deepEqual((await readWorkspaces()).runs,[]);
- }finally{for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
+  // A second repository shows its own runs next to the first one's; a removed repository's runs are no longer shown.
+  const another=path.join(f.dir,'another');execFileSync('git',['init','-q',another]);repositories.saveRepository({path:another});assert.deepEqual((await readWorkspaces()).repositories,[f.dir,another].map(folder=>fs.realpathSync(folder)));assert.equal((await readWorkspaces()).runs.length,1);
+  removeRepository(fs.realpathSync(f.dir));assert.deepEqual((await readWorkspaces()).runs,[]);await assert.rejects(workspaceLog(id),/unavailable/);assert.throws(()=>removeRepository(fs.realpathSync(f.dir)),/does not run in that repository/);
+  removeRepository(fs.realpathSync(another));process.env.DRAKEN_DOCKER_HOST='unix:///not-executed';assert.equal((await readWorkspaces()).available,false);assert.deepEqual((await readWorkspaces()).runs,[]);
+ }finally{require('../dist/db/schema').closeDb();for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
 });
 test('conversation cancellation and ownership changes during launch checks prevent a Factory process',async()=>{
  const {startWorkspace}=require('../dist/factory/workspace'),discovery=require('../dist/factory/discovery'),{workflowLocation}=require('../dist/factory/location');
  const f=fixture(),prior={...process.env},read=discovery.readProposal,convert=discovery.discoveryFromProposal;
  try{
-  fs.writeFileSync(path.join(f.dir,'tracked'),'fixture');f.commit();Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_REPO:f.dir,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/must-not-run',DRAKEN_DOCKER_HOST:'unix:///unused',DRAKEN_FACTORY_PI_SDK:__filename});
+  fs.writeFileSync(path.join(f.dir,'tracked'),'fixture');f.commit();Object.assign(process.env,{DRAKEN_DATA_DIR:path.join(f.dir,'data'),DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:'/must-not-run',DRAKEN_DOCKER_HOST:'unix:///unused',DRAKEN_FACTORY_PI_SDK:__filename});require('../dist/factory/repositories').saveRepository({path:f.dir});
   const input={requestId:'22345678-1234-4234-8234-123456789abc',workflowId:'a'.repeat(64),ref:'HEAD',inputs:{}};
   let controller=new AbortController();const workflow={id:input.workflowId,revision:'1',locationKey:workflowLocation(f.dir).key},proposal={location:workflowLocation(f.dir)};
   discovery.discoveryFromProposal=()=>workflow;discovery.readProposal=async()=>{controller.abort();return proposal;};await assert.rejects(startWorkspace(input,'token',{signal:controller.signal}),/abort/i);

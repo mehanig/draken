@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import { route, connected } from './http';
 import { readFactory } from '../factory/service';
-import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog, runScript } from '../factory/workspace';
+import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog, runScript, removeRepository } from '../factory/workspace';
+import { listRepositories, saveRepository } from '../factory/repositories';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
 import { requestGraphRebuild, savedScript } from '../factory/graph-store';
 import { saveWrittenWorkflow } from '../factory/written-workflow';
 const router = Router();
-router.post('/workflows', route((req, res) => { const saved = saveWrittenWorkflow(req.body?.dot, req.body?.scripts ?? {}); res.status(saved.created ? 201 : 200).json(saved); }));
+router.post('/workflows', route((req, res) => { const saved = saveWrittenWorkflow(req.body?.dot, req.body?.scripts ?? {}, req.body?.repository); res.status(saved.created ? 201 : 200).json(saved); }));
+router.get('/repositories', route((_req, res) => { res.json(listRepositories()); }));
+router.post('/repositories', route((req, res) => { res.json(saveRepository(req.body)); }));
+router.post('/repositories/remove', route((req, res) => { removeRepository(req.body?.path); res.status(204).end(); }));
 router.post('/:id/enrichment', route((req, res) => connected(res, async signal => {
   res.json(await prepareWorkflowEnrichment(String(req.params.id), req.body, signal));
 })));

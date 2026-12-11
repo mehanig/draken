@@ -68,23 +68,32 @@ The container uses normal Docker bridge networking, without application domain, 
 
 Runs appear under their workflow in Factory, with status, stages and View log. Run files are in `~/.draken/factory-workspaces/<run-id>/`.
 
-Runs and workflows are matched to the configured repository by its canonical path. Older runs without a saved path use the path from their source snapshot or workflow. History and logs stay visible when Docker or the agent is unavailable.
+Runs and workflows are matched to the repositories saved in Settings → Repositories by their canonical paths. Runs of a repository that was removed from that list are no longer shown; their files stay. Older runs without a saved path use the path from their source snapshot or workflow. History and logs stay visible when Docker or the agent is unavailable.
+
+## Repositories
+
+Set in Settings → Repositories and saved in the database. Factory runs workflows in each repository listed there.
+
+- **Folder**: the Git repository on this machine. A folder inside it, a symlink to it or one of its worktrees is the same repository.
+- **GitHub address**: optional. It is configured as `origin` inside the workspace, and the GitHub connector reads the repository's issues there. Use a credential-free URL. Host Git configuration is not copied.
+- **Credentials file for the agent**: optional private Docker-format environment file, explicitly supplied to the task container. Use it for workflow credentials and configuration, such as `GH_TOKEN`, registry settings or Git identity. Bash inherits the container environment. The host's ambient environment is not forwarded. Container inspection receipts omit environment values. Tools can use these credentials, so supply only credentials appropriate to the approved work; do not print them in command output.
+- **Credentials file for script blocks**: optional private Docker-format environment file given only to the containers that run a workflow's script blocks, never to the agent's container. Put a credential here, and not in the agent's file, when only fixed scripts should be able to use it.
+
+Only the paths of the two files are saved; their contents are read by Docker when a run starts. Each run gets the address and files of its own repository.
+
+`DRAKEN_WORKSPACE_REPO`, `DRAKEN_WORKSPACE_REMOTE`, `DRAKEN_WORKSPACE_ENV_FILE` and `DRAKEN_WORKSPACE_SCRIPT_ENV_FILE` are no longer settings. A repository named by them before the upgrade is copied into Settings → Repositories once.
 
 ## Host configuration
 
-- `DRAKEN_WORKSPACE_REPO`: the Git repository available for runs.
 - `DRAKEN_DOCKER_BIN`, `DRAKEN_DOCKER_HOST`: Docker CLI and local rootless socket.
 - `DRAKEN_WORKSPACE_ALLOWED_IMAGES`: JSON array of approved digest-pinned images.
 - `DRAKEN_FACTORY_PI_SDK`: `dist/index.js` of the pi SDK installed on this machine. Draken uses it to keep the model login fresh and to find installed skills; any version with `ModelRuntime.getAuth` works. The agent itself runs with the Pi in the run image.
 - `DRAKEN_FACTORY_PI_RUNTIME`: optional folder with a `package.json` and `package-lock.json` to install into run images instead of the packaged `runtime/factory-pi`.
 - `setfacl` (package `acl`) and an entry for Draken's user in `/etc/subuid`, which rootless Docker already requires.
-- `DRAKEN_WORKSPACE_REMOTE`: optional remote URL to configure as `origin` inside the workspace. Use a credential-free URL. Host Git configuration is not copied.
-- `DRAKEN_WORKSPACE_ENV_FILE`: optional private Docker-format environment file, explicitly supplied to the task container. Use it for workflow credentials and configuration, such as `GH_TOKEN`, registry settings or Git identity. Bash inherits the container environment. The host's ambient environment is not forwarded. Container inspection receipts omit environment values. Tools can use these credentials, so supply only credentials appropriate to the approved work; do not print them in command output.
 - `DRAKEN_GITHUB_TOKEN`: optional token the GitHub connector reads issues with. Without it the connector uses the GitHub CLI's sign-in of the server's user (`gh auth token`). It is used by the server only and is not given to runs.
-- `DRAKEN_WORKSPACE_SCRIPT_ENV_FILE`: optional private Docker-format environment file given only to the containers that run a workflow's script blocks, never to the agent's container. Put a credential here, and not in `DRAKEN_WORKSPACE_ENV_FILE`, when only fixed scripts should be able to use it.
 - Model selection uses the normal final model: `DRAKEN_PI_FINAL_MODEL`, then `DRAKEN_PI_MODEL`, then `openai/gpt-6-astra`.
 
-The environment file remains required on the selected commit. Missing tools or credentials are specific prerequisites to report, not unsupported Factory action types. No automatic image inference or credential discovery occurs. The execution scripts and the pinned Pi manifest are included in the package file list; execution still requires the above configuration.
+The `.draken/environment.json` file remains required on the selected commit. Missing tools or credentials are specific prerequisites to report, not unsupported Factory action types. No automatic image inference or credential discovery occurs. The execution scripts and the pinned Pi manifest are included in the package file list; execution still requires the above configuration.
 
 ## Results and ownership
 

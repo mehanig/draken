@@ -67,8 +67,8 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
       <a href="/factory" onClick={go('/factory')} aria-current={tab === 'workflows' ? 'page' : undefined}>Workflows{data && <span className="factory-tab-count">{data.proposals.length}{data.nextCursor !== null ? '+' : ''}</span>}</a>
       <a href="/factory/runs" onClick={go('/factory/runs')} aria-current={tab === 'runs' ? 'page' : undefined}>Runs{!!running && <span className="factory-tab-count is-running">{running} running</span>}</a>
     </nav>
-    {tab === 'runs' ? <><FactoryExecutionSettings state={workspaces} /><FactoryRuns openWorkflow={openWorkflow} /></> : <>
-    <WrittenWorkflow onSaved={async id => { await load(); openWorkflow(id); }} />
+    {tab === 'runs' ? <><FactoryExecutionSettings state={workspaces} /><FactoryRuns openWorkflow={openWorkflow} severalRepositories={(workspaces.data?.repositories.length || 0) > 1} /></> : <>
+    <WrittenWorkflow repositories={workspaces.data?.repositories || []} onSaved={async id => { await load(); openWorkflow(id); }} />
     {error && <p role="alert">{error}</p>}
     {preparationError && <p role="alert">{preparationError}</p>}
     {workspaces.error && <p role="alert">{workspaces.error}</p>}
@@ -157,16 +157,19 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
 }
 
 /** Add a workflow written by hand: paste its DOT file and choose the scripts its script blocks run. Saving one with the same purpose again updates it. */
-function WrittenWorkflow({ onSaved }: { onSaved: (id: string) => Promise<void> }) {
+function WrittenWorkflow({ repositories, onSaved }: { repositories: string[]; onSaved: (id: string) => Promise<void> }) {
+  const [repository, setRepository] = useState('');
   const [open, setOpen] = useState(false), [text, setText] = useState(''), [scripts, setScripts] = useState<Record<string, string>>({}), [saving, setSaving] = useState(false), [error, setError] = useState('');
   return <details className="factory-written" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Add a workflow from a file</summary>
     {open && <form onSubmit={async event => {
       event.preventDefault(); setSaving(true); setError(''); const form = event.currentTarget;
-      try { const saved = await addWrittenWorkflow(text, scripts); setText(''); setScripts({}); form.reset(); await onSaved(saved.id); }
+      try { const saved = await addWrittenWorkflow(text, scripts, repositories.length > 1 ? repository : undefined); setText(''); setScripts({}); form.reset(); await onSaved(saved.id); }
       catch (cause) { setError(cause instanceof Error ? cause.message : 'The workflow could not be saved.'); }
       finally { setSaving(false); }
     }}>
+      {repositories.length > 1 && <label>Repository<select className="input" required value={repository} onChange={event => setRepository(event.target.value)}>
+        <option value="">Choose…</option>{repositories.map(folder => <option key={folder} value={folder}>{folder}</option>)}</select></label>}
       <label>Workflow file (DOT)<textarea rows={12} spellCheck={false} value={text} onChange={event => setText(event.target.value)} /></label>
       <label>Scripts its blocks run<input type="file" multiple accept=".mjs,.cjs,.js" onChange={async event => {
         const files = [...event.target.files || []];

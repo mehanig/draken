@@ -29,7 +29,7 @@ beforeEach(async()=>{
  // A real saved, Ready workflow, created from history through chat as users do.
  await generateReply(syncId,'Make a reusable workflow from that parser bug fix, ending at a review-ready PR.',randomUUID());
  started=[];cancelled=[];busy=false;places=12;
- workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repository:path.join(root,'repo'),maxCalls:16,parallelRuns:places,runs:started.map(x=>x.run)});
+ workspace.readWorkspaces=async()=>({available:true,agentAvailable:true,repositories:[path.join(root,'repo')],maxCalls:16,parallelRuns:places,runs:started.map(x=>x.run)});
  workspace.startWorkspace=async(body,token,options)=>{
   const prior=started.find(x=>x.body.requestId===body.requestId);if(prior)return prior.run;
   // Like the real start: refused when every run place is taken.
@@ -114,7 +114,10 @@ test('work that cannot start says why: no workflow, a workflow still being prepa
  looped.blocks[0].call=workflowId();db.prepare('UPDATE workflow_graphs SET graph_json=? WHERE id=?').run(JSON.stringify(looped),row.id);
  const graph=(await readFactory(undefined,new AbortController().signal)).proposals[0].graph;assert.equal(graph.loop.length,2);assert.equal(graph.loop[0],graph.loop[1]);
  const circle=send('Fix parser','Fix the parser on main.');await settled(circle,'needs_workflow');assert.match((await inbox.readThread(circle)).events.at(-1).text,/calls go in a circle/);
- const before=calls().length;workspace.readWorkspaces=async()=>({available:true,agentAvailable:false,repository:path.join(root,'repo'),maxCalls:16,runs:[]});
+ // A message whose connector names a repository is offered only that repository's workflows.
+ const elsewhere=inbox.receive({connector:'github',sourceRef:randomUUID(),sender:'admin',title:'Fix parser',request:'Fix the parser on main.',repository:'/another/repository'});await settled(elsewhere,'needs_workflow');
+ assert.equal((await inbox.readThread(elsewhere)).events.at(-1).text,'There are no saved workflows for /another/repository yet.');
+ const before=calls().length;workspace.readWorkspaces=async()=>({available:true,agentAvailable:false,repositories:[path.join(root,'repo')],maxCalls:16,runs:[]});
  const setup=send();await settled(setup,'cannot_start');assert.match((await inbox.readThread(setup)).events[0].text,/Pi agent/);
  const stranger=inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'someone-else',title:'X',request:'Y'});assert.equal(status(stranger),'cannot_start');
  assert.match((await inbox.readThread(stranger)).events[0].text,/someone-else.*no longer exists/);assert.equal(calls().length,before,'no paid call for missing setup');
@@ -265,8 +268,8 @@ test('Stop ends a periodic message without touching its run; Repeat again resume
 });
 
 test('a periodic message runs a workflow written by hand, with the outside actions its request allows, again at each interval',async()=>{
- // Factory runs in one repository; the written workflow is saved for it.
- const repo=path.join(root,'repo');require('node:child_process').execFileSync('git',['init','-q',repo]);process.env.DRAKEN_WORKSPACE_REPO=repo;
+ // Factory runs in this repository; the written workflow is saved for it.
+ const repo=path.join(root,'repo');require('node:child_process').execFileSync('git',['init','-q',repo]);require('../dist/factory/repositories').saveRepository({path:repo});
  const written=require('../dist/factory/written-workflow').saveWrittenWorkflow(fs.readFileSync(path.join(__dirname,'../docs/workflows/example.dot'),'utf8'));
  const call=await api(),allow=['open_issue'];
  select({kind:'start',workflowId:written.id,ref:'master',inputs:{},allow});
