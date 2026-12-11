@@ -62,7 +62,7 @@ function AppContent() {
           {summary?.active && <span className="spinner header-inbox-spinner" aria-hidden="true" />}{!!summary?.attention && <span className="header-inbox-count" aria-hidden="true">{summary.attention}</span>}</a>
         <a href="/history" onClick={event => linkClick(event, navigate, '/history')} aria-current={/^\/history(?:\/|$)/.test(path) ? 'page' : undefined}>Search history</a>
         <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory(?:\/runs)?\/?$/.test(path) ? 'page' : undefined}>Factory</a>
-        <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings(?:\/connectors)?\/?$/.test(path) ? 'page' : undefined}>Settings</a>
+        <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? 'page' : undefined}>Settings</a>
         {authEnabled && <><span className="muted small header-username">{username}</span><button className="icon-button" onClick={() => { if (!guard.current || guard.current()) { setMenuOpen(false); logout(); } }} aria-label="Sign out"><LogOut size={18} /></button></>}
       </nav>
     </header>
@@ -70,7 +70,7 @@ function AppContent() {
       : /^\/history(?:\/H[a-f0-9]{24})?\/?$/.test(path) ? <History key={path} navigate={navigate} reference={path.split('/')[2]} />
       : /^\/factory(?:\/runs)?\/?$/.test(path) ? <Factory tab={/^\/factory\/runs/.test(path) ? 'runs' : 'workflows'} navigate={navigate} />
       : /^\/inbox(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Inbox selected={inboxSelection(path)} navigate={navigate} />
-      : /^\/settings(?:\/connectors)?\/?$/.test(path) ? <Settings tab={/^\/settings\/connectors/.test(path) ? 'connectors' : 'general'} navigate={navigate} />
+      : /^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? <Settings tab={/^\/settings\/connectors/.test(path) ? 'connectors' : /^\/settings\/repositories/.test(path) ? 'repositories' : 'general'} navigate={navigate} />
       : path === '/' ? <Home navigate={navigate} /> : <main className="sync-home"><h1>Page not found</h1><a href="/" onClick={event => linkClick(event, navigate, '/')}>All syncs</a></main>}
   </div>;
 }

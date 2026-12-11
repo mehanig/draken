@@ -48,7 +48,9 @@ export function pickUp(id: number): void {
     const earlier = message.run_id ? await readRun(message.run_id).catch(() => null) : null;
     const from = earlier?.patchBytes && earlier.commit ? earlier : null;
     const selected = await selectWorkflow({ ...selectionInput(message), signal: controller.signal,
-      ...(from ? { continuing: { run: from.id, commit: from.commit, summary: from.detail.slice(0, 2000) } } : {}), check: () => controller.signal.throwIfAborted(), onRaw: output => { raw = output; },
+      ...(from ? { continuing: { run: from.id, commit: from.commit, summary: from.detail.slice(0, 2000) } } : {}),
+      // Work continues in the repository of the run it continues; otherwise in the one the connector named, if it named one.
+      ...(from?.repository || message.repository ? { repository: from?.repository || message.repository! } : {}), check: () => controller.signal.throwIfAborted(), onRaw: output => { raw = output; },
       ask: (payload, system) => {
         const model = defaultModels().final; usage = { model };
         return invokePi(JSON.stringify(payload), { model, system, signal: controller.signal, thinking: 'medium', onAccounting: accounting => { usage = { model, accounting }; } });

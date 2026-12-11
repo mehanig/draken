@@ -2,6 +2,8 @@ import type { WorkflowGraph } from '../workflow-learning';
 
 export interface WorkspaceRun {
   id: string; ref: string; commit: string; status: string; detail: string; createdAt: string;
+  /** The folder of the repository the run is in. */
+  repository: string;
   workflowId?: string; task?: string; inputs?: Record<string, string>; sessionId?: string;
   modelCalls: number | null; stages: { name: string; status: string }[]; patchBytes: number;
   /** The earlier run whose uncommitted changes this run started from. */
@@ -21,4 +23,18 @@ export type RunDetail = ListedRun & {
   /** While the run is going: the block it is in, since when, and the agent's latest action (times are absent for runs recorded before they were kept). */
   current: { id: string; label: string; startedAt: string | null; tool: string | null; action: string | null; actionAt: string | null } | null;
 };
-export interface WorkspacePage { maxCalls: number | null; parallelRuns: number; available: boolean; repository: string; agentAvailable: boolean; runs: WorkspaceRun[] }
+/** A repository Factory runs workflows in, as saved in Settings → Repositories. */
+export interface FactoryRepository {
+  /** The repository's folder: its canonical absolute path, which is also what names it. */
+  path: string;
+  /** The folder's own name, for display. */
+  name: string;
+  /** The repository's address: `origin` inside a run, and where the GitHub connector reads issues. Empty when not set. */
+  remote: string;
+  /** A Docker-format environment file given to the agent's container. Empty when not set. */
+  envFile: string;
+  /** A Docker-format environment file given only to the containers that run script blocks. Empty when not set. */
+  scriptEnvFile: string;
+}
+/** `repositories` are the folders of the repositories Factory runs in; `runs` are the latest runs in any of them. */
+export interface WorkspacePage { maxCalls: number | null; parallelRuns: number; available: boolean; repositories: string[]; agentAvailable: boolean; runs: WorkspaceRun[] }

@@ -9,13 +9,14 @@ const R=path.resolve(__dirname,'..');const sleep=ms=>new Promise(r=>setTimeout(r
  const git=(...a)=>cp.execFileSync('git',['-C',repo,...a],{encoding:'utf8'});git('init','-q','-b','main');git('-c','user.name=F','-c','user.email=f@localhost','add','.');git('-c','user.name=F','-c','user.email=f@localhost','commit','-qm','Fixture');
  const pi=require('./fixtures/factory-stand-in-pi.cjs')(root);
  const env={PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR,...pi.env,DRAKEN_DATA_DIR:path.join(root,'data'),DRAKEN_PI_SESSIONS_DIR:path.join(root,'sessions'),DRAKEN_HOST:'127.0.0.1',DRAKEN_PORT:'41777',DRAKEN_USERNAME:'tester',DRAKEN_PASSWORD:'tester-password-1',DRAKEN_JWT_SECRET:crypto.randomBytes(32).toString('hex'),
-  DRAKEN_WORKSPACE_REPO:repo,DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:live.DRAKEN_DOCKER_BIN,DRAKEN_DOCKER_HOST:live.DRAKEN_DOCKER_HOST,DRAKEN_PI_BIN:'/not-called'};
+  DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:live.DRAKEN_DOCKER_BIN,DRAKEN_DOCKER_HOST:live.DRAKEN_DOCKER_HOST,DRAKEN_PI_BIN:'/not-called'};
  const server=cp.spawn(process.execPath,['dist/server.js'],{cwd:R,env,stdio:['ignore','pipe','pipe']});let log='';server.stdout.on('data',d=>log+=d);server.stderr.on('data',d=>log+=d);
  const base='http://127.0.0.1:41777/api';
  try{
   for(let i=0;;i++){try{if((await fetch(base+'/auth/status')).ok)break;}catch{}if(i>60)throw Error('server did not start\n'+log);await sleep(500);}
   const login=await (await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'tester',password:'tester-password-1'})})).json();
   const h={'Content-Type':'application/json',Authorization:'Bearer '+login.token};
+  const added=await fetch(base+'/factory/repositories',{method:'POST',headers:h,body:JSON.stringify({path:repo})});if(!added.ok)throw Error('repository was not saved: '+await added.text());
   const dot=`digraph workflow { graph [label="Check and follow up"] start [shape=Mdiamond] done [shape=Msquare]
    look [label="Look", prompt="Look at the thing."]
    follow [label="Start the follow-up", prompt="Asks for the follow-up.", draken_start="Do the follow-up work. No outside actions are allowed."]

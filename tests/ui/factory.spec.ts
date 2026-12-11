@@ -330,7 +330,7 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
     task: { workflow: { purpose: 'Review Dependabot pull requests', appliesWhen: 'When asked to review dependency updates.', method: ['List them', 'Merge the safe ones'] }, limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
   let saved = false;
   await page.route('**/api/factory', route => route.fulfill({ json: saved ? { ...empty, proposals: [written] } : empty }));
-  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { available: false, agentAvailable: false, repository: '', maxCalls: null, parallelRuns: 12, runs: [] } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { available: false, agentAvailable: false, repositories: [], maxCalls: null, parallelRuns: 12, runs: [] } }));
   await page.route('**/api/factory/workflows', route => {
     const dot = route.request().postDataJSON().dot; posted.push(dot); scripts.push(route.request().postDataJSON().scripts);
     if (!dot.includes('digraph')) return route.fulfill({ status: 400, json: { error: 'Invalid workflow graph: expected digraph near token 1' } });

@@ -23,7 +23,7 @@ const CONNECTORS: ConnectorSettings[] = [{
 }, {
   id: GITHUB_CONNECTOR,
   name: 'GitHub',
-  description: 'Take labelled issues of the repository as messages.',
+  description: 'Take labelled issues of your repositories as messages.',
   settings: [],
 }];
 

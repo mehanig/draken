@@ -1,5 +1,4 @@
 import { getDb } from '../db/schema';
-import { config } from '../config';
 import { HttpError } from '../errors';
 import { digest } from '../sync/normalize';
 import { parseWrittenWorkflow, scriptName } from '../workflow-learning';
@@ -8,17 +7,23 @@ import { saveWorkflowDisplay } from './display-store';
 import { saveWrittenGuidance } from './enrichment';
 import { saveWrittenGraph } from './graph-store';
 import { workflowLocation } from './location';
+import { listRepositories } from './repositories';
 import type { FactoryPage } from './types';
 
-/** Save a workflow written by hand as a DOT file, for the repository Factory runs in. It becomes a saved workflow like
+/** Save a workflow written by hand as a DOT file, for one of the repositories Factory runs in: the one named, or the
+ * only one when there is just one. It becomes a saved workflow like
  * a learned one: shown in Factory, chosen for Inbox messages and run block by block. Nothing is learned and no model is
  * asked. The repository and the purpose (the graph's label) name the workflow, so saving a file with the same purpose
  * again updates that workflow. It takes no inputs: what a run should do is all in the blocks. A block can name a script that
  * a run executes instead of asking the model; those scripts are supplied with the file and replaced together with it. */
-export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}): { id: string; created: boolean; file: string } {
+export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, repository?: unknown): { id: string; created: boolean; file: string } {
   if (typeof source !== 'string' || !source.trim()) throw new HttpError(400, 'Provide the workflow file.');
-  const location = workflowLocation(config.workspaceRepo);
-  if (location.kind !== 'repository') throw new HttpError(409, 'Factory has no repository to run in. Set DRAKEN_WORKSPACE_REPO before adding a workflow.');
+  const repositories = listRepositories();
+  if (!repositories.length) throw new HttpError(409, 'Factory has no repository to run in. Add one in Settings → Repositories before adding a workflow.');
+  const chosen = repository === undefined && repositories.length === 1 ? repositories[0] : repositories.find(r => r.path === repository);
+  if (!chosen) throw new HttpError(400, repository === undefined ? 'Say which repository the workflow is for.' : 'Factory does not run in that repository.');
+  const location = workflowLocation(chosen.path);
+  if (location.kind !== 'repository') throw new HttpError(409, `${chosen.path} is no longer a Git repository. Check it in Settings → Repositories.`);
   let written;
   try { written = parseWrittenWorkflow(source); } catch (error) { throw new HttpError(400, (error as Error).message); }
   // Script blocks: each names a file, and exactly those files come with the workflow.

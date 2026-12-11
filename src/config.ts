@@ -47,9 +47,12 @@ export const config = {
   get codexBin() { return read('DRAKEN_CODEX_BIN'); },
   get codexHome() { return read('DRAKEN_CODEX_HOME'); },
 
-  get workspaceRepo() { return read('DRAKEN_WORKSPACE_REPO') || ''; },
-  /** The repository's address on GitHub, as configured for runs. */
-  get workspaceRemote() { return read('DRAKEN_WORKSPACE_REMOTE') || ''; },
+  /** Where Factory's repository was set before Settings → Repositories existed. Read once, by the database change
+   * that copies it into the saved repositories; nothing else uses these variables. */
+  get retiredWorkspace() {
+    return { repository: read('DRAKEN_WORKSPACE_REPO') || '', remote: read('DRAKEN_WORKSPACE_REMOTE') || '',
+      envFile: read('DRAKEN_WORKSPACE_ENV_FILE') || '', scriptEnvFile: read('DRAKEN_WORKSPACE_SCRIPT_ENV_FILE') || '' };
+  },
   /** A GitHub token for the GitHub connector; without it the connector uses the GitHub CLI's sign-in on this machine. */
   get githubToken() { return read('DRAKEN_GITHUB_TOKEN') || ''; },
   get workspaceAllowedImages() { return read('DRAKEN_WORKSPACE_ALLOWED_IMAGES'); },

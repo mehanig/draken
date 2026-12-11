@@ -168,7 +168,7 @@ test('Factory rejects invalid cursors and cancellation without returning content
 });
 test('saved workspace results and logs remain readable without revisiting original evidence',async()=>{
  require('node:child_process').execFileSync('git',['init','-q',path.join(dir,'work')]);const {id}=await seed();const {readDiscovery}=require('../dist/factory/discovery');const {readWorkspaces,workspaceLog,startWorkspace}=require('../dist/factory/workspace');const discovery=await readDiscovery(id,signal());
- Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:path.join(dir,'work'),DRAKEN_WORKSPACE_ALLOWED_IMAGES:'["approved"]',DRAKEN_DOCKER_BIN:'/not-called',DRAKEN_DOCKER_HOST:'unix:///not-called',DRAKEN_FACTORY_PI_SDK:__filename,DRAKEN_PI_FINAL_MODEL:'fixture/test'});
+ require('../dist/factory/repositories').saveRepository({path:path.join(dir,'work')});Object.assign(process.env,{DRAKEN_WORKSPACE_ALLOWED_IMAGES:'["approved"]',DRAKEN_DOCKER_BIN:'/not-called',DRAKEN_DOCKER_HOST:'unix:///not-called',DRAKEN_FACTORY_PI_SDK:__filename,DRAKEN_PI_FINAL_MODEL:'fixture/test'});
  await assert.rejects(startWorkspace({requestId:'22345678-1234-4234-8234-123456789abc',ref:'HEAD',workflowId:id,inputs:{}},'fixture-token'),/enrichment is not ready/);
  assert.equal(fs.existsSync(path.join(dir,'factory-workspaces')),false);
  const enrichment=await require('../dist/factory/enrichment').prepareEnrichment(id,{table:'background_runs',id:0},'fixture',async()=>JSON.stringify(require('./fixtures/workflow-enrichment.cjs')(discovery).guidance),signal()),task=require('../dist/factory-enrichment').workflowRequest(enrichment,{}).task;
@@ -248,7 +248,7 @@ test('Factory API uses existing authentication, same-origin and no-store policy;
 });
 test('the Runs list shows every run of the repository newest first by workflow name; one run opens with its block results',async()=>{
  require('node:child_process').execFileSync('git',['init','-q',path.join(dir,'work')]);const {id}=await seed();const {readRuns,readRun}=require('../dist/factory/workspace');
- Object.assign(process.env,{DRAKEN_WORKSPACE_REPO:path.join(dir,'work'),DRAKEN_WORKSPACE_ALLOWED_IMAGES:'["approved"]',DRAKEN_DOCKER_BIN:'/not-called',DRAKEN_DOCKER_HOST:'unix:///not-called'});
+ require('../dist/factory/repositories').saveRepository({path:path.join(dir,'work')});Object.assign(process.env,{DRAKEN_WORKSPACE_ALLOWED_IMAGES:'["approved"]',DRAKEN_DOCKER_BIN:'/not-called',DRAKEN_DOCKER_HOST:'unix:///not-called'});
  const repo=fs.realpathSync(path.join(dir,'work')),purpose=(await readFactory(undefined,signal())).proposals[0].decision.assessment.workflow.purpose;
  const make=(n,extra={})=>{const runId=`${String(n).padStart(8,'0')}-0000-4000-8000-000000000000`,run=path.join(dir,'factory-workspaces',runId);fs.mkdirSync(path.join(run,'work/agent'),{recursive:true});
   fs.writeFileSync(path.join(run,'request.json'),JSON.stringify({id:runId,ref:'main',workflowId:id,location:'key',repository:repo,createdAt:new Date(Date.UTC(2026,0,1,0,n)).toISOString(),allow:['publish'],...extra}));

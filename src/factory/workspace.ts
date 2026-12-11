@@ -11,6 +11,7 @@ import { sessionPlan, workflowRequest } from '../factory-enrichment';
 import { claimFactoryExecution } from './execution-owner';
 import { loadRunGraph, recordRunRevision } from './graph-store';
 import { parseGraphDot } from '../workflow-learning';
+import { deleteRepository, listRepositories } from './repositories';
 
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 import { config as env } from '../config';
@@ -40,15 +41,14 @@ export function saveExecutionSettings(body: unknown): void {
   })();
 }
 function config() {
-  const repository = env.workspaceRepo;
-  const location = repository ? workflowLocation(repository) : null;
-  const available = process.platform !== 'win32' && location?.kind === 'repository' && !!env.workspaceAllowedImages
+  const repositories = listRepositories();
+  const available = process.platform !== 'win32' && !!repositories.length && !!env.workspaceAllowedImages
     && !!env.dockerBin && !!env.dockerHost && fs.existsSync(entry);
   const saved = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get() as {value: string} | undefined;
   const maxCalls = saved ? Number(saved.value) : null;
   if (maxCalls !== null && (!Number.isInteger(maxCalls) || maxCalls < 1)) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
   const parallel = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_parallel_runs'").get() as {value: string} | undefined;
-  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repository, location, available: !!available, agentAvailable: !!available && !!env.factoryPiSdk && fs.existsSync(env.factoryPiSdk) };
+  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repositories, paths: repositories.map(r => r.path), available: !!available, agentAvailable: !!available && !!env.factoryPiSdk && fs.existsSync(env.factoryPiSdk) };
 }
 function requests(): Request[] {
   return fs.existsSync(root()) ? fs.readdirSync(root()).filter(validId).map(id => read<Request>(path.join(root(), id, 'request.json'))).filter((r): r is Request => !!r).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
@@ -70,18 +70,24 @@ function view(request: Request): WorkspaceRun {
   const patch = path.join(work, 'changes.patch');
   const accounting = read<{modelCalls: number}>(path.join(work, 'agent/status.json'));
   const session = read<{id: string}>(path.join(work, 'agent/session.json'));
-  return { id: request.id, ref: request.ref, workflowId: request.workflowId, task: request.task, inputs: request.inputs, sessionId: session?.id || result?.sessionId, commit: source?.commit || '', status, detail: result?.detail || (status === 'interrupted' ? 'Cleanup is not confirmed. Inspect the workspace before another run.' : status === 'failed' ? 'Repository checks failed. See the private run log.' : ''),
+  return { id: request.id, repository: repositoryOf(request), ref: request.ref, workflowId: request.workflowId, task: request.task, inputs: request.inputs, sessionId: session?.id || result?.sessionId, commit: source?.commit || '', status, detail: result?.detail || (status === 'interrupted' ? 'Cleanup is not confirmed. Inspect the workspace before another run.' : status === 'failed' ? 'Repository checks failed. See the private run log.' : ''),
     modelCalls: result ? result.modelCalls ?? null : accounting ? accounting.modelCalls ?? null : request.workflowId || request.propose ? null : 0, createdAt: request.createdAt, stages, patchBytes: fs.existsSync(patch) ? fs.statSync(patch).size : 0, ...(request.continueFrom ? { continueFrom: request.continueFrom } : {}) };
 }
-function belongsToRepository(request: Request, repository: string): boolean {
+/** The folder of the repository a run was in; '' when its record does not say. */
+function repositoryOf(request: Request): string {
   // Older receipts store the repository path in the snapshot, not the request.
   const savedPath = request.repository || read<{ repo: string }>(path.join(root(), request.id, 'work/source.json'))?.repo
     || (getDb().prepare("SELECT json_extract(display_json,'$.location.path') path FROM workflow_discoveries WHERE json_extract(display_json,'$.location.key')=? LIMIT 1").get(request.location) as { path: string } | undefined)?.path;
-  return !!savedPath && (savedPath === repository || workflowLocation(savedPath).path === repository);
+  return savedPath || '';
+}
+/** Whether the run was in one of these repositories. */
+function runsIn(request: Request, repositories: string[]): boolean {
+  const savedPath = repositoryOf(request);
+  return !!savedPath && (repositories.includes(savedPath) || repositories.includes(workflowLocation(savedPath).path));
 }
 export async function readWorkspaces(): Promise<WorkspacePage> {
-  const settings = config(), runs = settings.location ? requests().filter(r => belongsToRepository(r, settings.location!.path)).slice(0, 10).map(view) : [];
-  return { maxCalls: settings.maxCalls, parallelRuns: settings.parallelRuns, available: settings.available, agentAvailable: settings.agentAvailable, repository: settings.location?.path || '', runs };
+  const settings = config(), runs = requests().filter(r => runsIn(r, settings.paths)).slice(0, 10).map(view);
+  return { maxCalls: settings.maxCalls, parallelRuns: settings.parallelRuns, available: settings.available, agentAvailable: settings.agentAvailable, repositories: settings.paths, runs };
 }
 /** The workflow's purpose, from its saved display record (also for older IDs a consolidated workflow replaced). */
 function workflowName(id?: string): string {
@@ -89,12 +95,11 @@ function workflowName(id?: string): string {
   const saved = row?.display_json ? JSON.parse(row.display_json) : null;
   return saved?.task?.workflow?.purpose || saved?.decision?.assessment?.workflow?.purpose || (id ? 'Unknown workflow' : 'Repository checks');
 }
-/** All runs of the configured repository, newest first, 20 at a time. */
+/** All runs in the repositories Factory runs in, newest first, 20 at a time. */
 export async function readRuns(before?: string): Promise<RunsPage> {
   if (before !== undefined && Number.isNaN(Date.parse(before))) throw new HttpError(400, 'Invalid runs cursor.');
   const settings = config();
-  if (!settings.location) return { runs: [], next: null };
-  const all = requests().filter(r => belongsToRepository(r, settings.location!.path) && (before === undefined || r.createdAt < before));
+  const all = requests().filter(r => runsIn(r, settings.paths) && (before === undefined || r.createdAt < before));
   const page = all.slice(0, 20);
   return { runs: page.map(r => ({ ...view(r), workflowName: workflowName(r.workflowId) })), next: all.length > 20 ? page[19].createdAt : null };
 }
@@ -110,7 +115,7 @@ export function currentBlock(log: string): RunDetail['current'] {
 export async function readRun(id: string): Promise<RunDetail> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
   const settings = config(), request = read<Request>(path.join(root(), id, 'request.json'));
-  if (!request || !belongsToRepository(request, settings.location?.path || '')) throw new HttpError(404, 'Run not found.');
+  if (!request || !runsIn(request, settings.paths)) throw new HttpError(404, 'Run not found.');
   const agent = path.join(root(), id, 'work/agent');
   const graph = read<{ graph?: RunDetail['graph'] }>(path.join(root(), id, 'brief.json'))?.graph || null;
   const label = (block: string) => block === 'done' ? 'Done' : block === 'stop' ? 'Stop and report' : graph?.blocks.find(b => b.id === block)?.label || block;
@@ -137,13 +142,13 @@ export async function readRun(id: string): Promise<RunDetail> {
 export function runScript(id: string, name: string): { text: string } {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
   const item = read<Request>(path.join(root(), id, 'request.json')), graph = read<{ graph?: RunDetail['graph'] }>(path.join(root(), id, 'brief.json'))?.graph;
-  if (!item || !belongsToRepository(item, config().location?.path || '') || !graph?.blocks.some(block => block.script === name)) throw new HttpError(404, 'Script not found.');
+  if (!item || !runsIn(item, config().paths) || !graph?.blocks.some(block => block.script === name)) throw new HttpError(404, 'Script not found.');
   return { text: fs.readFileSync(path.join(root(), id, 'scripts', name), 'utf8') };
 }
 export async function workspaceLog(id: string): Promise<{ text: string }> {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
   const settings = config(), item = read<Request>(path.join(root(), id, 'request.json'));
-  if (!item || !belongsToRepository(item, settings.location?.path || '')) throw new HttpError(404, 'Workspace log unavailable.');
+  if (!item || !runsIn(item, settings.paths)) throw new HttpError(404, 'Workspace log unavailable.');
   const file = path.join(root(), id, 'work/events.jsonl'); let text = '';
   if (fs.existsSync(file)) for (const line of fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)) {
     try { const event = JSON.parse(line); if (event.type === 'stage-result') text = (text + `\n${event.name} — exit ${event.code}\n${event.stdout || ''}${event.stderr || ''}`).slice(-64000); }
@@ -159,7 +164,7 @@ export async function workspaceLog(id: string): Promise<{ text: string }> {
 /** Runs saved before run versions were recorded: their folders say which graph version they used. Fills in workflows with no record yet. */
 export function recordPastRunRevisions(): void {
   const settings = config();
-  for (const run of requests().filter(r => r.workflowId && r.graphRevision && belongsToRepository(r, settings.location?.path || '')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+  for (const run of requests().filter(r => r.workflowId && r.graphRevision && runsIn(r, settings.paths)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
     recordRunRevision(run.workflowId!, run.graphRevision!, run.createdAt, true);
 }
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void } = {}): Promise<WorkspaceRun> {
@@ -176,7 +181,10 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     if (!settings.agentAvailable || !token) throw new HttpError(409, 'An authenticated session and configured Factory Pi agent are required.');
     const proposal = await readProposal(input.workflowId, options.signal || new AbortController().signal), discovery = discoveryFromProposal(proposal);
     check();
-    if (proposal.location.path !== settings.location!.path) throw new HttpError(409, 'Workflow belongs to a different repository.');
+    const repository = settings.repositories.find(r => r.path === proposal.location.path);
+    if (!repository) throw new HttpError(409, `Factory does not run in this workflow’s repository (${proposal.location.path}). Add it in Settings → Repositories.`);
+    const location = workflowLocation(repository.path);
+    if (location.kind !== 'repository' || location.path !== repository.path) throw new HttpError(409, `${repository.path} is no longer a Git repository. Check it in Settings → Repositories.`);
     const enrichment = savedEnrichment(discovery).value;
     if (!enrichment) throw new HttpError(409, 'Workflow enrichment is not ready. Prepare it in Factory before running a task.');
     let execution;
@@ -190,19 +198,19 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     if (input.continueFrom) {
       const earlier = read<Request>(path.join(root(), input.continueFrom as string, 'request.json')), work = path.join(root(), input.continueFrom as string, 'work');
       const commit = read<{ commit: string }>(path.join(work, 'source.json'))?.commit;
-      if (!earlier || !belongsToRepository(earlier, settings.location!.path) || !commit || !fs.existsSync(path.join(work, 'changes.patch'))) throw new HttpError(409, 'The run to continue has no saved changes.');
+      if (!earlier || !runsIn(earlier, [repository.path]) || !commit || !fs.existsSync(path.join(work, 'changes.patch'))) throw new HttpError(409, 'The run to continue has no saved changes.');
       if (input.ref !== commit) throw new HttpError(400, "A continued run starts on the commit of the run it continues.");
       continued = { run: earlier.id, summary: (view(earlier).detail || '').slice(0, 4000), patch: fs.readFileSync(path.join(work, 'changes.patch'), 'utf8') };
     }
     const existing = requests(), prior = existing.find(r => r.id === input.requestId);
     if (prior) {
-      if (prior.ref !== input.ref || !belongsToRepository(prior, settings.location!.path) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls || (prior.graphRevision !== undefined && prior.graphRevision !== runGraph.revision) || JSON.stringify(prior.allow || []) !== JSON.stringify(allow) || prior.continueFrom !== continued?.run) throw new HttpError(409, 'Run request ID already used.');
+      if (prior.ref !== input.ref || !runsIn(prior, [repository.path]) || prior.workflowId !== input.workflowId || prior.task !== plan.task || prior.revision !== plan.workflow.revision || (prior.maxCalls === undefined ? 16 : prior.maxCalls) !== plan.policy.maxCalls || (prior.graphRevision !== undefined && prior.graphRevision !== runGraph.revision) || JSON.stringify(prior.allow || []) !== JSON.stringify(allow) || prior.continueFrom !== continued?.run) throw new HttpError(409, 'Run request ID already used.');
       return view(prior);
     }
     check();
     release = claimFactoryExecution(input.requestId, settings.parallelRuns);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
-    const request: Request = { id: input.requestId, ref: input.ref, location: settings.location!.key, repository: settings.location!.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
+    const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
     if (continued) fs.writeFileSync(path.join(dir, 'continue.patch'), continued.patch, { mode: 0o600, flag: 'wx' });
     recordRunRevision(proposal.id, runGraph.revision);
     // The run keeps the exact workflow files it used; later edits or updates do not change its record.
@@ -211,8 +219,10 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const host = env.host, address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
     save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const log = fs.openSync(path.join(dir, 'run.log'), 'wx', 0o600);
-    const child = spawn(process.execPath, [entry, settings.repository, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
-      env: { ...process.env, DRAKEN_WORKSPACE_LOCATION_KEY: request.location, DRAKEN_FACTORY_TOKEN: token }, stdio: ['ignore', log, log] }); fs.closeSync(log);
+    const child = spawn(process.execPath, [entry, repository.path, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
+      // The run's process gets this repository's address and credentials files; they are saved settings, not the server's environment.
+      env: { ...process.env, DRAKEN_WORKSPACE_LOCATION_KEY: request.location, DRAKEN_FACTORY_TOKEN: token,
+        DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile }, stdio: ['ignore', log, log] }); fs.closeSync(log);
     let cancelled = false; const releaseRun = release; release = undefined;
     const stopped = new Promise<void>(resolve => {
       const done = (code: number | null) => { try { if (!fs.existsSync(path.join(dir, 'exit.json'))) save(path.join(dir, 'exit.json'), { code, cancelled }); } catch (error) { logFailure('Workspace exit could not be recorded', { factory_run: request.id }, error); } jobs.delete(request.id); releaseRun?.(); resolve(); };
@@ -223,6 +233,12 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     void stopped.then(() => { if (!stopping) for (const listener of stopListeners) listener(); });
     return view(request);
   } finally { release?.(); starting = false; }
+}
+/** Factory stops running in a repository. Refused while one of its runs is going: that run's result could no longer be read. */
+export function removeRepository(folder: unknown): void {
+  const going = [...jobs.keys()].some(id => { const request = read<Request>(path.join(root(), id, 'request.json')); return !!request && repositoryOf(request) === folder; });
+  if (going) throw new HttpError(409, 'A run is going in this repository. Cancel it or wait for it to end, then remove the repository.');
+  deleteRepository(folder);
 }
 export function cancelWorkspace(id: string): void {
   if (!validId(id)) throw new HttpError(400, 'Invalid workspace run ID.');
