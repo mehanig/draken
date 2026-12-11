@@ -42,7 +42,7 @@ export function saveExecutionSettings(body: unknown): void {
 }
 function config() {
   const repositories = listRepositories();
-  const available = process.platform !== 'win32' && !!repositories.length && !!env.workspaceAllowedImages
+  const available = process.platform !== 'win32' && !!repositories.length
     && !!env.dockerBin && !!env.dockerHost && fs.existsSync(entry);
   const saved = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get() as {value: string} | undefined;
   const maxCalls = saved ? Number(saved.value) : null;

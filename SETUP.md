@@ -45,7 +45,7 @@ Version 0.17.0 adds the Inbox. Its tables are created on start; existing data is
 
 - Inbox runs need dashboard sign-in (the run checks its permissions with the sender's token), so local mode cannot start them; it says so in the thread.
 - A workflow graph saved earlier whose calls go in a circle is shown with the circle and cannot run. Use **Relearn blocks** on one of the workflows in the circle.
-- If you run Factory on the Draken repository itself, add Microsoft's Playwright image to `DRAKEN_WORKSPACE_ALLOWED_IMAGES` (the digest is in `.draken/environment.json`), keeping the previous image for older commits.
+- A run uses the Docker image named in the repository's `.draken/environment.json`. If the image is not on the machine yet, the first run downloads it, which can take several minutes.
 
 <a id="upgrade-to-0164"></a><!-- Preserve previous upgrade links. -->
 

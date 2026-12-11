@@ -1,16 +1,16 @@
 // A real server with temporary data, real Docker and the stand-in pi: a run reaches a question block, waits in its container for the
 // answer given in the Inbox, goes on when approved and stops when rejected.
-// Needs DRAKEN_DOCKER_BIN, DRAKEN_DOCKER_HOST and DRAKEN_WORKSPACE_ALLOWED_IMAGES (the first image is used). Run: node tests/factory-ask-live.cjs
+// Needs DRAKEN_DOCKER_BIN and DRAKEN_DOCKER_HOST. Uses the image of this repository's .draken/environment.json. Run: node tests/factory-ask-live.cjs
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const R=path.resolve(__dirname,'..');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 (async()=>{
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'ask-e2e-')),repo=path.join(root,'repo');fs.mkdirSync(path.join(repo,'.draken'),{recursive:true});
- const live=process.env,image=JSON.parse(live.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0];
+ const live=process.env,image=require('../.draken/environment.json').image;
  fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image,setup:[],checks:[{name:'Check',argv:['true']}]}));
  const git=(...a)=>cp.execFileSync('git',['-C',repo,...a],{encoding:'utf8'});git('init','-q','-b','main');git('-c','user.name=F','-c','user.email=f@localhost','add','.');git('-c','user.name=F','-c','user.email=f@localhost','commit','-qm','Fixture');
  const pi=require('./fixtures/factory-stand-in-pi.cjs')(root);
  const env={PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR,...pi.env,DRAKEN_DATA_DIR:path.join(root,'data'),DRAKEN_PI_SESSIONS_DIR:path.join(root,'sessions'),DRAKEN_HOST:'127.0.0.1',DRAKEN_PORT:'41778',DRAKEN_USERNAME:'tester',DRAKEN_PASSWORD:'tester-password-1',DRAKEN_JWT_SECRET:crypto.randomBytes(32).toString('hex'),
-  DRAKEN_WORKSPACE_ALLOWED_IMAGES:JSON.stringify([image]),DRAKEN_DOCKER_BIN:live.DRAKEN_DOCKER_BIN,DRAKEN_DOCKER_HOST:live.DRAKEN_DOCKER_HOST,DRAKEN_PI_BIN:'/not-called'};
+  DRAKEN_DOCKER_BIN:live.DRAKEN_DOCKER_BIN,DRAKEN_DOCKER_HOST:live.DRAKEN_DOCKER_HOST,DRAKEN_PI_BIN:'/not-called'};
  const server=cp.spawn(process.execPath,['dist/server.js'],{cwd:R,env,stdio:['ignore','pipe','pipe']});let log='';server.stdout.on('data',d=>log+=d);server.stderr.on('data',d=>log+=d);
  const base='http://127.0.0.1:41778/api';
  try{

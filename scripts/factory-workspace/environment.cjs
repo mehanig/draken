@@ -1,8 +1,10 @@
 const crypto=require('node:crypto');
-const pinned=value=>typeof value==='string'&&/^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$/.test(value);
-function validate(value,approvedImages){
+// The image is any Docker image name, with a tag or a digest. It is written into a Dockerfile and a docker command line,
+// so it must be one word that does not start like an option.
+const imageName=value=>typeof value==='string'&&value.length<=300&&/^[A-Za-z0-9][A-Za-z0-9./:_@-]*$/.test(value);
+function validate(value){
  if(!value||value.schema!==1||Object.keys(value).some(key=>!['schema','image','setup','checks'].includes(key)))throw Error('Unsupported environment definition');
- if(!pinned(value.image)||!approvedImages.includes(value.image))throw Error('Environment image is not approved by the host');
+ if(!imageName(value.image))throw Error('The environment needs "image": the name of a Docker image, for example node:22');
  value={...value,setup:value.setup??[],checks:value.checks??[]};
  for(const key of ['setup','checks']){
   if(!Array.isArray(value[key])||value[key].length>12)throw Error('Environment supports at most twelve setup commands and suggested checks');
@@ -15,4 +17,4 @@ function validate(value,approvedImages){
  return structuredClone(value);
 }
 const fingerprint=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-module.exports={validate,pinned,fingerprint};
+module.exports={validate,fingerprint};

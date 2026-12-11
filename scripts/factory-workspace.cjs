@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),{spawn}=require('node:child_process'),{pathToFileURL}=require('node:url');
-const {validate,pinned,fingerprint}=require('./factory-workspace/environment.cjs');
+const {validate,fingerprint}=require('./factory-workspace/environment.cjs');
 const {assertDockerHost,dockerIsolation}=require('../dist/factory/docker');
 const {workflowLocation}=require('../dist/factory/location');
 const {sdkConfiguration,resolveSkills,containerLogin}=require('./factory-workspace/host-pi.cjs');
@@ -57,8 +57,7 @@ async function main(){
  process.umask(0o077);
  const [repoArg,ref,outputArg,briefFile]=process.argv.slice(2),repo=path.resolve(repoArg||'.'),output=path.resolve(outputArg||'.');
  const binary=process.env.DRAKEN_DOCKER_BIN,host=process.env.DRAKEN_DOCKER_HOST;
- const approved=JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES||'[]');
- if(!repoArg||!ref||!outputArg||!briefFile||!binary||!host||!Array.isArray(approved)||!approved.length||approved.length>16||approved.some(image=>!pinned(image)))throw Error('Usage: factory-workspace.cjs REPOSITORY COMMIT NEW_OUTPUT_DIRECTORY BRIEF_FILE; configure Docker and DRAKEN_WORKSPACE_ALLOWED_IMAGES');
+ if(!repoArg||!ref||!outputArg||!briefFile||!binary||!host)throw Error('Usage: factory-workspace.cjs REPOSITORY COMMIT NEW_OUTPUT_DIRECTORY BRIEF_FILE; configure DRAKEN_DOCKER_BIN and DRAKEN_DOCKER_HOST');
  fs.mkdirSync(output,{mode:0o700});const controller=new AbortController();const abort=()=>controller.abort();
  // Kept registered (not once) until the end: signal-exit, loaded by the pi SDK, kills the process on SIGTERM when no other listener is left.
  process.on('SIGTERM',abort);process.on('SIGINT',abort);
@@ -120,10 +119,18 @@ async function main(){
  try{
   source=await snapshot(repo,ref,controller.signal);save('source.json',{repo,ref,locationKey:source.locationKey,commit:source.commit,objectFormat:source.objectFormat,fileCount:source.fileCount,packSHA256:crypto.createHash('sha256').update(source.pack).digest('hex'),uncommittedIncluded:false,historyIncluded:true});fs.writeFileSync(path.join(output,'source.pack'),source.pack,{mode:0o600,flag:'wx'});
   if(!Object.hasOwn(source.files,'.draken/environment.json'))throw Error('Missing required file: .draken/environment.json. Add and commit it to the selected branch or commit before running repository checks.');
-  environment=validate(JSON.parse(source.files['.draken/environment.json']),approved);
+  environment=validate(JSON.parse(source.files['.draken/environment.json']));
   authorization=loadBrief(path.resolve(briefFile),repo,source.commit);const config=sdkConfiguration(),sdk=await import(pathToFileURL(config.entry).href);await authorization.authorize(controller.signal);save('workflow.json',authorization.brief);
   skills=await resolveSkills([...new Set(authorization.brief.graph.blocks.flatMap(block=>block.skills||[]))],source.paths,repo,sdk);save('skills.json',Object.fromEntries([...skills].map(([name,skill])=>[name,skill.copy||skill.folder])));
-  const info=JSON.parse((await docker(['image','inspect',environment.image],{signal:controller.signal})).toString())[0];assertDockerHost(JSON.parse((await docker(['info','--format','{{json .}}'],{signal:controller.signal})).toString()),host,info.Id);
+  // The image on this machine is used as it is. It is downloaded only when it is not here yet.
+  const inspect=()=>docker(['image','inspect',environment.image],{signal:controller.signal});
+  const found=await inspect().catch(async()=>{
+   controller.signal.throwIfAborted();record({type:'stage-started',name:'Download the image'});
+   try{await docker(['pull','--quiet',environment.image],{signal:controller.signal,timeout:1800000});}
+   catch(error){controller.signal.throwIfAborted();throw Error(`The image ${environment.image} is not on this machine and could not be downloaded. ${error.message}`);}
+   record({type:'stage-result',name:'Download the image',code:0});return inspect();
+  });
+  const info=JSON.parse(found.toString())[0];assertDockerHost(JSON.parse((await docker(['info','--format','{{json .}}'],{signal:controller.signal})).toString()),host,info.Id);
   save('environment.json',environment);
   // Image 1, built once per base image and pi version: the environment's image plus pi. This is the only build that downloads anything.
   const runtime=piRuntime(),runtimeFiles=fs.readdirSync(runtime,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()&&!path.join(entry.parentPath,entry.name).includes('node_modules')).map(entry=>path.join(entry.parentPath,entry.name)).sort();
@@ -132,7 +139,7 @@ async function main(){
   if(!await docker(['image','inspect','--format','{{.Id}}',piTag],{signal:controller.signal}).then(()=>true,()=>false)){
    record({type:'stage-started',name:'Install pi into the run image'});
    const context=path.join(output,'pi-image');fs.mkdirSync(context,{mode:0o700});fs.cpSync(runtime,path.join(context,'pi'),{recursive:true,filter:file=>path.basename(file)!=='node_modules'});
-   fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${environment.image}\nUSER root\nCOPY pi/ /factory/pi/\nRUN cd /factory/pi && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force && chmod -R a+rX /factory/pi\n`);
+   fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${info.Id}\nUSER root\nCOPY pi/ /factory/pi/\nRUN cd /factory/pi && npm ci --omit=dev --no-audit --no-fund && npm cache clean --force && chmod -R a+rX /factory/pi\n`);
    try{await docker(['build','--quiet','-t',piTag,context],{signal:controller.signal,timeout:900000});}
    catch(error){controller.signal.throwIfAborted();throw Error(`Pi could not be installed into the run image. This needs access to the npm registry and Node 22.19 or newer with npm in ${environment.image}. ${error.message}`);}
    finally{fs.rmSync(context,{recursive:true,force:true});}
@@ -149,7 +156,7 @@ async function main(){
   fs.writeFileSync(path.join(context,'Dockerfile'),`FROM ${piTag}\nUSER root\nRUN mkdir -p /factory/out /factory/sessions /workspace && chown 65532:65532 /workspace\nCOPY worker.cjs runner.cjs /factory/\nCOPY scripts/ /factory/scripts/\nRUN chmod 644 /factory/worker.cjs /factory/runner.cjs && chmod -R a+rX /factory/scripts\nLABEL draken.environment=${key}\nUSER 65532:65532\nWORKDIR /workspace\nCMD ["node", "/factory/worker.cjs"]\n`);
   image=(await docker(['build','--network=none','--quiet','-t','draken-workspace:'+key,context],{signal:controller.signal,timeout:180000})).toString().trim().split('\n').at(-1);
   if(!/^sha256:[a-f0-9]{64}$/.test(image))throw Error('Build did not return a pinned image ID');
-  save('image.json',{id:image,base:environment.image,pi:piTag,recipe:key});
+  save('image.json',{id:image,base:environment.image,baseId:info.Id,pi:piTag,recipe:key});
   // The agent's records and its session are written straight into folders on this machine, so they are here whatever happens to the container.
   const user=containerUserOnHost(),run=path.basename(output)==='work'?path.basename(path.dirname(output)):path.basename(output);
   const sessions=authorization.sessionDirectory?path.join(authorization.sessionDirectory,run):undefined;

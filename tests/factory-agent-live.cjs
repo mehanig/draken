@@ -1,5 +1,5 @@
 // Real Docker, stand-in pi: the whole path of a Factory run with the agent inside the container, without a model.
-// Needs DRAKEN_DOCKER_BIN, DRAKEN_DOCKER_HOST and DRAKEN_WORKSPACE_ALLOWED_IMAGES (the first image is used). Run: node tests/factory-agent-live.cjs
+// Needs DRAKEN_DOCKER_BIN and DRAKEN_DOCKER_HOST. Uses the image of this repository's .draken/environment.json, or DRAKEN_LIVE_IMAGE. Run: node tests/factory-agent-live.cjs
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const {workflowLocation}=require('../dist/factory/location'),{sessionPlan}=require('../dist/factory-enrichment'),graphs=require('./fixtures/workflow-graph.cjs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -7,7 +7,7 @@ async function main(){
  process.umask(0o077);const root=fs.mkdtempSync(path.join(os.tmpdir(),'factory-agent-live-')),repo=path.join(root,'repo');console.log('Receipts:',root);
  const pi=require('./fixtures/factory-stand-in-pi.cjs')(root),agent=pi.agent;
  fs.mkdirSync(repo);fs.mkdirSync(path.join(repo,'.draken'));
- const image=JSON.parse(process.env.DRAKEN_WORKSPACE_ALLOWED_IMAGES)[0];fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image,setup:[],checks:[{name:'Check',argv:['node','verify.cjs']}]}));fs.writeFileSync(path.join(repo,'verify.cjs'),'throw Error("Host must not automatically run suggested checks");');
+ const image=process.env.DRAKEN_LIVE_IMAGE||require('../.draken/environment.json').image;fs.writeFileSync(path.join(repo,'.draken/environment.json'),JSON.stringify({schema:1,image,setup:[],checks:[{name:'Check',argv:['node','verify.cjs']}]}));fs.writeFileSync(path.join(repo,'verify.cjs'),'throw Error("Host must not automatically run suggested checks");');
  for(const file of ['package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml']){fs.mkdirSync(path.dirname(path.join(repo,file)),{recursive:true});fs.writeFileSync(path.join(repo,file),file==='package.json'?'{"name":"fixture","version":"1.0.0"}':'original');}
  // A project skill exists only in the commit, not in the working folder: the run must read it from its own checkout.
  fs.mkdirSync(path.join(repo,'.pi/skills/careful'),{recursive:true});fs.writeFileSync(path.join(repo,'.pi/skills/careful/SKILL.md'),'---\nname: careful\n---\nWork carefully.\n');

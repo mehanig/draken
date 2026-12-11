@@ -55,7 +55,6 @@ export const config = {
   },
   /** A GitHub token for the GitHub connector; without it the connector uses the GitHub CLI's sign-in on this machine. */
   get githubToken() { return read('DRAKEN_GITHUB_TOKEN') || ''; },
-  get workspaceAllowedImages() { return read('DRAKEN_WORKSPACE_ALLOWED_IMAGES'); },
   get dockerBin() { return read('DRAKEN_DOCKER_BIN'); },
   get dockerHost() { return read('DRAKEN_DOCKER_HOST'); },
   get factoryPiSdk() { return read('DRAKEN_FACTORY_PI_SDK'); },
