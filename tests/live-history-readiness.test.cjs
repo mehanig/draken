@@ -46,20 +46,20 @@ function snapshot(entryId='answer',created=OLD,sessionId='captured'){
  return id;
 }
 function sourceQueries(){
- const prepare=db.prepare,counts={prepare:0,walks:0,originals:0};
+ const prepare=db.prepare,counts={prepare:0,walks:0};
  db.prepare=function(sql){
   counts.prepare++;const statement=prepare.call(this,sql);
   if (/agent_entries|agent_sessions|sync_items|FROM syncs|sync_messages/.test(sql)) {
    for(const method of ['get','all','iterate']) {
     const run=statement[method];statement[method]=function(...args){
-     counts.walks++;if (/WHERE session_id=\? AND entry_id=\?/.test(sql)) counts.originals++;
+     counts.walks++;
      return run.apply(this,args);
     };
    }
   }
   return statement;
  };
- return {counts,reset(){counts.prepare=counts.walks=counts.originals=0;},close(){db.prepare=prepare;}};
+ return {counts,reset(){counts.prepare=counts.walks=0;},close(){db.prepare=prepare;}};
 }
 function receipt(){return cache.prepare("SELECT value FROM meta WHERE key='call-history-ready-v1'").get()?.value;}
 function vectors(){return cache.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all();}
@@ -87,15 +87,14 @@ test('real append+scan advances both cursors but preserves the captured stamp; l
  assert.ok((await index.search({question:'implementation',before:LATER},undefined,true)).results.some(row=>row.at===NEW),'next prepared turn can retrieve new original history');
 });
 
-test('new aliases of captured originals require links even with zero source-counter delta; post-cutoff-only aliases do not',async()=>{
- await prepared();const before=historyStamp(db,BEFORE),stamps=[...sourceStamps(db,BEFORE)],embedded=calls;
+test('a sync that includes prepared records changes no stamp and needs no preparation',async()=>{
+ await prepared();const before=historyStamp(db,BEFORE),stamps=[...sourceStamps(db,BEFORE)],embedded=calls,changes=cache.prepare('SELECT total_changes() n').get().n;
  snapshot('answer',NEW);
- assert.deepEqual([...sourceStamps(db,BEFORE)],stamps,'same original projection counts once');
- assert.notEqual(historyStamp(db,BEFORE),before,'old original timestamp, not new snapshot creation time, controls required search membership');
- assert.equal(indexReadiness(cache,db,true).ready,false);
- await index.prepare({before:BEFORE},undefined,true);assert.equal(calls,embedded,'new links reuse vectors');assert.equal(indexReadiness(cache,db,true).ready,true);
+ assert.deepEqual([...sourceStamps(db,BEFORE)],stamps);assert.equal(historyStamp(db,BEFORE),before,'the index holds each record once, whichever syncs include it');
+ assert.equal(indexReadiness(cache,db,true).ready,true);
+ await index.prepare({before:BEFORE},undefined,true);assert.equal(calls,embedded);assert.equal(cache.prepare('SELECT total_changes() n').get().n,changes,'nothing is written for the sync');
  const captured=historyStamp(db,BEFORE);append();await scan();snapshot('next',NEW);
- assert.equal(historyStamp(db,BEFORE),captured);assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(indexReadiness(cache,db).ready,false);
+ assert.equal(historyStamp(db,BEFORE),captured);assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(indexReadiness(cache,db).ready,false,'the appended record itself still needs preparing');
 });
 
 test('metadata checks never open source bodies, infer, write receipts, scan or start workers',async()=>{
@@ -108,7 +107,7 @@ test('metadata checks never open source bodies, infer, write receipts, scan or s
  assert.equal(require('../dist/memory/service').historyProgress().active,false);
 });
 
-test('alternating home/overview captured and current polls reuse bounded metadata, including frozen originals',async()=>{
+test('alternating home/overview captured and current polls reuse bounded metadata, however many syncs include the records',async()=>{
  session();
  const rows=[];for(let n=0;n<120;n++)rows.push(message(`bulk-${n}`,n?`bulk-${n-1}`:'answer',OLD,`Synthetic original ${n}.`));
  fs.appendFileSync(root+'/sessions/captured.jsonl',rows.map(JSON.stringify).join('\n')+'\n');await scan();
@@ -118,17 +117,17 @@ test('alternating home/overview captured and current polls reuse bounded metadat
  fs.lstatSync=function(...args){stats++;return lstat.apply(this,args);};
  try{
   assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(indexReadiness(cache,db).ready,true);
-  assert.ok(query.counts.originals>=62,'cold current scope verifies frozen originals');
+  assert.ok(query.counts.walks>0,'a cold scope reads the database');
   query.reset();stats=0;
   for(let n=0;n<70;n++){
    assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(indexReadiness(cache,db).ready,true);
   }
-  assert.equal(query.counts.walks,0,'no source scans, frozen JSON reads or per-original gets on warm polls');
-  assert.equal(query.counts.originals,0);assert.ok(query.counts.prepare<=70*5,'only bounded revision/strict flag SQL');
+  assert.equal(query.counts.walks,0,'no source scans or reads of saved sync items on warm polls');
+  assert.ok(query.counts.prepare<=70*5,'only bounded revision/strict flag SQL');
   assert.equal(stats,140,'each scope still validates its required original file each time');
   db.exec("INSERT INTO sync_settings VALUES('readiness-test','revision')");query.reset();
   assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(indexReadiness(cache,db).ready,true);
-  assert.ok(query.counts.originals>=124,'same-connection total_changes invalidates both slots');
+  assert.ok(query.counts.walks>0,'same-connection total_changes invalidates both slots');
   query.reset();assert.equal(indexReadiness(cache,db,true).ready,true);assert.equal(query.counts.walks,0);
  }finally{fs.lstatSync=lstat;query.close();}
 });
@@ -205,7 +204,7 @@ test('external DB commits invalidate cached admission even without local total_c
  try{
   other.exec("UPDATE agent_entries SET present=0 WHERE entry_id='answer'");
   assert.equal(db.prepare('SELECT total_changes() n').get().n,changes);
-  assert.equal(indexReadiness(cache,db,true).ready,false);assert.ok(query.counts.originals>0);
+  assert.equal(indexReadiness(cache,db,true).ready,false);assert.ok(query.counts.walks>0);
   other.exec("UPDATE agent_entries SET present=1 WHERE entry_id='answer'");
   assert.equal(indexReadiness(cache,db,true).ready,true);
  }finally{other.close();query.close();}
@@ -215,10 +214,10 @@ test('file metadata is checked on cache hits and safe append metadata changes re
  await prepared();snapshot();await index.prepare({before:BEFORE},undefined,true);
  const file=root+'/sessions/captured.jsonl',stamp=historyStamp(db,BEFORE),query=sourceQueries();
  try{
-  append();assert.equal(historyStamp(db,BEFORE),stamp);assert.ok(query.counts.originals>0,'valid size/mtime change rebuilds DB-derived state');
+  append();assert.equal(historyStamp(db,BEFORE),stamp);assert.ok(query.counts.walks>0,'valid size/mtime change rebuilds DB-derived state');
   query.reset();assert.equal(historyStamp(db,BEFORE),stamp);assert.equal(query.counts.walks,0);
   fs.utimesSync(file,new Date(),new Date(Date.now()+10000));
-  assert.equal(historyStamp(db,BEFORE),stamp);assert.ok(query.counts.originals>0,'mtime-only change on an appended file also rebuilds');
+  assert.equal(historyStamp(db,BEFORE),stamp);assert.ok(query.counts.walks>0,'mtime-only change on an appended file also rebuilds');
   fs.renameSync(file,file+'.original');fs.copyFileSync(file+'.original',file);
   assert.throws(()=>historyStamp(db,BEFORE),/unavailable/,'replacement inode cannot use warm metadata');
   fs.unlinkSync(file);fs.renameSync(file+'.original',file);
@@ -233,11 +232,11 @@ test('cutoff and roots replace one captured slot without evicting current metada
  await prepared();snapshot();await index.prepare({before:BEFORE},undefined,true);append();await scan();
  const current=historyStamp(db),captured=historyStamp(db,BEFORE),query=sourceQueries();
  try{
-  assert.notEqual(historyStamp(db,LATER),captured);assert.ok(query.counts.originals>0);
+  assert.notEqual(historyStamp(db,LATER),captured);assert.ok(query.counts.walks>0);
   query.reset();assert.equal(historyStamp(db),current);assert.equal(query.counts.walks,0);
-  assert.equal(historyStamp(db,BEFORE),captured);assert.ok(query.counts.originals>0,'old cutoff was replaced, not retained in an unbounded map');
-  query.reset();assert.notEqual(historyStamp(db,BEFORE,root+'/different'),captured);assert.ok(query.counts.originals>0);
-  query.reset();assert.equal(historyStamp(db,BEFORE),captured);assert.ok(query.counts.originals>0,'resolved roots are part of cache identity');
+  assert.equal(historyStamp(db,BEFORE),captured);assert.ok(query.counts.walks>0,'old cutoff was replaced, not retained in an unbounded map');
+  query.reset();assert.notEqual(historyStamp(db,BEFORE,root+'/different'),captured);assert.ok(query.counts.walks>0);
+  query.reset();assert.equal(historyStamp(db,BEFORE),captured);assert.ok(query.counts.walks>0,'resolved roots are part of cache identity');
   const priorRoot=process.env.DRAKEN_PI_SESSIONS_DIR;
   try{process.env.DRAKEN_PI_SESSIONS_DIR=root+'/different';assert.notEqual(historyStamp(db,BEFORE),captured);}
   finally{process.env.DRAKEN_PI_SESSIONS_DIR=priorRoot;}
@@ -317,20 +316,6 @@ test('post-cutoff context edits to captured content invalidate readiness without
  assert.equal(db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=?').get(id).evidence_json,frozen);
  const reader=new EvidenceReader(db);try{assert.equal(reader.read(frozen).text,'Synthetic captured topic');}finally{reader.close();}
  await index.prepare({before:BEFORE},undefined,true);assert.equal(indexReadiness(cache,db,true).ready,true);
-});
-
-test('rewrites/removals of frozen-only old branch records are rejected after scan, even though immutable frozen stamps never change',async()=>{
- await prepared();snapshot();
- fs.appendFileSync(root+'/sessions/captured.jsonl',JSON.stringify(message('branch','user',NEW,'A different branch report.'))+'\n');await scan();
- assert.equal(db.prepare("SELECT active FROM agent_entries WHERE entry_id='answer'").get().active,0);
- await index.prepare({before:BEFORE},undefined,true);const stamps=[...sourceStamps(db,BEFORE)];
- const file=root+'/sessions/captured.jsonl',bytes=fs.readFileSync(file,'utf8');
- fs.writeFileSync(file,bytes.replace('Original reported result','Modified reported result'));fs.utimesSync(file,new Date(),new Date(Date.now()+10000));await scan();
- assert.deepEqual([...sourceStamps(db,BEFORE)],stamps,'frozen hashes are historical, not a signal that the original remains intact');
- assert.equal(indexReadiness(cache,db,true).ready,false);
- fs.writeFileSync(file,bytes);fs.utimesSync(file,new Date(),new Date(Date.now()+20000));await scan();assert.equal(indexReadiness(cache,db,true).ready,true);
- fs.writeFileSync(file,bytes.split('\n').filter(line=>!line.includes('"id":"answer"')).join('\n'));await scan();
- assert.equal(indexReadiness(cache,db,true).ready,false,'removal of a frozen-only original is also unavailable');
 });
 
 test('legacy hash receipts require an explicit cached migration, never regenerated vectors',async()=>{

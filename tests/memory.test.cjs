@@ -78,13 +78,16 @@ test('call readiness is metadata-only, survives reopening, and invalidates on ne
   try{assert.equal(indexReadiness(reopened,db).ready,true);}finally{reopened.close();}
 });
 
-test('empty history needs no model and new frozen aliases require links, not new vectors',async()=>{
+test('empty history needs no model; a sync that includes an indexed record adds nothing to the index',async()=>{
   const {indexReadiness}=require('../dist/memory/readiness');
   await index.prepare();assert.equal(indexReadiness(cache,db).ready,true);assert.equal(model.calls,0);assert.equal(model.setups,0);
   const id=entry('Whisper proposal; tests unverified.');await index.prepare();const calls=model.calls;
   const e=db.prepare('SELECT * FROM agent_entries WHERE id=?').get(id),s=sync();
-  db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s,e.event_key,frozen(e));assert.equal(indexReadiness(cache,db).ready,false);
-  await index.prepare();assert.equal(indexReadiness(cache,db).ready,true);assert.equal(model.calls,calls,'a new alias reuses the same vector');
+  const records=cache.prepare('SELECT ref FROM records ORDER BY ref').all(),changes=cache.prepare('SELECT total_changes() n').get().n;
+  db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s,e.event_key,frozen(e));
+  assert.equal(indexReadiness(cache,db).ready,true,'the index is still complete: the sync points at a record it already has');
+  await index.prepare();assert.equal(model.calls,calls);assert.deepEqual(cache.prepare('SELECT ref FROM records ORDER BY ref').all(),records);
+  assert.equal(cache.prepare('SELECT total_changes() n').get().n,changes,'nothing is written for it');
 });
 
 test('prepared-only voice searches never embed missing passages and still verify original bytes',async()=>{
@@ -100,14 +103,6 @@ test('prepared-only voice searches never embed missing passages and still verify
   await index.prepare();const file=db.prepare("SELECT path FROM agent_sessions WHERE id='session-a'").get().path;
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('Whisper','Changed'));
   const preparedCalls=model.calls;await assert.rejects(index.search({question:'speech',before},undefined,true));assert.equal(model.calls,preparedCalls+1,'only query inference precedes selected-original validation');
-});
-
-test('prepared frozen references do not depend on mutable current entry row IDs',async()=>{
-  entry('Frozen original: deployment unverified.');
-  const snapshot=require('../dist/sync/store').startSync();await index.prepare();
-  const {ref}=cache.prepare("SELECT ref FROM records WHERE sync_id=? AND json_extract(json,'$.kind')='snapshot'").get(snapshot.id);
-  db.prepare('DELETE FROM agent_entries').run();
-  assert.match(index.read(ref,0,new Date().toISOString()).record.text,/Frozen original: deployment unverified/);
 });
 
 test('prepared search and source reads resolve selected records only, without corpus scans or writes',async t=>{
@@ -192,19 +187,20 @@ test('current exclusions, missing sources, branch changes and baseline are enfor
   assert.equal((await index.search({ question: 'Whisper' })).results.length, 0);
 });
 
-test('reviewed frozen evidence stays searchable; attributions retain scope and share automatic embedding cache', async () => {
+test('a reviewed record stays searchable, once; when it changes the index holds its current text', async () => {
   const id = entry('Whisper proposal; tests unverified.'); const s = sync();
   const e = db.prepare('SELECT * FROM agent_entries WHERE id=?').get(id);
   db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s, e.event_key, frozen(e));
   db.prepare('INSERT INTO sync_coverage VALUES(?,?)').run(e.event_key, s);
-  const found = await index.search({ question: 'Whisper' }); assert.equal(found.results.length, 1);
-  assert.equal(model.calls, 2, 'one passage embedding plus one query, despite two source attributions');
-  const original = (await index.search({ question: 'Whisper', sync_id: s })).results[0];
-  assert.equal(original.sync_id, s); assert.equal(original.origin_ref, 'E1');
+  const found = await index.search({ question: 'Whisper' });
+  assert.deepEqual(found.results.map(item => [item.kind, item.sync_id, item.text]), [['session', null, 'Whisper proposal; tests unverified.']]);
+  assert.equal(model.calls, 2, 'one passage embedding plus one query');
+  assert.equal(cache.prepare('SELECT COUNT(*) n FROM records').get().n, 1, 'the sync adds no second record');
+  assert.deepEqual((await index.search({ question: 'Whisper', sync_id: s })).results, [], 'a session record does not belong to one sync');
   change(id, 'Whisper decision changed. No tests were run.');
   const updated = await index.search({ question: 'Whisper' }); assert.equal(updated.mode, 'hybrid');
-  assert.equal(index.read(original.ref).record.text, 'Whisper proposal; tests unverified.');
-  assert.ok(updated.results.some(item => /decision changed/.test(item.text)));
+  assert.deepEqual(updated.results.map(item => item.text), ['Whisper decision changed. No tests were run.']);
+  assert.throws(() => index.read(found.results[0].ref), /no longer admitted or its text changed/);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM sync_coverage').get().n, 1);
 });
 
@@ -399,4 +395,30 @@ test('foreground history preempts only background work and waits for the old wor
   await assert.rejects(service.prepareHistory(new Date().toISOString(),new AbortController().signal,true),/stopped/);assert.equal(service.historyProgress().queued,0);
   const result={mode:'hybrid',results:[],limitations:'synthetic'};workers[1].emit('message',{id:workers[1].message.id,value:result});assert.deepEqual(await foreground,result);
  } finally {service.stopHistory();for(const worker of workers)worker.emit('exit',null,'SIGTERM');processes.fork=originalFork;}
+});
+
+test('an index made by the previous version loses its per-sync records once; session records, their vectors and references stay, and nothing is embedded again', async () => {
+  const {indexReadiness}=require('../dist/memory/readiness');
+  entry('Whisper was retired.');entry('Tests were not run.','session-b');await index.prepare();
+  const kept=cache.prepare('SELECT ref,json FROM records ORDER BY ref').all(),vectors=()=>cache.prepare('SELECT hash,hex(embedding) bytes FROM embedding_cache ORDER BY hash').all(),before=vectors(),calls=model.calls;
+  // As the previous version left it: one more record for each item of each sync, sharing the session record's passage,
+  // plus one such record whose shortened text has a passage of its own.
+  const session=JSON.parse(kept[0].json),link=cache.prepare('SELECT offset,passage_id FROM chunk_links WHERE ref=?').get(kept[0].ref);
+  const add=(ref,sync,passage)=>{cache.prepare('INSERT INTO records VALUES(?,?,?,?,?,?,?)').run(ref,JSON.stringify({...session,ref,kind:'snapshot',sync_id:sync,origin_ref:'E1'}),session.session_id,sync,session.at,session.group,session.position);
+    const id=cache.prepare('INSERT INTO chunk_links(ref,offset,passage_id) VALUES(?,?,?)').run(ref,link.offset,passage).lastInsertRowid;cache.prepare('INSERT INTO words(rowid,body) VALUES(?,?)').run(id,'Whisper was retired.');};
+  add('H'+'1'.repeat(24),7,link.passage_id);add('H'+'2'.repeat(24),8,link.passage_id);
+  const own=Number(cache.prepare("INSERT INTO passages(hash,embedded) VALUES(?,1)").run('f'.repeat(64)).lastInsertRowid),vector=new Float32Array(384);vector[1]=1;
+  cache.prepare('INSERT INTO passage_vectors(rowid,embedding) VALUES(?,?)').run(BigInt(own),Buffer.from(vector.buffer));add('H'+'3'.repeat(24),8,own);
+  cache.prepare("UPDATE meta SET value='history-index-v3-contentless' WHERE key='schema'").run();
+  assert.equal(cache.prepare('SELECT COUNT(*) n FROM records').get().n,5);assert.equal(vectors().length,before.length+1);
+  assert.equal(indexReadiness(cache,db).ready,false,'an index of the previous version is not used as it is');
+  index=new HistoryIndex(cache,db,model);
+  assert.deepEqual(cache.prepare('SELECT ref,json FROM records ORDER BY ref').all(),kept,'the session records are untouched');
+  assert.deepEqual(vectors(),before,'the passage only a removed record used is gone with its vector; the others are byte for byte the same');
+  assert.equal(cache.prepare("SELECT COUNT(*) n FROM words WHERE words MATCH 'retired'").get().n,1,'one keyword posting is left for the record');
+  assert.equal(cache.prepare("SELECT value FROM meta WHERE key='schema'").get().value,'history-index-v4-records-once');
+  await index.prepare();assert.equal(model.calls,calls,'nothing is embedded again');assert.equal(indexReadiness(cache,db).ready,true);
+  const found=await index.search({question:'Whisper'});assert.deepEqual(found.results.map(item=>item.kind),['session']);
+  assert.ok(kept.some(row=>row.ref===found.results[0].ref),'the reference is the one the session record always had');
+  index=new HistoryIndex(cache,db,model);assert.equal(cache.prepare('SELECT COUNT(*) n FROM records').get().n,2,'opening it again changes nothing');
 });

@@ -116,12 +116,14 @@ async function prepareDelta(expected) {
   assert.equal(canonical(), original, 'index preparation cannot change review, membership or source metadata');
   assert.equal(indexReadiness(cache, db, false).ready, true);
 }
+/** The passage hashes of these records: what the index keeps vectors for. */
+const hashesOf = (list, fingerprint = model.fingerprint) => new Set(list.flatMap(record => [...passages(record, fingerprint)].map(item => item.hash)));
 function sameItems(sync, ids) {
   const keys = ids.map(id => db.prepare('SELECT event_key FROM agent_entries WHERE id=?').get(id).event_key).sort();
   assert.deepEqual(sync.items.map(item => item.event_key).sort(), keys, 'new snapshot includes ALL unreviewed old entries plus arrivals');
 }
 
-test('actual expired unreviewed syncs roll into a combined snapshot: only new passages embed, old vectors/Hrefs persist', async () => {
+test('expired unreviewed syncs roll into a combined snapshot: only new records embed, and no sync adds index records, links or vectors', async () => {
   const firstIds = entries('FIRST', 9);
   firstIds.push(entry('LONG first source. ' + 'A retained detail. '.repeat(110)));
   const first = store.startSync(); sameItems(first, firstIds);
@@ -130,7 +132,7 @@ test('actual expired unreviewed syncs roll into a combined snapshot: only new pa
     .run(first.id, '2020-01-03T00:00:00.000Z');
   await prepareDelta(expectedMissing());
   const firstVectors = vectors(), firstLinks = links();
-  assert.ok(firstLinks.length > firstVectors.length, 'originals and old frozen aliases already share vectors');
+  assert.equal(firstLinks.length, firstVectors.length, 'one link per passage: the sync that includes these records adds none');
   expire(first);
   const secondIds = [...firstIds, ...entries('SECOND', 4, 'session-b')];
   const second = store.startSync(); assert.notEqual(second.id, first.id); sameItems(second, secondIds);
@@ -148,11 +150,10 @@ test('actual expired unreviewed syncs roll into a combined snapshot: only new pa
   const delta = expectedMissing(); assert.equal(delta.length, 3);
   assert.ok(delta.every(body => !oldBodies.has(body)));
   await prepareDelta(delta); retained(oldVectors); retainedLinks(oldLinks);
-  const originals = new Map(records().filter(r => r.kind === 'session').map(r => [r.identity, r]));
-  for (const alias of records().filter(r => r.sync_id === combined.id)) {
-    const ids = ref => cache.prepare('SELECT offset,passage_id FROM chunk_links WHERE ref=? ORDER BY offset').all(ref);
-    assert.deepEqual(ids(alias.ref), ids(originals.get(alias.identity).ref));
-  }
+  // Three syncs have included these records; the index still has each record once, and only the one conversation message belongs to a sync.
+  assert.deepEqual(records().map(r => r.kind).sort(), [...combinedIds.map(() => 'session'), 'discussion'].sort());
+  assert.deepEqual(records().filter(r => r.sync_id !== null).map(r => [r.kind, r.sync_id]), [['discussion', first.id]]);
+  assert.equal(links().length, vectors().length);
   const stableVectors = vectors(), stableLinks = links(), changes = cache.prepare('SELECT total_changes() n').get().n;
   await prepareDelta([]);
   assert.equal(cache.prepare('SELECT total_changes() n').get().n, changes, 'repeat preparation is also metadata-idempotent');
@@ -186,7 +187,7 @@ test('cancelled rollover preparation retains its committed delta vectors across 
   reopen(); await prepareDelta([]);
 });
 
-test('changed source projection invalidates only new passage inputs; frozen old evidence and unrelated vectors remain', async () => {
+test('a changed record replaces only its own passages: unrelated vectors remain, and its earlier text leaves the index', async () => {
   const ids = [...entries('ORIGINAL', 3), ...entries('UNRELATED', 2, 'session-b')];
   const first = store.startSync(); await prepareDelta(expectedMissing());
   const oldVectors = vectors(), oldRecords = records(); expire(first);
@@ -194,15 +195,18 @@ test('changed source projection invalidates only new passage inputs; frozen old 
   editEntry(db, process.env.DRAKEN_PI_SESSIONS_DIR, ids[0], 'CORRECTED source projection, not the earlier claim.');
   const combined = store.startSync(); sameItems(combined, ids);
   const delta = expectedMissing(); assert.equal(delta.length, 1); assert.match(delta[0], /CORRECTED/);
-  await prepareDelta(delta); retained(oldVectors);
+  const earlier = hashesOf([obsolete]);
+  await prepareDelta(delta); retained(oldVectors.filter(row => !earlier.has(row.hash)));
+  assert.ok(vectors().every(row => !earlier.has(row.hash)), 'no sync keeps the earlier text in the index');
   for (const record of oldRecords.filter(row => row.ref !== obsolete.ref)) {
     assert.equal(index.read(record.ref).record.text, record.text);
   }
   assert.throws(() => index.read(obsolete.ref), /no longer admitted/);
+  assert.equal(store.getSync(first.id).items.length, ids.length, 'the earlier sync still has its own items');
   reopen(); await prepareDelta([]);
 });
 
-test('metadata-only alias replacement keeps unchanged passage bytes; title is intentionally part of the persisted embedding input', async () => {
+test('a moved session keeps its passage bytes; a renamed one embeds again, because the title is part of the embedding input', async () => {
   entries('METADATA', 3); entries('UNAFFECTED', 2, 'session-b');
   await prepareDelta(expectedMissing());
   const originalOnly = vectors();
@@ -210,17 +214,17 @@ test('metadata-only alias replacement keeps unchanged passage bytes; title is in
   await prepareDelta([]); retained(originalOnly);
   const first = store.startSync(); await prepareDelta([]); expire(first);
   const oldVectors = vectors();
-  const frozenRefs = records().filter(row => row.kind === 'snapshot').map(row => row.ref);
   db.prepare("UPDATE agent_sessions SET cwd='/synthetic/moved' WHERE id='session-a'").run();
   const second = store.startSync();
   await prepareDelta([]); retained(oldVectors);
-  for (const ref of frozenRefs) assert.equal(index.read(ref).record.ref, ref);
   expire(second);
+  const other = hashesOf(records().filter(row => row.session_id === 'session-b'));
   db.prepare("UPDATE agent_sessions SET name='Renamed title' WHERE id='session-a'").run();
   store.startSync();
   const delta = expectedMissing(); assert.equal(delta.length, 3);
   assert.ok(delta.every(body => body.startsWith('Renamed title\n')));
-  await prepareDelta(delta); retained(oldVectors);
+  await prepareDelta(delta); retained(oldVectors.filter(row => other.has(row.hash)));
+  assert.equal(vectors().length, oldVectors.length, 'the renamed session\'s passages replaced its earlier ones');
   reopen(); await prepareDelta([]);
 });
 
@@ -237,7 +241,7 @@ test('model fingerprint change invalidates all distinct model-dependent inputs, 
   reopen(); await prepareDelta([]);
 });
 
-test('rollover reuse never bypasses original verification, exclusions or missing-source admission', async () => {
+test('records that cannot be read, are excluded or are missing never come back through the index, whatever syncs include them', async () => {
   entries('VERIFY', 3); entries('SAFE', 2, 'session-b');
   const first = store.startSync(); await prepareDelta(expectedMissing()); expire(first);
   const combined = store.startSync(); await prepareDelta([]);
@@ -248,9 +252,8 @@ test('rollover reuse never bypasses original verification, exclusions or missing
   fs.renameSync(file, file + '.missing');
   // A record that cannot be read is still refused when asked for, and a search never returns it.
   assert.throws(() => index.read(refs[0]), /unavailable|changed/);
-  const found = await index.search({ question: 'VERIFY', sync_id: combined.id }, undefined, true);
-  assert.ok(found.results.every(item => !refs.includes(item.ref)));
-  assert.equal(model.calls.length, calls); assert.equal(model.queries.length, 1);
+  assert.deepEqual((await index.search({ question: 'VERIFY', session_id: 'session-a' }, undefined, true)).results, []);
+  assert.equal(model.calls.length, calls); assert.equal(model.queries.length, 0, 'nothing of that session is left to search, so no query is embedded');
   // Preparation does not stop at it: its records are left out, its session is named, and the other session stays indexed.
   assert.deepEqual(await index.prepare({ sync_id: combined.id }), { unreadable: ['session-a'] }, 'scoped preparation verifies original bytes too');
   assert.equal(cache.prepare("SELECT COUNT(*) n FROM records WHERE session_id='session-a'").get().n, 0); retained(safeVectors);
@@ -276,7 +279,7 @@ test('rollover reuse never bypasses original verification, exclusions or missing
     assert.equal(cache.prepare("SELECT COUNT(*) n FROM records WHERE session_id='session-a'").get().n, 0);
     for (const ref of refs) assert.throws(() => index.read(ref), /no longer admitted/);
     assert.deepEqual((await index.search({ question: 'VERIFY', session_id: 'session-a' }, undefined, true)).results, []);
-    assert.equal(model.queries.length, 1, 'an empty admitted scope adds no query inference');
+    assert.equal(model.queries.length, 0, 'an empty admitted scope adds no query inference');
     db.prepare("UPDATE agent_sessions SET included=1,missing=0 WHERE id='session-a'").run();
     const delta = expectedMissing(); assert.equal(delta.length, 3);
     await prepareDelta(delta); retained(safeVectors);

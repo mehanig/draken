@@ -26,10 +26,14 @@ export class HistoryIndex {
     db.pragma('foreign_keys = ON'); db.pragma('journal_mode = WAL'); db.pragma('busy_timeout = 5000');
     db.pragma('journal_size_limit = 4194304');
     const fresh = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table'").get();
-    db.transaction(() => {
-      initHistoryStorage(db, model.fingerprint);
+    const removed = db.transaction(() => {
+      const removed = initHistoryStorage(db, model.fingerprint);
       if (fresh) saveSourceCheckpoint(db, new Map());
+      return removed;
     })();
+    // Records were removed from an index made by the previous version: rewrite the file once so it becomes smaller.
+    // If that fails, for example for lack of disk space, the index works as before and is only larger than it needs to be.
+    if (removed) try { db.exec('VACUUM'); } catch { /* keeps its size */ }
   }
   private refresh(addNew = true) {
     const current = new Map<string, SourceRecord>(), unreadable = new Set<string>();

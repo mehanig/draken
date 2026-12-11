@@ -4,10 +4,10 @@ import path from 'path';
 import { createHash } from 'crypto';
 import Database from 'better-sqlite3';
 import { sourceStamps } from './stamps';
+import { HISTORY_STORAGE_VERSION } from './storage';
 import { sourceRoots, type RootInput } from '../sources/registry';
 import { MODEL_ID } from './model-files';
 import { modelFilesPresent } from './model-assets';
-import type { SavedEvidence } from '../db/evidence';
 
 const KEY = 'call-history-ready-v1';
 const VERSION = 2;
@@ -35,8 +35,7 @@ function fileMetadata(files: RequiredFile[]): string {
 
 /** A scheduling/readiness hint, not evidence. Original bytes are still verified
  * when preparing and retrieving. Identity covers admitted records, not mutable
- * import cursors: an append followed by a scan must preserve a prepared prefix.
- * Frozen aliases need their own links even when sourceStamps coalesces them. */
+ * import cursors: an append followed by a scan must preserve a prepared prefix. */
 export function historyStamp(source: Database.Database, before?: string, roots?: RootInput, capturedOnly = false): string {
   if (!capturedOnly && (source.prepare("SELECT value FROM sync_settings WHERE key='source-scan-complete-v1'").get() as { value: string } | undefined)?.value === '0') throw new Error('History import has not completed. Scan sessions before calling.');
   const now = Date.now(), cutoff = before || new Date(now).toISOString();
@@ -75,37 +74,7 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
     requirePointer(row.session_id, row);
     if (row.edit_offset !== null) requirePointer(row.session_id, { record_offset: row.edit_offset, record_bytes: row.edit_bytes });
   }
-  const aliases = createHash('sha256');
-  const original = source.prepare('SELECT record_offset,record_bytes,record_hash,present FROM agent_entries WHERE session_id=? AND entry_id=?');
-  const verified = new Set<string>();
-  /** Whether the saved item's original record is still the one the scan recorded. */
-  const frozenPointer = (session: string, entry: string, pointer: { record_offset: number; record_bytes: number; record_hash: string }): boolean => {
-    const key = JSON.stringify([session, entry, pointer]);
-    if (!verified.has(key)) {
-      const row = original.get(session, entry) as { record_offset: number; record_bytes: number; record_hash: string; present: number } | undefined;
-      if (!row?.present || row.record_hash !== pointer.record_hash || row.record_offset !== pointer.record_offset || row.record_bytes !== pointer.record_bytes) return false;
-      verified.add(key);
-    }
-    requirePointer(session, pointer);
-    return true;
-  };
-  const frozen = (sync: number, item: SavedEvidence) => {
-    if (!sessions.has(item.session_id) || item.timestamp < since) return;
-    if (item.timestamp > cutoff) {
-      if (before === undefined) until = Math.min(until, Date.parse(item.timestamp));
-      return;
-    }
-    // A saved item whose original record is gone or changed cannot be read. Indexing leaves it out (see historySources),
-    // so it is not part of what must be prepared and does not hold up the rest.
-    if (!item.source_pointer || !frozenPointer(item.session_id, item.entry_id, item.source_pointer.original)
-      || (item.source_pointer.edit && !frozenPointer(item.session_id, item.source_pointer.edit.entry_id, item.source_pointer.edit))) return;
-    aliases.update(JSON.stringify([sync, item]));
-  };
-  for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.id").iterate() as Iterable<{ sync_id: number; evidence_json: string }>) frozen(row.sync_id, JSON.parse(row.evidence_json));
-  for (const row of source.prepare("SELECT id,context_json FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<{ id: number; context_json: string }>) {
-    for (const item of JSON.parse(row.context_json)) frozen(row.id, item);
-  }
-  const files = createHash('sha256').update(rootKey).update(aliases.digest('hex'));
+  const files = createHash('sha256').update(rootKey);
   const descriptors: RequiredFile[] = [];
   for (const [id, row] of sessions) {
     const end = required.get(id); if (end === undefined) continue;
@@ -142,7 +111,7 @@ export function saveHistoryReadiness(db: Database.Database, source: Database.Dat
 export function indexReadiness(db: Database.Database, source: Database.Database | null, capturedOnly = false): HistoryReadiness {
   const absent = { ready: false, before: null };
   try {
-    if ((db.prepare("SELECT value FROM meta WHERE key='schema'").get() as { value: string } | undefined)?.value !== 'history-index-v3-contentless') return absent;
+    if ((db.prepare("SELECT value FROM meta WHERE key='schema'").get() as { value: string } | undefined)?.value !== HISTORY_STORAGE_VERSION) return absent;
     const row = db.prepare('SELECT value FROM meta WHERE key=?').get(KEY) as { value: string } | undefined;
     if (!row || row.value.length > 1024) return absent;
     const marker = JSON.parse(row.value);

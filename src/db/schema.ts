@@ -25,7 +25,8 @@ export function getDb(): Database.Database {
     try { made = initSchema(db); } catch (error) { db.close(); db = null; throw error; }
     // The copies that change removed leave the file as large as before until it is rewritten. This is done once, and a
     // failure (for example too little free disk space) leaves a working database that is only larger than it needs to be.
-    if (made.includes(savedEvidenceOnce)) try { db.exec('VACUUM'); } catch (error) { logFailure('The database could not be made smaller after the upgrade', {}, error); }
+    // The rewrite goes through the write-ahead file, which would otherwise stay as large as the database was.
+    if (made.includes(savedEvidenceOnce)) try { db.exec('VACUUM'); db.pragma('wal_checkpoint(TRUNCATE)'); } catch (error) { logFailure('The database could not be made smaller after the upgrade', {}, error); }
   }
   return db;
 }
