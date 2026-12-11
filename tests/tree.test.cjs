@@ -1,4 +1,5 @@
 const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
+const { replaceItem } = require('./fixtures/sync-items.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -128,8 +129,7 @@ test('cache hits across retries/syncs are source-addressed, not tied to old E re
     const encoded = JSON.parse(row.evidence_json);
     assert.ok(encoded.source_pointer); assert.ok(encoded.source_key); assert.equal(Object.hasOwn(encoded, 'text'), false);
     const ref = `E${10000 + Number(encoded.ref.slice(1))}`;
-    getDb().prepare('UPDATE sync_items SET evidence_json = ? WHERE sync_id = ? AND event_key = ?')
-      .run(JSON.stringify({ ...encoded, ref }), second.id, row.event_key);
+    replaceItem(getDb(), JSON.stringify({ ...encoded, ref }), second.id, row.event_key);
   }
   const before = calls().length;
   const result = await generateReply(second.id);

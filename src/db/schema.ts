@@ -6,6 +6,7 @@ import { initProcessSchema } from './process-schema';
 import { initInboxSchema } from './inbox-schema';
 import { oneOf, SYNC_STATUSES } from './statuses';
 import { config } from '../config';
+import { logFailure } from '../log';
 import { workflowLocation } from '../factory/location';
 
 let db: Database.Database | null = null;
@@ -20,7 +21,11 @@ export function getDb(): Database.Database {
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
-    try { initSchema(db); } catch (error) { db.close(); db = null; throw error; }
+    let made: ReturnType<typeof initSchema>;
+    try { made = initSchema(db); } catch (error) { db.close(); db = null; throw error; }
+    // The copies that change removed leave the file as large as before until it is rewritten. This is done once, and a
+    // failure (for example too little free disk space) leaves a working database that is only larger than it needs to be.
+    if (made.includes(savedEvidenceOnce)) try { db.exec('VACUUM'); } catch (error) { logFailure('The database could not be made smaller after the upgrade', {}, error); }
   }
   return db;
 }
@@ -31,14 +36,17 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   baseline,
   inboxContext,
   factoryRepositories,
+  savedEvidenceOnce,
 ];
 
-export function initSchema(database: Database.Database): void {
-  database.transaction(() => {
+/** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
+export function initSchema(database: Database.Database): ((database: Database.Database) => void)[] {
+  return database.transaction(() => {
     const version = database.pragma('user_version', { simple: true }) as number;
     if (version > MIGRATIONS.length) throw new Error('This database was written by a newer Draken release. Install that release or a newer one; nothing was changed.');
     for (const migrate of MIGRATIONS.slice(version)) migrate(database);
     if (version !== MIGRATIONS.length) database.pragma(`user_version = ${MIGRATIONS.length}`);
+    return version ? MIGRATIONS.slice(version) : [];
   })();
 }
 
@@ -277,6 +285,50 @@ function factoryRepositories(database: Database.Database): void {
   const before = config.retiredWorkspace, location = before.repository ? workflowLocation(before.repository) : null;
   if (location?.kind === 'repository') database.prepare('INSERT INTO factory_repositories(path,remote,env_file,script_env_file) VALUES (?,?,?,?)')
     .run(location.path, before.remote, before.envFile && path.resolve(before.envFile), before.scriptEnvFile && path.resolve(before.scriptEnvFile));
+}
+
+/** 4: a sync's saved item is kept once, however many syncs include it. Until now every sync saved its own copy of each
+ * item's pointer and description, which differ between syncs only in the sync's own reference (E12): one row per record
+ * per sync. Now `saved_evidence` holds each distinct item once, with its reference left empty, and `sync_item_links` says
+ * which syncs include it and under which reference. `sync_items` is a view that puts the two together and returns exactly
+ * the text that was saved, so everything that reads it is unchanged; saving goes through the view as well. */
+function savedEvidenceOnce(database: Database.Database): void {
+  // The saved item with its reference emptied, and back. A reference is a short code (E12, C3), so its quoted form is plain.
+  const emptied = `CASE WHEN json_extract(NEW.evidence_json,'$.ref') IS NULL THEN NEW.evidence_json
+    ELSE replace(NEW.evidence_json, '"ref":' || json_quote(json_extract(NEW.evidence_json,'$.ref')), '"ref":""') END`;
+  const restored = (body: string, ref: string) => `CASE WHEN ${ref} IS NULL THEN ${body} ELSE replace(${body}, '"ref":""', '"ref":' || json_quote(${ref})) END`;
+  database.exec(`
+    ALTER TABLE sync_items RENAME TO sync_items_per_sync;
+    CREATE TABLE saved_evidence (id INTEGER PRIMARY KEY, event_key TEXT NOT NULL, body TEXT NOT NULL);
+    CREATE INDEX saved_evidence_event ON saved_evidence(event_key);
+    CREATE TABLE sync_item_links (
+      id INTEGER PRIMARY KEY,
+      sync_id INTEGER NOT NULL REFERENCES syncs(id),
+      evidence_id INTEGER NOT NULL REFERENCES saved_evidence(id),
+      ref TEXT,
+      UNIQUE(sync_id, evidence_id)
+    );
+    CREATE INDEX sync_item_links_evidence ON sync_item_links(evidence_id);
+    CREATE VIEW sync_items AS SELECT l.sync_id, e.event_key, ${restored('e.body', 'l.ref')} AS evidence_json, l.id
+      FROM sync_item_links l JOIN saved_evidence e ON e.id=l.evidence_id;
+    CREATE TRIGGER sync_items_save INSTEAD OF INSERT ON sync_items BEGIN
+      SELECT RAISE(ABORT, 'UNIQUE constraint failed: sync_items.sync_id, sync_items.event_key')
+        WHERE EXISTS (SELECT 1 FROM sync_item_links WHERE sync_id=NEW.sync_id AND evidence_id IN (SELECT id FROM saved_evidence WHERE event_key=NEW.event_key));
+      SELECT RAISE(ABORT, 'A saved item must read back exactly as it was saved')
+        WHERE ${restored(`(${emptied})`, `json_extract(NEW.evidence_json,'$.ref')`)} IS NOT NEW.evidence_json;
+      INSERT INTO saved_evidence(event_key, body) SELECT NEW.event_key, ${emptied}
+        WHERE NOT EXISTS (SELECT 1 FROM saved_evidence WHERE event_key=NEW.event_key AND body=${emptied});
+      INSERT INTO sync_item_links(sync_id, evidence_id, ref)
+        VALUES (NEW.sync_id, (SELECT id FROM saved_evidence WHERE event_key=NEW.event_key AND body=${emptied}), json_extract(NEW.evidence_json,'$.ref'));
+    END;
+    INSERT INTO sync_items(sync_id, event_key, evidence_json) SELECT sync_id, event_key, evidence_json FROM sync_items_per_sync ORDER BY rowid;
+  `);
+  // Each saved row is looked up by its record and then its sync, so the check stays quick however large one sync is.
+  const kept = database.prepare(`SELECT (SELECT COUNT(*) FROM sync_items_per_sync) saved,
+    (SELECT COUNT(*) FROM sync_items_per_sync b CROSS JOIN saved_evidence e ON e.event_key=b.event_key
+      CROSS JOIN sync_item_links l ON l.sync_id=b.sync_id AND l.evidence_id=e.id WHERE ${restored('e.body', 'l.ref')}=b.evidence_json) same`).get() as { saved: number; same: number };
+  if (kept.saved !== kept.same) throw new Error('Saved sync items could not be kept exactly. Nothing was changed.');
+  database.exec('DROP TABLE sync_items_per_sync');
 }
 
 export function closeDb(): void {

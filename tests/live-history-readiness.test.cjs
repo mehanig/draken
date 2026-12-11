@@ -42,7 +42,7 @@ function snapshot(entryId='answer',created=OLD,sessionId='captured'){
  try{evidence=frozen.freeze({ref:'E1',event_key:row.event_key,session_id:row.session_id,session_name:row.name,cwd:row.cwd,timestamp:row.timestamp,role:row.role,text:reader.effective(row.id),entry_id:row.entry_id,sequence:row.id});}
  finally{reader.close();frozen.close();}
  const id=Number(db.prepare("INSERT INTO syncs(created_at,snapshot_at,snapshot_version,status) VALUES(?,?,2,'open')").run(created,created).lastInsertRowid);
- db.prepare('INSERT INTO sync_items VALUES(?,?,?)').run(id,row.event_key,evidence);
+ db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(id,row.event_key,evidence);
  return id;
 }
 function sourceQueries(){

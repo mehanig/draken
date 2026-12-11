@@ -149,7 +149,7 @@ export class ReusableLeaves {
     const invalid = new Map<number, Set<string>>();
     // Read in pages and wait only between them: a read cursor kept open across a wait makes every other query on this
     // connection (requests, the Inbox, other preparation) fail with "connection is busy".
-    const page = this.db.prepare('SELECT rowid id,sync_id,evidence_json FROM sync_items WHERE rowid>? ORDER BY rowid LIMIT 1000');
+    const page = this.db.prepare('SELECT id,sync_id,evidence_json FROM sync_items WHERE id>? ORDER BY id LIMIT 1000');
     for (let last = 0; ;) {
       const rows = page.all(last) as { id: number; sync_id: number; evidence_json: string }[];
       if (!rows.length) break;

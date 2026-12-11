@@ -105,7 +105,7 @@ function expectedMissing(fingerprint = model.fingerprint) {
   return [...missing.values()].sort();
 }
 function canonical() {
-  return JSON.stringify(['agent_sessions', 'agent_entries', 'syncs', 'sync_items', 'sync_messages', 'sync_coverage', 'sync_runs', 'summary_cache', 'sync_settings']
+  return JSON.stringify(['agent_sessions', 'agent_entries', 'syncs', 'sync_item_links', 'saved_evidence', 'sync_messages', 'sync_coverage', 'sync_runs', 'summary_cache', 'sync_settings']
     .map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()));
 }
 async function prepareDelta(expected) {

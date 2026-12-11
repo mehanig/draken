@@ -1,4 +1,5 @@
 const { test, beforeEach, afterEach } = require('node:test');
+const { replaceItem } = require('./fixtures/sync-items.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const Database = require('better-sqlite3');
@@ -202,17 +203,17 @@ test('frozen pointers pin edits and excerpts, survive appends/branch changes, an
 test('a whole text exactly as long as a clipped one is saved and read back whole, also when an earlier version marked it as clipped', async () => {
   const whole='w'.repeat(2020),other='o'.repeat(2021);
   source([event('exact',null,whole),event('longer','exact',other)]);await scanSessions();
-  const first=store.startSync(),saved=()=>db.prepare("SELECT rowid,evidence_json FROM sync_items WHERE sync_id=? AND json_extract(evidence_json,'$.entry_id')='exact'").get(first.id);
+  const first=store.startSync(),saved=()=>db.prepare("SELECT event_key,evidence_json FROM sync_items WHERE sync_id=? AND json_extract(evidence_json,'$.entry_id')='exact'").get(first.id);
   assert.equal(first.items.find(item=>item.entry_id==='exact').text,whole);
   assert.equal(JSON.parse(saved().evidence_json).source_pointer.clip,undefined,'not marked as clipped');
   assert.equal(store.getSync(first.id).items.find(item=>item.entry_id==='exact').text,whole);
   // As saved by the earlier version: the hash of the whole text, with the clipped mark.
   const marked=JSON.parse(saved().evidence_json);marked.source_pointer.clip={limit:2000,normalization:2};
-  db.prepare('UPDATE sync_items SET evidence_json=? WHERE rowid=?').run(JSON.stringify(marked),saved().rowid);
+  replaceItem(db,JSON.stringify(marked),first.id,saved().event_key);
   assert.equal(store.getSync(first.id).items.find(item=>item.entry_id==='exact').text,whole);
   assert.ok([...historySources(db)].some(record=>record.kind==='snapshot'&&record.text===whole),'local indexing reads it instead of stopping');
   // A text that really changed is still refused.
-  marked.source_pointer.text_hash=digest('something else');db.prepare('UPDATE sync_items SET evidence_json=? WHERE rowid=?').run(JSON.stringify(marked),saved().rowid);
+  marked.source_pointer.text_hash=digest('something else');replaceItem(db,JSON.stringify(marked),first.id,saved().event_key);
   assert.throws(()=>thaw(saved().evidence_json),/unavailable or changed/);
 });
 

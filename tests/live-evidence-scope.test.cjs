@@ -1,4 +1,5 @@
 require('./fixtures/fake-memory.cjs');
+const { removeItem } = require('./fixtures/sync-items.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -56,7 +57,7 @@ afterEach(async () => {
 async function prepared(initial = false) {
   await scanSessions(); const first = store.startSync(); syncId = first.id; bg = first.items[0];
   const encoded = getDb().prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? AND event_key=?').get(syncId, bg.event_key).evidence_json;
-  getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(syncId, bg.event_key);
+  removeItem(getDb(), syncId, bg.event_key);
   if (initial) getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(JSON.stringify([{ ...JSON.parse(encoded), ref: 'C1' }]), syncId);
   const current = store.getSync(syncId), seed = new SummaryTree(current, 0, signal());
   const spec = seed.leafSpec({ session: current.items[0].session_id, workspace: current.items[0].cwd, evidence: current.items, background: initial ? current.context : [bg] }, true);

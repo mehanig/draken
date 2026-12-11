@@ -37,7 +37,7 @@ export function* historySources(db: Database.Database, root: RootInput = getSour
   };
   const frozen = new EvidenceReader(db, root, cache);
   try {
-  for (const row of only && only.kind !== 'snapshot' ? [] : db.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded'" + (only ? " AND i.sync_id=? AND json_extract(i.evidence_json,'$.ref')=?" : '') + ' ORDER BY i.sync_id,i.rowid').iterate(...(only ? [only.sync_id, only.origin_ref] : [])) as Iterable<{ sync_id: number; evidence_json: string }>) {
+  for (const row of only && only.kind !== 'snapshot' ? [] : db.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded'" + (only ? " AND i.sync_id=? AND json_extract(i.evidence_json,'$.ref')=?" : '') + ' ORDER BY i.sync_id,i.id').iterate(...(only ? [only.sync_id, only.origin_ref] : [])) as Iterable<{ sync_id: number; evidence_json: string }>) {
     if (scope.sync_id && scope.sync_id !== row.sync_id) continue;
     const metadata = JSON.parse(row.evidence_json);
     if (!allowed(metadata.session_id, metadata.timestamp)) continue;

@@ -83,7 +83,7 @@ test('empty history needs no model and new frozen aliases require links, not new
   await index.prepare();assert.equal(indexReadiness(cache,db).ready,true);assert.equal(model.calls,0);assert.equal(model.setups,0);
   const id=entry('Whisper proposal; tests unverified.');await index.prepare();const calls=model.calls;
   const e=db.prepare('SELECT * FROM agent_entries WHERE id=?').get(id),s=sync();
-  db.prepare('INSERT INTO sync_items VALUES(?,?,?)').run(s,e.event_key,frozen(e));assert.equal(indexReadiness(cache,db).ready,false);
+  db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s,e.event_key,frozen(e));assert.equal(indexReadiness(cache,db).ready,false);
   await index.prepare();assert.equal(indexReadiness(cache,db).ready,true);assert.equal(model.calls,calls,'a new alias reuses the same vector');
 });
 
@@ -195,7 +195,7 @@ test('current exclusions, missing sources, branch changes and baseline are enfor
 test('reviewed frozen evidence stays searchable; attributions retain scope and share automatic embedding cache', async () => {
   const id = entry('Whisper proposal; tests unverified.'); const s = sync();
   const e = db.prepare('SELECT * FROM agent_entries WHERE id=?').get(id);
-  db.prepare('INSERT INTO sync_items VALUES(?,?,?)').run(s, e.event_key, frozen(e));
+  db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s, e.event_key, frozen(e));
   db.prepare('INSERT INTO sync_coverage VALUES(?,?)').run(e.event_key, s);
   const found = await index.search({ question: 'Whisper' }); assert.equal(found.results.length, 1);
   assert.equal(model.calls, 2, 'one passage embedding plus one query, despite two source attributions');
@@ -304,7 +304,7 @@ test('progress counts unique passages, reuses cached copies across scopes and re
   assert.ok(updates.some(update => update.stage === 'indexing' && update.total === 1 && update.completed === 1));
   assert.equal(updates.at(-1).stage, 'searching');
   const s = sync(), e = db.prepare("SELECT * FROM agent_entries WHERE session_id='session-a'").get();
-  db.prepare('INSERT INTO sync_items VALUES(?,?,?)').run(s, e.event_key, frozen(e));
+  db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(s, e.event_key, frozen(e));
   const before = protectedRows(), calls = model.calls, later = [];
   await index.prepare({ session_id: 'session-a' }, update => {
     later.push(update);
