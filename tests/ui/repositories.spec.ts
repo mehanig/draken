@@ -20,6 +20,9 @@ test('Settings → Repositories lists the repositories Factory runs in and adds,
   await expect(page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   const card = page.getByRole('region', { name: 'project', exact: true });
   await expect(card).toContainText('/code/project');
+  // One line for each repository; its settings and the form for a new one are shown only when opened.
+  await expect(card.getByLabel('GitHub address')).toBeHidden(); await expect(page.getByLabel('Folder')).toHaveCount(0);
+  await card.getByText('project', { exact: true }).click();
   // The folder names a saved repository, so it is not a field there.
   await expect(card.getByLabel('Folder')).toHaveCount(0);
   await expect(card.getByLabel('GitHub address')).toHaveValue(project.remote);
@@ -28,19 +31,24 @@ test('Settings → Repositories lists the repositories Factory runs in and adds,
   await card.getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => saved).toEqual([{ ...project, scriptEnvFile: '/secrets/scripts.env' }]);
   const add = page.getByRole('region', { name: 'Add a repository', exact: true });
+  await page.getByRole('button', { name: '+ Add repository' }).click();
   await add.getByLabel('Folder').fill('/not/a/repository'); await add.getByRole('button', { name: 'Add repository' }).click();
   await expect(add.getByRole('alert')).toContainText('is not a Git repository on this machine');
   await expect(add.getByLabel('Folder')).toHaveValue('/not/a/repository');
   await add.getByLabel('Folder').fill('/code/second'); await add.getByLabel('GitHub address').fill('git@github.com:someone/second.git');
   await add.getByRole('button', { name: 'Add repository' }).click();
   const second = page.getByRole('region', { name: 'second', exact: true });
+  await expect(add).toHaveCount(0); await expect(page.getByRole('button', { name: '+ Add repository' })).toBeVisible();
+  await second.getByText('second', { exact: true }).click();
   await expect(second.getByLabel('GitHub address')).toHaveValue('git@github.com:someone/second.git');
-  await expect(add.getByLabel('Folder')).toHaveValue(''); await expect(add.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: '+ Add repository' }).click(); await expect(add.getByLabel('Folder')).toHaveValue('');
+  await page.getByRole('button', { name: 'Cancel' }).click(); await expect(add).toHaveCount(0);
   await card.getByRole('button', { name: 'Remove' }).click();
   await expect(card).toHaveCount(0); await expect(second).toBeVisible(); expect(removed).toEqual([{ path: '/code/project' }]);
   await page.setViewportSize({ width: 320, height: 700 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.test-artifacts/repositories-mobile.png', fullPage: true });
+  await page.setViewportSize({ width: 1280, height: 800 }); await page.screenshot({ path: '.test-artifacts/repositories-desktop.png', fullPage: true });
   await page.reload(); await expect(second).toBeVisible();
 });
 
@@ -50,7 +58,7 @@ test('a failed read of the repositories can be retried', async ({ page }) => {
   await page.goto('/settings/repositories');
   await expect(page.getByRole('alert')).toHaveText('Synthetic repositories failure');
   failed = false; await page.getByRole('button', { name: 'Retry', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Add a repository', exact: true })).toBeVisible(); await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '+ Add repository' })).toBeVisible(); await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('with several repositories a written workflow says which one it is for, each can run its workflows, and runs name their repository', async ({ page }) => {
