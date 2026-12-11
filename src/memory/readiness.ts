@@ -101,7 +101,7 @@ export function historyStamp(source: Database.Database, before?: string, roots?:
       || (item.source_pointer.edit && !frozenPointer(item.session_id, item.source_pointer.edit.entry_id, item.source_pointer.edit))) return;
     aliases.update(JSON.stringify([sync, item]));
   };
-  for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.rowid").iterate() as Iterable<{ sync_id: number; evidence_json: string }>) frozen(row.sync_id, JSON.parse(row.evidence_json));
+  for (const row of source.prepare("SELECT i.sync_id,i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.sync_id,i.id").iterate() as Iterable<{ sync_id: number; evidence_json: string }>) frozen(row.sync_id, JSON.parse(row.evidence_json));
   for (const row of source.prepare("SELECT id,context_json FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<{ id: number; context_json: string }>) {
     for (const item of JSON.parse(row.context_json)) frozen(row.id, item);
   }

@@ -23,7 +23,7 @@ const summaryQuery = `SELECT s.id, s.status, s.created_at, s.completed_at, s.bri
   COALESCE((SELECT recap FROM sync_presentations WHERE sync_id=s.id), '') AS recap,
   COALESCE((SELECT recap_state FROM sync_presentations WHERE sync_id=s.id), 'empty') AS recap_state,
   COALESCE((SELECT recap_error FROM sync_presentations WHERE sync_id=s.id), '') AS recap_error,
-  (SELECT COUNT(*) FROM sync_items i WHERE i.sync_id = s.id) AS item_count FROM syncs s`;
+  (SELECT COUNT(*) FROM sync_item_links i WHERE i.sync_id = s.id) AS item_count FROM syncs s`;
 const historyWindow = `e.timestamp >= COALESCE((SELECT value FROM sync_settings WHERE key = 'history_since'), '')`;
 const pendingWhere = `e.active = 1 AND e.present = 1 AND e.is_activity = 1 AND e.effective_length > 0
   AND ${historyWindow} AND ${recentSession('s')} AND s.included = 1 AND s.missing = 0 AND ${admittedAgent('s')} AND NOT EXISTS (SELECT 1 FROM sync_coverage c WHERE c.event_key = e.event_key)`;
@@ -114,7 +114,7 @@ export function getSync(id: number, evidence: boolean | readonly string[] = true
   const reader = new EvidenceReader(db);
   try {
     const refs = typeof evidence === 'boolean' ? null : evidence;
-    const items = evidence && (!refs || refs.length) ? (db.prepare(`SELECT evidence_json FROM sync_items WHERE sync_id = ? ${refs ? `AND json_extract(evidence_json,'$.ref') IN (${refs.map(() => '?').join(',')})` : ''} ORDER BY rowid`).all(id, ...(refs || [])) as { evidence_json: string }[]).map(item => reader.read(item.evidence_json, true)) : [];
+    const items = evidence && (!refs || refs.length) ? (db.prepare(`SELECT evidence_json FROM sync_items WHERE sync_id = ? ${refs ? `AND json_extract(evidence_json,'$.ref') IN (${refs.map(() => '?').join(',')})` : ''} ORDER BY id`).all(id, ...(refs || [])) as { evidence_json: string }[]).map(item => reader.read(item.evidence_json, true)) : [];
     return {
       ...row, previously_included_count: (db.prepare(`SELECT COUNT(*) AS n FROM sync_items current
         WHERE current.sync_id=? AND EXISTS (SELECT 1 FROM sync_items previous

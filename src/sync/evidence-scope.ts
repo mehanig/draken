@@ -77,7 +77,7 @@ export function assertSessionAccess(db: Database.Database, sessions: Iterable<st
  * starts; pass them as `read` so a record that could not be read then is reported. After that, only access is
  * checked, from saved metadata: session files are append-only and are not read again to compare. */
 export function verifySyncEvidence(db: Database.Database, id: number, read?: { items: Evidence[]; context: Evidence[] }): void {
-  const items = (db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? ORDER BY rowid').all(id) as { evidence_json: string }[])
+  const items = (db.prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? ORDER BY id').all(id) as { evidence_json: string }[])
     .map(row => JSON.parse(row.evidence_json));
   const row = db.prepare('SELECT context_json FROM syncs WHERE id=?').get(id) as { context_json: string } | undefined;
   if (!row) throw new HttpError(404, 'Sync not found');

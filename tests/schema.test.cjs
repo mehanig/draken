@@ -27,3 +27,36 @@ test('schema changes are numbered: a database records how many it has had, and s
     assert.equal(db.pragma('user_version', { simple: true }), version + 1);
   } finally { db.close(); }
 });
+
+test('a sync item is saved once however many syncs include it, reads back exactly as saved, and an upgrade keeps every saved item', () => {
+  const db = new Database(':memory:');
+  try {
+    initSchema(db);
+    const now = new Date().toISOString(), sync = () => Number(db.prepare("INSERT INTO syncs(created_at,snapshot_at,snapshot_version,briefing) VALUES (?,?,2,'')").run(now, now).lastInsertRowid);
+    const item = (key, ref, extra = {}) => JSON.stringify({ agent: 'pi', event_key: key, session_id: 's1', session_name: 'Says "ref":"E1" and "ref":"" in its name', entry_id: key, ...(ref === undefined ? {} : { ref }), source_key: 'K' + key,
+      source_pointer: { version: 1, original: { record_offset: 10, record_bytes: 20, record_hash: 'h' + key }, normalization: 2, text_hash: 't' + key }, ...extra });
+    const rows = () => db.prepare('SELECT sync_id,event_key,evidence_json FROM sync_items ORDER BY id').all(), count = table => db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
+    // As saved before the change: one full copy per sync, differing only in each sync's own reference.
+    const first = sync(), second = sync(), third = sync();
+    db.exec('DROP VIEW sync_items; DROP TABLE sync_item_links; DROP TABLE saved_evidence; CREATE TABLE sync_items (sync_id INTEGER NOT NULL REFERENCES syncs(id), event_key TEXT NOT NULL, evidence_json TEXT NOT NULL, PRIMARY KEY(sync_id, event_key)); CREATE INDEX sync_items_event ON sync_items(event_key);');
+    const before = [[first, 'a', item('a', 'E1')], [first, 'b', item('b', 'E2')], [second, 'b', item('b', 'E1')], [second, 'a', item('a', 'E2')], [second, 'c', item('c')],
+      [third, 'a', item('a', 'E7')], [third, 'b', item('b', 'E8', { agent: 'codex' })], [third, 'c', item('c')]];
+    for (const row of before) db.prepare('INSERT INTO sync_items VALUES (?,?,?)').run(...row);
+    db.pragma('user_version=3'); const made = initSchema(db);
+    assert.equal(made.length, 1, 'the caller is told a change was made to existing data'); assert.equal(db.pragma('user_version', { simple: true }), 4);
+    assert.deepEqual(rows().map(row => [row.sync_id, row.event_key, row.evidence_json]), before, 'every saved item reads back exactly, in the order it was saved');
+    assert.equal(count('sync_item_links'), 8); assert.equal(count('saved_evidence'), 4, 'a, b, b as another agent saw it, and c: each once');
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE name IN ('sync_items_per_sync','sync_items_event')").get().n, 0, 'the copies are gone');
+    assert.ok(db.prepare('SELECT body FROM saved_evidence').all().every(row => !/"ref":"E\d/.test(row.body.replace(/\\"/g, ''))), 'no sync\'s reference is kept with the shared item');
+    // Saving goes through the same view.
+    const save = (id, key, json) => db.prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(id, key, json);
+    const fourth = sync(); save(fourth, 'a', item('a', 'E400')); save(fourth, 'd', item('d', 'C1')); save(fourth, 'c', item('c'));
+    assert.equal(count('saved_evidence'), 5, 'only the new record is added'); assert.equal(count('sync_item_links'), 11);
+    assert.deepEqual(rows().slice(-3).map(row => row.evidence_json), [item('a', 'E400'), item('d', 'C1'), item('c')]);
+    assert.throws(() => save(fourth, 'a', item('a', 'E401')), /UNIQUE constraint failed: sync_items\.sync_id, sync_items\.event_key/, 'a sync includes a record once');
+    assert.throws(() => save(fourth, 'e', item('e', 'E5', { note: { ref: '' } })), /must read back exactly as it was saved/, 'an item that could not be put back together is refused, not saved wrongly');
+    assert.equal(count('sync_item_links'), 11); assert.equal(db.prepare("SELECT COUNT(*) n FROM saved_evidence WHERE event_key='e'").get().n, 0);
+    // A fresh database gets the same tables and has nothing to give back.
+    const fresh = new Database(':memory:'); try { assert.deepEqual(initSchema(fresh), []); assert.deepEqual(fresh.prepare('PRAGMA table_info(sync_item_links)').all().map(c => c.name), ['id', 'sync_id', 'evidence_id', 'ref']); } finally { fresh.close(); }
+  } finally { db.close(); }
+});

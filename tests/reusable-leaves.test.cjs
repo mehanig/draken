@@ -1,4 +1,5 @@
 const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
+const { removeItem, replaceItem } = require('./fixtures/sync-items.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -72,7 +73,7 @@ for (const deployed of [false, true]) test(`expired unreviewed snapshots combine
   expire(); append(data, 3); const third = await start(); assert.equal(third.items.length, 25);
   for (const row of getDb().prepare('SELECT event_key,evidence_json FROM sync_items WHERE sync_id=?').all(third.id)) {
     const value = JSON.parse(row.evidence_json); value.ref = `E${10000 + Number(value.ref.slice(1))}`;
-    getDb().prepare('UPDATE sync_items SET evidence_json=? WHERE sync_id=? AND event_key=?').run(JSON.stringify(value), third.id, row.event_key);
+    replaceItem(getDb(), JSON.stringify(value), third.id, row.event_key);
   }
   closeDb(); const current = store.getSync(third.id), specs = await plan(current);
   assertCoverage(current, specs); assert.ok(oldKeys.every(key => specs.some(spec => spec.key === key)));
@@ -181,7 +182,7 @@ for (const scope of ['E', 'C']) for (const attribution of ['cwd', 'sequence'])
     if (scope === 'C') {
       const row = getDb().prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? AND event_key=?').get(original.id, original.items[0].event_key);
       const context = { ...JSON.parse(row.evidence_json), ref: 'C1' };
-      getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, original.items[0].event_key);
+      removeItem(getDb(), original.id, original.items[0].event_key);
       getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(JSON.stringify([context]), original.id);
     }
     const sync = store.getSync(original.id), bg = scope === 'C' ? sync.context[0] : sync.items[0];
@@ -420,7 +421,7 @@ for (const change of ['excluded', 'cancelled']) test(`leaf provider returning af
   const { cleanText } = require('../dist/sync/normalize');
   const tree = new SummaryTree(original, 0, new AbortController().signal), leaves = tree.leafStore();
   const context = original.items.slice(0, 6).map((item, i) => ({ ...item, ref: `C${i + 1}`, text: cleanText(item.text, 2000) }));
-  for (const item of original.items.slice(0, 6)) getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, item.event_key);
+  for (const item of original.items.slice(0, 6)) removeItem(getDb(), original.id, item.event_key);
   getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(leaves.frozenContext(context), original.id);
   const items = original.items.slice(6), first = seedLeaf(tree, items.slice(0, 4), context);
   const second = seedLeaf(tree, items.slice(4), items.slice(0, 4).map(item => ({ ...item, text: cleanText(item.text, 2000) })));
@@ -483,7 +484,7 @@ for (const citeReviewed of [false, true]) test(`partial historical overlap fails
     const id = Number(getDb().prepare("INSERT INTO syncs(created_at,context_json) VALUES (?,?)").run(new Date().toISOString(), job.tree.leafStore().frozenContext(spec.leafInput.background)).lastInsertRowid);
     for (const item of spec.leafInput.evidence) {
       const row = getDb().prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? AND event_key=?').get(old.id, item.event_key);
-      getDb().prepare('INSERT INTO sync_items VALUES (?,?,?)').run(id, item.event_key, row.evidence_json);
+      getDb().prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(id, item.event_key, row.evidence_json);
     }
     getDb().prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,status,children_json,source_count) VALUES (?,?,'chunk','Synthetic','done','[]',4)").run(id, spec.key);
   }
@@ -510,7 +511,7 @@ for (const citeReviewed of [false, true]) test(`partial historical overlap fails
   const id = Number(getDb().prepare("INSERT INTO syncs(created_at) VALUES (?)").run(new Date().toISOString()).lastInsertRowid);
   for (const item of old.items.slice(0, 6)) {
     const row = getDb().prepare('SELECT evidence_json FROM sync_items WHERE sync_id=? AND event_key=?').get(old.id, item.event_key);
-    getDb().prepare('INSERT INTO sync_items VALUES (?,?,?)').run(id, item.event_key, row.evidence_json);
+    getDb().prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(id, item.event_key, row.evidence_json);
   }
   for (const [syncId, spec] of [[id, a], [old.id, ab]]) getDb().prepare("INSERT INTO sync_tree_nodes(sync_id,key,kind,label,status,children_json,source_count) VALUES (?,?,'chunk','Synthetic','done','[]',?)").run(syncId, spec.key, spec.sources.length);
   getDb().exec('DELETE FROM summary_leaf_inputs'); expire(); append(data, 3); const next = await start();
@@ -533,11 +534,11 @@ test('large rollover with 63 irrelevant context variants replays only actual per
   const unrelated = session(63, 300); await scanSessions();
   const context = store.startConversationSync(randomUUID());
   const foreign = context.items.filter(item => item.session_id === unrelated.id);
-  const frozenRows = getDb().prepare('SELECT event_key,evidence_json FROM sync_items WHERE sync_id=? ORDER BY rowid').all(old.id);
+  const frozenRows = getDb().prepare('SELECT event_key,evidence_json FROM sync_items WHERE sync_id=? ORDER BY id').all(old.id);
   for (const item of foreign) {
     const id = Number(getDb().prepare('INSERT INTO syncs(created_at,context_json) VALUES (?,?)')
       .run(new Date().toISOString(), job.tree.leafStore().frozenContext([item])).lastInsertRowid);
-    for (const row of frozenRows) getDb().prepare('INSERT INTO sync_items VALUES (?,?,?)').run(id, row.event_key, row.evidence_json);
+    for (const row of frozenRows) getDb().prepare('INSERT INTO sync_items(sync_id,event_key,evidence_json) VALUES (?,?,?)').run(id, row.event_key, row.evidence_json);
   }
   job.tree.leaves.close(); store.setIncluded(unrelated.id, false); fs.unlinkSync(unrelated.file);
   getDb().exec('DELETE FROM summary_leaf_inputs'); expire(); append(data, 20); const current = await start();
@@ -686,7 +687,7 @@ for (const adopted of [false, true]) test(`final gate includes uncited backgroun
   const bg = original.items.filter(item => item.session_id === data.id), items = original.items.filter(item => item.session_id !== data.id);
   const seed = new SummaryTree(original, 0, new AbortController().signal);
   seedLeaf(seed, items, bg);
-  for (const item of bg) getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, item.event_key);
+  for (const item of bg) removeItem(getDb(), original.id, item.event_key);
   if (!adopted) getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(seed.leafStore().frozenContext(bg), original.id);
   seed.leaves.close();
   const build = SummaryTree.prototype.build, call = SummaryTree.prototype.call;
@@ -708,7 +709,7 @@ for (const adopted of [false, true]) test(`final gate includes uncited backgroun
 test('frozen foreground proof cannot admit a stale extra background edit from a historical receipt', async () => {
   const data = session(4), original = await start(), seed = new SummaryTree(original, 0, new AbortController().signal);
   const stale = seedLeaf(seed, original.items.slice(1), original.items.slice(0, 1)); seed.leaves.close();
-  getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, original.items[0].event_key);
+  removeItem(getDb(), original.id, original.items[0].event_key);
   fs.appendFileSync(data.file, JSON.stringify({ type: 'context_edit', id: 'extra-bg-edit', parentId: data.rows.at(-1).id,
     timestamp: '2026-01-02T00:00:00.000Z', targetId: data.rows[0].id, replacement: 'Changed extra background.' }) + '\n');
   await scanSessions();
@@ -723,7 +724,7 @@ for (const completed of [false, true]) for (const reopen of [false, true])
     const data = session(3), original = await start(), seed = new SummaryTree(original, 0, new AbortController().signal);
     const bg = original.items.slice(0, 1);
     seedLeaf(seed, original.items.slice(1), bg); seed.leaves.close();
-    getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, bg[0].event_key);
+    removeItem(getDb(), original.id, bg[0].event_key);
     const change = async () => store.setIncluded(data.id, false);
     const call = SummaryTree.prototype.call; let invoked = 0;
     SummaryTree.prototype.call = async function (payload) {
@@ -771,7 +772,7 @@ for (const context of [false, true]) test(`deployed missing-sequence BG remains 
   if (context) {
     const reader = new (require('../dist/db/evidence').EvidenceReader)(getDb());
     try {
-      getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, bg.event_key);
+      removeItem(getDb(), original.id, bg.event_key);
       getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(JSON.stringify([JSON.parse(reader.freeze({ ...bg, ref: 'C1' }))]), original.id);
     } finally { reader.close(); }
   }
@@ -796,7 +797,7 @@ test('durably initial C remains frozen after later edits and reopen', async () =
   const data = session(3), original = await start(), reader = new (require('../dist/db/evidence').EvidenceReader)(getDb());
   const bg = original.items[0];
   try {
-    getDb().prepare('DELETE FROM sync_items WHERE sync_id=? AND event_key=?').run(original.id, bg.event_key);
+    removeItem(getDb(), original.id, bg.event_key);
     getDb().prepare('UPDATE syncs SET context_json=? WHERE id=?').run(JSON.stringify([JSON.parse(reader.freeze({ ...bg, ref: 'C1' }))]), original.id);
   } finally { reader.close(); }
   const sync = store.getSync(original.id), seed = new SummaryTree(sync, 0, new AbortController().signal);

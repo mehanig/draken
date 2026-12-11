@@ -15,7 +15,7 @@ const count=t=>getDb().prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 async function until(check){for(let i=0;i<500;i++){if(check())return;await new Promise(r=>setTimeout(r,10));}throw Error('Timed out waiting for synthetic work');}
 async function post(route,body){if(!server){server=require('../dist/server').createApp().listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));}const res=await fetch(`http://127.0.0.1:${server.address().port}/api${route}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const value=await res.json();assert.equal(res.status,202,JSON.stringify(value));return value;}
 function scheduler(){let baseline=new Map();return createAutoIndexer({enabled:()=>true,idle:()=>!activity.busy&&!activity.callActive,now:Date.now,scan:scanSessions,stamp:before=>sourceStamps(getDb(),before),baseline:()=>baseline,prepare:async(before,signal)=>{await service.prepareHistory(before,signal,true);baseline=sourceStamps(getDb(),before);},completed:()=>{}});}
-const historyTables=['syncs','sync_items','sync_presentations','sync_runs','sync_tree_nodes','summary_cache','sync_recap_cache','sync_messages','sync_coverage','live_calls'];
+const historyTables=['syncs','sync_item_links','saved_evidence','sync_presentations','sync_runs','sync_tree_nodes','summary_cache','sync_recap_cache','sync_messages','sync_coverage','live_calls'];
 function history(){return Object.fromEntries(historyTables.map(table=>[table,getDb().prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()]));}
 function noSyncs(){for(const table of historyTables)assert.equal(count(table),0,table);assert.deepEqual(calls(),[]);}
 

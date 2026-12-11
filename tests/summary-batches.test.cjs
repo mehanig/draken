@@ -1,4 +1,5 @@
 const { latestRun, runNodes } = require('./fixtures/run-record.cjs');
+const { replaceItem } = require('./fixtures/sync-items.cjs');
 require('./fixtures/fake-memory.cjs');
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -223,8 +224,7 @@ test('new caches survive reference renumbering and allow a final-only one-call b
     const encoded = JSON.parse(row.evidence_json);
     assert.ok(encoded.source_pointer); assert.ok(encoded.source_key); assert.equal(Object.hasOwn(encoded, 'text'), false);
     const ref = `E${10000 + Number(encoded.ref.slice(1))}`;
-    getDb().prepare('UPDATE sync_items SET evidence_json=? WHERE sync_id=? AND event_key=?')
-      .run(JSON.stringify({ ...encoded, ref }), second.id, row.event_key);
+    replaceItem(getDb(), JSON.stringify({ ...encoded, ref }), second.id, row.event_key);
   }
   store.configureModels(second.id, { ...second.models, max_invocations: 1 });
   const result = await generateReply(second.id);

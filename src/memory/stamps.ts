@@ -37,7 +37,7 @@ export function sourceStamps(db: Database.Database, before?: string): Map<string
     if (!item.source_pointer) throw new Error('Background checkpoint requires verified frozen pointers');
     add(['entry', item.session_id, item.entry_id], projection(item.agent || 'pi', item.session_name, item.cwd, item.role, item.timestamp, item.source_pointer));
   };
-  for (const row of db.prepare("SELECT i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.rowid").iterate() as Iterable<{ evidence_json: string }>) frozen(JSON.parse(row.evidence_json));
+  for (const row of db.prepare("SELECT i.evidence_json FROM sync_items i JOIN syncs s ON s.id=i.sync_id WHERE s.status!='discarded' ORDER BY i.id").iterate() as Iterable<{ evidence_json: string }>) frozen(JSON.parse(row.evidence_json));
   for (const row of db.prepare("SELECT id,status,completed_at,context_json,decisions,carry_forward FROM syncs WHERE status!='discarded' ORDER BY id").iterate() as Iterable<{ id: number; status: SyncStatus; completed_at: string | null; context_json: string; decisions: string; carry_forward: string }>) {
     for (const item of JSON.parse(row.context_json)) frozen(item);
     const at = row.status === 'completed' ? row.completed_at : null;

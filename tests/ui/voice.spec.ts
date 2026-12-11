@@ -30,7 +30,7 @@ async function prepare(page: Page) {
   expect((await page.request.post(`/api/syncs/${syncId}/briefing`)).status()).toBe(202);
   await expect.poll(async () => (await (await page.request.get(`/api/syncs/${syncId}/progress`)).json()).complete).toBe(true);
   const db = new Database(path.join(root, 'state/draken.db'), { readonly: true });
-  const { ref: testRef } = db.prepare("SELECT json_extract(evidence_json,'$.ref') ref FROM sync_items WHERE sync_id=? AND json_extract(evidence_json,'$.cwd')='/demo/voice-export' AND json_extract(evidence_json,'$.role')='toolResult' ORDER BY rowid LIMIT 1").get(syncId) as { ref: string }; db.close();
+  const { ref: testRef } = db.prepare("SELECT json_extract(evidence_json,'$.ref') ref FROM sync_items WHERE sync_id=? AND json_extract(evidence_json,'$.cwd')='/demo/voice-export' AND json_extract(evidence_json,'$.role')='toolResult' ORDER BY id LIMIT 1").get(syncId) as { ref: string }; db.close();
   return { syncId, root, testRef, piLog: () => fs.readFileSync(path.join(root, 'pi-calls.jsonl'), 'utf8') };
 }
 async function pendingHistory(page: Page, root: string) {

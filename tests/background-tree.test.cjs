@@ -14,7 +14,7 @@ const { generateReply } = require('../dist/sync/manager');
 const { LUNA_BATCH } = require('../dist/sync/summary-budget');
 const { records, output, caches } = require('./fixtures/summary-cache.cjs');
 const LUNA = 'openai/gpt-6-luna', FINAL = 'test/final';
-const protectedTables = ['syncs', 'sync_items', 'sync_runs', 'sync_tree_nodes', 'sync_coverage', 'sync_messages'];
+const protectedTables = ['syncs', 'sync_item_links', 'saved_evidence', 'sync_runs', 'sync_tree_nodes', 'sync_coverage', 'sync_messages'];
 let temp, root, controlPath, logPath;
 
 beforeEach(() => {
