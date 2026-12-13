@@ -19,6 +19,8 @@ export interface PeriodicSchedule extends Periodic { title: string | null; previ
 export interface InboxItem {
   id: number; connector: { id: string; name: string }; sender: string; title: string | null; preview: string; status: InboxStatus;
   workflowName: string | null; createdAt: string; updatedAt: string;
+  /** The name of the repository the work is in, once known. Not set while Factory runs in one repository only. */
+  repository: string | null;
   /** Place in the queue (1 = next), only while queued. */
   place: number | null;
   /** Set when the Periodic connector sent this message. */
@@ -30,7 +32,9 @@ export interface InboxSummary { attention: number; active: boolean }
 export interface InboxEvent {
   id: number; author: 'user' | 'factory'; createdAt: string; text: string; costUsd: number | null;
   kind: 'reply' | 'question' | 'declined' | 'no_workflow' | 'cannot_start' | 'selected' | 'queued' | 'started' | 'finished' | 'failed' | 'interrupted' | 'cancelled';
-  data: { workflowId?: string; workflowName?: string; ref?: string; inputs?: Record<string, string>; allow?: string[]; note?: string;
+  data: { workflowId?: string; workflowName?: string;
+    /** On a chosen workflow: the folder of the repository it runs in. */
+    repository?: string; ref?: string; inputs?: Record<string, string>; allow?: string[]; note?: string;
     runId?: string; status?: string; closest?: { id: string; name: string }[];
     /** The earlier run of this message whose changes the next run starts from. */
     continueFrom?: string;

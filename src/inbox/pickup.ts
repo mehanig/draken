@@ -64,7 +64,7 @@ export function pickUp(id: number): void {
       const ref = from ? from.commit : selected.ref;
       const where = from ? `continuing run ${from.id.slice(0, 8)} with its changes (commit ${from.commit.slice(0, 8)})` : `on ${ref}`;
       addEvent(id, 'factory', 'selected', `Chose "${name}" ${where}.${selected.note ? ` ${selected.note}` : ''}`, { workflowId: selected.proposal.id, workflowName: name,
-        ref, inputs: selected.inputs, allow: selected.allow, ...(selected.note ? { note: selected.note } : {}), ...(from ? { continueFrom: from.id } : {}), runId: randomUUID() }, usage);
+        repository: selected.proposal.location.path, ref, inputs: selected.inputs, allow: selected.allow, ...(selected.note ? { note: selected.note } : {}), ...(from ? { continueFrom: from.id } : {}), runId: randomUUID() }, usage);
       setStatus(id, 'queued', { workflow_id: selected.proposal.id, workflow_name: name });
       void drain();
     }

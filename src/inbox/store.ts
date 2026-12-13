@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { getDb } from '../db/schema';
+import { listRepositories } from '../factory/repositories';
 import { connectorName } from '../connectors';
 import { PERIODIC_CONNECTOR, periodicFor } from '../connectors/periodic-store';
 import { recordedCost } from '../sync/cost';
@@ -54,13 +56,24 @@ export function pendingAsk(message: MessageRow): { runId: string; block: string;
 export const queued = () => (getDb().prepare("SELECT id FROM inbox_messages WHERE status='queued' ORDER BY updated_at,id").all() as { id: number }[]).map(r => r.id);
 export const messagesIn = (statuses: InboxStatus[]) => getDb().prepare(`SELECT * FROM inbox_messages WHERE status IN (${statuses.map(() => '?').join()})`).all(...statuses) as MessageRow[];
 
-export function item(row: MessageRow, order = queued(), periodic = periodicFor([row])): InboxItem {
-  const place = order.indexOf(row.id);
+/** The folder of the repository each message's work is in: that of the workflow chosen last, or else the one its connector named.
+ * Empty while Factory runs in one repository only, where the name would say nothing. One query for all the messages. */
+function repositoriesFor(rows: MessageRow[]): Map<number, string> {
+  const found = new Map<number, string>();
+  if (!rows.length || listRepositories().length < 2) return found;
+  for (const row of rows) if (row.repository) found.set(row.id, row.repository);
+  const chosen = getDb().prepare(`SELECT message_id id,json_extract(data_json,'$.repository') repository FROM inbox_events
+    WHERE kind='selected' AND message_id IN (${rows.map(() => '?').join()}) ORDER BY id`).all(...rows.map(row => row.id)) as { id: number; repository: string | null }[];
+  for (const event of chosen) if (event.repository) found.set(event.id, event.repository);
+  return found;
+}
+export function item(row: MessageRow, order = queued(), periodic = periodicFor([row]), repositories = repositoriesFor([row])): InboxItem {
+  const place = order.indexOf(row.id), repository = repositories.get(row.id);
   return { id: row.id, connector: { id: row.connector, name: connectorName(row.connector) }, sender: row.sender, title: row.title, preview: row.request.slice(0, 200), status: row.status,
-    workflowName: row.workflow_name, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1,
+    workflowName: row.workflow_name, repository: repository ? path.basename(repository) : null, createdAt: row.created_at, updatedAt: row.updated_at, place: place < 0 ? null : place + 1,
     periodic: periodic.get(row.source_ref) || null };
 }
-/** Latest activity first, 20 at a time. One query for the page and one for the queue order; no run folders. */
+/** Latest activity first, 20 at a time. One query each for the page, the queue order and the repositories; no run folders. */
 export function listMessages(before?: string, filter?: InboxFilter): InboxPage {
   const [at, id] = before ? [before.slice(0, before.lastIndexOf('_')), Number(before.slice(before.lastIndexOf('_') + 1))] : ['', 0];
   // Periodic is a filter by connector; the others are groups of statuses.
@@ -68,8 +81,8 @@ export function listMessages(before?: string, filter?: InboxFilter): InboxPage {
   const conditions = [...(statuses.length ? [`status IN (${statuses.map(() => '?').join()})`] : []), ...(connector.length ? ['connector=?'] : []), ...(before ? ['(updated_at<? OR (updated_at=? AND id<?))'] : [])];
   const rows = getDb().prepare(`SELECT * FROM inbox_messages ${conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''} ORDER BY updated_at DESC,id DESC LIMIT 21`)
     .all(...statuses, ...connector, ...(before ? [at, at, id] : [])) as MessageRow[];
-  const order = queued(), page = rows.slice(0, 20), periodic = periodicFor(page);
-  return { items: page.map(row => item(row, order, periodic)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
+  const order = queued(), page = rows.slice(0, 20), periodic = periodicFor(page), repositories = repositoriesFor(page);
+  return { items: page.map(row => item(row, order, periodic, repositories)), next: rows.length > 20 ? `${page[19].updated_at}_${page[19].id}` : null };
 }
 export function summary(): InboxSummary {
   const row = getDb().prepare(`SELECT SUM(status IN (${ATTENTION.map(() => '?').join()})) attention, SUM(status IN (${ACTIVE.map(() => '?').join()})) active FROM inbox_messages`)

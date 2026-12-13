@@ -62,7 +62,7 @@ test('a new Manual message shows Factory picking it up: the chosen workflow, the
 test('queued, needs-reply and needs-workflow messages say what they wait for; reply and Retry work; phones show list or thread', async ({ page }) => {
   const state = await fakeInbox(page);
   state.summary = { attention: 2, active: true };
-  state.items = [item(3, 'Publish docs', 'needs_workflow'), item(2, 'Fix login redirect', 'needs_reply'), item(1, 'Release 0.17', 'queued', { place: 2, workflowName: 'Release' })];
+  state.items = [item(3, 'Publish docs', 'needs_workflow'), item(2, 'Fix login redirect', 'needs_reply'), item(1, 'Release 0.17', 'queued', { place: 2, workflowName: 'Release', repository: 'project' })];
   state.threads.set(3, { ...state.items[0], request: 'Publish the docs site.', runId: null, waitingFor: null,
     events: [event(1, 'factory', 'no_workflow', 'No workflow publishes documentation.', { closest: [{ id: workflowId, name: 'Release' }] }, 0.02)] });
   state.threads.set(2, { ...state.items[1], request: 'Fix the login redirect.', runId: null, waitingFor: null, events: [event(1, 'factory', 'question', 'Which branch should I use?', {}, 0.02)] });
@@ -76,6 +76,14 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
     if (width === 390) await page.getByRole('button', { name: 'Menu' }).click();
     const list = page.getByRole('region', { name: 'Messages' });
     await expect(list.getByRole('link', { name: /Release 0\.17/ })).toContainText('Queued · 2nd');
+    // The row names the repository of the work, when the message has one.
+    await expect(list.getByRole('link', { name: /Release 0\.17/ }).locator('.inbox-row-meta')).toHaveText('Manual · project · Release');
+    await expect(list.getByRole('link', { name: /Publish docs/ }).locator('.inbox-row-meta')).toHaveText('Manual');
+    // With no message open there is only the list, as wide as the page.
+    await expect(page.getByRole('region', { name: 'Message', exact: true })).toHaveCount(0);
+    const page_ = await page.getByRole('main', { name: 'Inbox' }).boundingBox(), list_ = await list.boundingBox();
+    expect(list_!.width).toBeGreaterThan(page_!.width - 60);
+    if (width === 1600) await page.screenshot({ path: '.test-artifacts/inbox-list-desktop.png' });
     await expect(list.getByRole('link', { name: /Publish docs/ })).toContainText('Needs workflow');
     await list.getByRole('link', { name: /Release 0\.17/ }).click();
     const thread = page.getByRole('region', { name: 'Message', exact: true });

@@ -341,3 +341,16 @@ test('a run that ends while it waits for an answer is recorded; Cancel stops a w
  const answers=[];workspace.answerRunQuestion=(...given)=>answers.push(given);inbox.answer(thread.id,true,'');assert.deepEqual(answers,[[outside.id,3,true,'']]);
  end(started.at(-1),{status:'completed',detail:'Merged.'});await settled(thread.id,'completed');assert.equal((await inbox.readThread(thread.id)).events.at(-1).kind,'finished');
 });
+test('with several repositories the list and the thread name the repository of the chosen workflow, or the one the connector named; with one repository they name none',async()=>{
+ start();const id=send();await settled(id,'running');
+ assert.equal(require('../dist/inbox/store').listMessages().items[0].repository,null,'one repository: its name would say nothing');
+ assert.equal(JSON.parse(db.prepare("SELECT data_json FROM inbox_events WHERE kind='selected'").get().data_json).repository,path.join(root,'repo'),'the choice records the folder of the workflow\'s repository');
+ const add=db.prepare("INSERT INTO factory_repositories(path,remote,env_file,script_env_file) VALUES (?,'','','')");add.run('/code/first');add.run('/code/second');
+ assert.equal(require('../dist/inbox/store').listMessages().items[0].repository,'repo');assert.equal((await inbox.readThread(id)).repository,'repo');
+ // A message whose connector named the repository shows it before any workflow is chosen.
+ select({kind:'clarify',message:'Which export?'});
+ const named=inbox.receive({connector:'inboxManual',sourceRef:randomUUID(),sender:'admin',title:'Other',request:'Do it.',repository:'/code/second'});await until(()=>!['new','selecting'].includes(status(named)));
+ const items=require('../dist/inbox/store').listMessages().items;assert.deepEqual(items.map(item=>[item.id,item.repository]).sort(),[[id,'repo'],[named,'second']]);
+ // A message with nothing chosen and no named repository has none.
+ const plain=send('Third');await settled(plain,'needs_reply');assert.equal(require('../dist/inbox/store').listMessages().items.find(item=>item.id===plain).repository,null);
+});
