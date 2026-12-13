@@ -50,7 +50,7 @@ function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
     {LABEL[item.status]}{item.status === 'queued' && item.place ? ` · ${ordinal(item.place)}` : ''}</span>;
 }
 
-/** Work requests from connectors, each with what Factory decided and did. The list on the left, the open message on the right. */
+/** Work requests from connectors, each with what Factory decided and did. The list alone, or on the left with the open message on the right. */
 export function Inbox({ selected, navigate }: { selected: number | 'new' | null; navigate: (to: string) => void }) {
   const [filter, setFilter] = useState<InboxFilter | undefined>();
   const [items, setItems] = useState<InboxItem[]>([]), [next, setNext] = useState<string | null>(null);
@@ -89,17 +89,16 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
           <span className="inbox-row-title">{item.title || item.preview}</span>
-          <span className="inbox-row-meta muted small"><ConnectorIcon id={item.connector.id} />{item.connector.name}{item.workflowName ? ` · ${item.workflowName}` : ''}</span>
+          <span className="inbox-row-meta muted small"><ConnectorIcon id={item.connector.id} />{item.connector.name}{item.repository ? ` · ${item.repository}` : ''}{item.workflowName ? ` · ${item.workflowName}` : ''}</span>
           <span className="inbox-row-foot"><Status item={item} /><time className="muted small" dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
         </a></li>)}</ol>
       {next && <button className="btn btn-secondary" type="button" onClick={() => void load(next)}>Load older messages</button>}
     </section>
-    <section className="inbox-detail" aria-label={selected === 'new' ? 'New message' : 'Message'}>
-      {selected !== null && <a className="inbox-back" href="/inbox" onClick={go('/inbox')}><ArrowLeft size={16} aria-hidden="true" />All messages</a>}
+    {selected !== null && <section className="inbox-detail" aria-label={selected === 'new' ? 'New message' : 'Message'}>
+      <a className="inbox-back" href="/inbox" onClick={go('/inbox')}><ArrowLeft size={16} aria-hidden="true" />All messages</a>
       {selected === 'new' ? <NewMessage onSent={id => { void load(); navigate(`/inbox/${id}`); }} />
-        : selected !== null ? <Thread key={selected} id={selected} onChange={() => void load()} navigate={navigate} />
-        : <p className="muted inbox-empty">Select a message.</p>}
-    </section>
+        : <Thread key={selected} id={selected} onChange={() => void load()} navigate={navigate} />}
+    </section>}
   </main>;
 }
 
@@ -150,7 +149,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   return <article className="inbox-thread">
     <header className="inbox-thread-head">
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
-      <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
+      <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name}{thread.repository ? ` · ${thread.repository}` : ''} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
     {thread.periodic && <Repeating periodic={thread.periodic} onChange={() => { void refresh(); onChange(); }} />}
     <p className="inbox-request">{thread.request}</p>
