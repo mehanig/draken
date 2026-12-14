@@ -299,12 +299,16 @@ function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'reposi
 /** Background preparation learns, rebuilds or updates graphs. Failures are recorded and skipped until Retry. */
 export async function prepareWorkflowGraphs(run: number, model: string, ask: Ask, signal: AbortSignal): Promise<void> {
   for (const proposal of learnable()) {
-    signal.throwIfAborted();
-    const next = work(proposal, model);
-    if (!next) continue;
-    await preparationOperation(run, 'workflow-graph', next.key, signal,
-      () => next.kind === 'update' ? update(proposal, next, run, model, ask, signal) : next.kind === 'repository' ? fromRepository(proposal, next, run, model, ask, signal)
-        : learn(proposal, next.kind, { table: 'background_runs', id: run }, model, ask, signal), proposal.id);
+    // A workflow can have several things waiting, for example new tasks to place and repository changes to apply. All are done
+    // in this pass: the pass ends by closing every retry it did not reach, so work left for a later pass would lose its Retry.
+    const done = new Set<string>();
+    for (let next = work(proposal, model); next && !done.has(next.key); next = work(proposal, model)) {
+      signal.throwIfAborted();
+      const current = next; done.add(current.key);
+      await preparationOperation(run, 'workflow-graph', current.key, signal,
+        () => current.kind === 'update' ? update(proposal, current, run, model, ask, signal) : current.kind === 'repository' ? fromRepository(proposal, current, run, model, ask, signal)
+          : learn(proposal, current.kind, { table: 'background_runs', id: run }, model, ask, signal), proposal.id);
+    }
   }
 }
 

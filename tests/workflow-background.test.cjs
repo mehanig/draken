@@ -637,6 +637,24 @@ test('a correction that breaks a rule is sent back once with what was wrong; a s
  graph=(await factory()).proposals[0].graph;assert.equal(graph.value.blocks[0].instruction,'Carry out the workflow steps; GitHub writes the release notes.');assert.equal(graph.pendingChanges,undefined);
  assert.equal(graph.change,'After repository changes: GitHub writes release notes now.');
 });
+test('Retry applies a failed repository correction in the same pass that places a new task of that workflow',async()=>{
+ const {commit}=gitRepo();history(3);await scanSessions();await warm();const db=getDb(),graphOf=async id=>(await factory()).proposals.find(p=>p.id===id).graph;
+ const rule=commit('Release notes are generated now',{'AGENTS.md':'GitHub generates release notes.\n'},5);
+ const answer=instruction=>({kind:'update',reason:'GitHub writes release notes now.',start:'work',blocks:[{id:'work',label:'Do the work',instruction,external:false}],edges:[{from:'work',to:'done',kind:'main',when:''}],guidance_steps:[]});
+ const long=answer('Carry out the workflow steps. '+'GitHub writes the release notes. '.repeat(40)),good=answer('Carry out the workflow steps; GitHub writes the release notes.');
+ controls({taskOutputs:{read_commit_facts:{1:{commits:[{commit:rule,facts:['AGENTS.md no longer asks for hand-written release notes.']}]}},match_repository_fact:{1:{changes:[{fact:'F1',step:'S1',reason:'The step writes release notes by hand.'}]}},
+  update_workflow_from_repository:{1:long,2:long}}});
+ controller=new AbortController();await warm();controller=new AbortController();await warm();
+ const proposal=(await factory()).proposals.find(p=>p.graph.pendingChanges);assert.equal(proposal.graph.pendingChanges.length,1,'the correction failed and the change is open');
+ // A new task of the same workflow arrives, then the user presses Retry.
+ matchNewTask(proposal.id);controls({taskOutputs:{update_workflow_from_repository:{3:good}}});
+ controller=new AbortController();await retryWarm();
+ assert.equal(calls().filter(c=>c.task==='place_workflow_tasks').length,1,'the new task is placed');
+ const graph=await graphOf(proposal.id);assert.equal(graph.pendingChanges,undefined,'and the correction is applied, not left for a pass that never retries it');
+ assert.equal(graph.value.blocks[0].instruction,'Carry out the workflow steps; GitHub writes the release notes.');
+ assert.deepEqual(db.prepare("SELECT kind,status FROM workflow_graphs WHERE workflow_id=? ORDER BY id DESC LIMIT 2").all(proposal.id).map(r=>r.status),['completed','completed']);
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM preparation_errors WHERE scope='workflow-graph' AND retry_state IN (0,1,3)").get().n,0,'no failure of this workflow is left waiting');
+});
 test('a repository that no longer does the procedure marks the workflow out of date; it cannot be selected or run',async()=>{
  const {commit}=gitRepo();history();await scanSessions();await warm();const rule=commit('Drop the old process',{'AGENTS.md':'This repository is archived.\n'},5);
  controls({taskOutputs:{read_commit_facts:{1:{commits:[{commit:rule,facts:['The repository is archived; no work is done in it.']}]}},match_repository_fact:{1:{changes:[{fact:'F1',step:'S1',reason:'Nothing is done any more.'}]}},
