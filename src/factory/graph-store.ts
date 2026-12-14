@@ -265,10 +265,17 @@ function fromRepository(proposal: Proposal, found: Extract<Work, { kind: 'reposi
     const db = getDb(), graph = graphOf(row), counts: GraphCounts = JSON.parse(row.counts_json!), workflow = workflowOf(proposal)!;
     const keys = JSON.parse(row.task_keys_json) as string[], receipts = JSON.parse(row.receipts_json) as string[];
     const discovery = discoveryFromProposal(proposal), enrichment = savedEnrichment(discovery).value;
-    const answer = validateRepositoryUpdate(await call({ task: 'update_workflow_from_repository', stage: 'workflow_graph', workflow: { purpose: workflow.purpose, method: workflow.method },
+    const request = { task: 'update_workflow_from_repository', stage: 'workflow_graph', workflow: { purpose: workflow.purpose, method: workflow.method },
       graph: { start: graph.start, blocks: graph.blocks.map(({ call, ...block }) => call ? { ...block, runs: workflowPurpose(call) } : block), edges: graph.edges.map(({ support: _support, ...edge }) => edge) },
       guidance: enrichment ? { steps: enrichment.guidance.steps } : null,
-      changes: found.changes.map(c => ({ commit: c.commit_id.slice(0, 12), fact: c.fact, step: c.block_id, reason: c.reason })) }, GRAPH_REPOSITORY_PROMPT), graph, enrichment?.guidance.steps.length || 0);
+      changes: found.changes.map(c => ({ commit: c.commit_id.slice(0, 12), fact: c.fact, step: c.block_id, reason: c.reason })) };
+    const check = (raw: string) => validateRepositoryUpdate(raw, graph, enrichment?.guidance.steps.length || 0);
+    // An answer that breaks a rule (a block's text too long, an arrow missing) is sent back once with what was wrong.
+    // Without this the workflow kept its open changes: a failed correction is not tried again until the repository changes again.
+    const first = await call(request, GRAPH_REPOSITORY_PROMPT);
+    let answer: ReturnType<typeof check>;
+    try { answer = check(first); }
+    catch (error) { answer = check(await call({ ...request, previous_answer: first, problem: (error as Error).message }, `${GRAPH_REPOSITORY_PROMPT}\nYour previous answer (previous_answer) could not be used for the reason in problem. Return the complete corrected JSON.`)); }
     const close = () => db.prepare(`UPDATE workflow_changes SET status='closed',closed_at=? WHERE id IN (${found.changes.map(() => '?').join()})`).run(new Date().toISOString(), ...found.changes.map(c => c.id));
     if (answer.kind !== 'update') {
       db.transaction(() => {
