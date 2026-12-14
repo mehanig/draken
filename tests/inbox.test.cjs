@@ -270,7 +270,7 @@ test('Stop ends a periodic message without touching its run; Repeat again resume
 test('a periodic message runs a workflow written by hand, with the outside actions its request allows, again at each interval',async()=>{
  // Factory runs in this repository; the written workflow is saved for it.
  const repo=path.join(root,'repo');require('node:child_process').execFileSync('git',['init','-q',repo]);require('../dist/factory/repositories').saveRepository({path:repo});
- const written=require('../dist/factory/written-workflow').saveWrittenWorkflow(fs.readFileSync(path.join(__dirname,'../docs/workflows/example.dot'),'utf8'));
+ const written=require('../dist/factory/written-workflow').saveWrittenWorkflow(fs.readFileSync(path.join(__dirname,'../docs/workflows/example.dot'),'utf8'));await require('./fixtures/prepared-workflow.cjs')(written.id);
  const call=await api(),allow=['open_issue'];
  select({kind:'start',workflowId:written.id,ref:'master',inputs:{},allow});
  const {id,messageId}=await (await call('/connectors/inbox-periodic/schedules',{requestId:randomUUID(),title:'Links',request:'Check the documentation links. Opening an issue for broken ones is allowed.',everyMinutes:10})).json();
@@ -353,4 +353,24 @@ test('with several repositories the list and the thread name the repository of t
  const items=require('../dist/inbox/store').listMessages().items;assert.deepEqual(items.map(item=>[item.id,item.repository]).sort(),[[id,'repo'],[named,'second']]);
  // A message with nothing chosen and no named repository has none.
  const plain=send('Third');await settled(plain,'needs_reply');assert.equal(require('../dist/inbox/store').listMessages().items.find(item=>item.id===plain).repository,null);
+});
+test('a workflow written by hand takes inputs like a learned one: selection fills them from the message, the run gets them, and a missing required one is asked for',async()=>{
+ const repo=path.join(root,'repo');require('node:child_process').execFileSync('git',['init','-q',repo]);require('../dist/factory/repositories').saveRepository({path:repo});
+ const dot=`digraph workflow { graph [label="Implement a requested feature"] start [shape=Mdiamond] done [shape=Msquare]
+  build [label="Build it", prompt="Implement the desired behavior and run the tests for the changed area."] start -> build build -> done }`;
+ const written=require('../dist/factory/written-workflow').saveWrittenWorkflow(dot);
+ // Not prepared yet: it is not started, and the thread says so.
+ select({kind:'start',workflowId:written.id,ref:'master',inputs:{},allow:[]});
+ const early=send('Too early','Add CSV export.');await until(()=>!['new','selecting'].includes(status(early)));assert.equal(status(early),'needs_workflow');assert.equal(started.length,0);
+ await require('./fixtures/prepared-workflow.cjs')(written.id,[{name:'desired_behavior',label:'Desired behavior',description:'What the user should be able to do.',required:true}]);
+ // The catalog the selection model gets names the input; the values it returns reach the run unchanged.
+ select({kind:'start',workflowId:written.id,ref:'master',inputs:{desired_behavior:'History can be exported as CSV.'},allow:[]});
+ const before=calls().length,id=send('Add CSV export','Users should be able to export History as CSV.');await settled(id,'running');
+ const offered=calls().slice(before).find(c=>c.task==='select_workflow_run').workflows.find(w=>w.id===written.id);
+ assert.deepEqual(offered.inputs.map(input=>[input.name,input.required]),[['desired_behavior',true]]);
+ assert.deepEqual(started[0].body.inputs,{desired_behavior:'History can be exported as CSV.'});
+ assert.deepEqual((await inbox.readThread(id)).events.find(e=>e.kind==='selected').data.inputs,{desired_behavior:'History can be exported as CSV.'});
+ // A required input the model left out is a question to the sender, not a run.
+ select({kind:'start',workflowId:written.id,ref:'master',inputs:{},allow:[]});
+ const vague=send('Something','Improve it.');await settled(vague,'needs_reply');assert.equal(started.length,1);
 });

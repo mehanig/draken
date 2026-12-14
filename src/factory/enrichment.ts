@@ -28,14 +28,6 @@ export function reviseGuidance(workflow: Discovery, current: Enrichment, steps: 
       VALUES (?,?,?,?,'repository-update',?,?,'completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, owner.id, owner.table, JSON.stringify(revised), at, at);
   };
 }
-/** The guidance for a workflow written by hand, taken from its file. No model is asked. Saving the same guidance again changes nothing. */
-export function saveWrittenGuidance(workflow: Discovery, guidance: Enrichment['guidance']): void {
-  const value = enrich(workflow, guidance), saved = latest(workflow);
-  if (saved?.status === 'completed' && saved.output_json === JSON.stringify(value)) return;
-  const at = new Date().toISOString();
-  getDb().prepare(`INSERT INTO workflow_enrichments(workflow_id,revision,policy_version,recipe_version,model,run_id,run_table,status,output_json,created_at,completed_at)
-    VALUES (?,?,?,?,'written-by-hand',0,'background_runs','completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, JSON.stringify(value), at, at);
-}
 /** Reuse saved guidance and attempt status. Reading never starts inference. */
 export function savedEnrichment(workflow: Discovery): SavedEnrichment {
   const row = latest(workflow);
@@ -73,11 +65,12 @@ export async function prepareEnrichment(id: string, owner: PreparationOwner, mod
     throw error;
   }
 }
-/** New discoveries are prepared by the same background owner, never by a page read or execution run. */
+/** New discoveries, learned or written by hand, are prepared by the same background owner, never by a page read or execution run. */
 export async function prepareDiscoveredEnrichments(run: number, model: string, ask: (payload: unknown, prompt: string) => Promise<string>, signal: AbortSignal): Promise<void> {
   const rows = getDb().prepare(`SELECT id FROM process_extractions WHERE id IN (SELECT id FROM active_workflow_discoveries) AND kind='comparison' AND status='completed'
     AND json_extract(source_dependencies_json,'$.format')=? AND json_extract(source_dependencies_json,'$.phase')='match'
     AND json_extract(output_json,'$.sameWorkflow')=1 ORDER BY rowid`).all(COMPARISON_FORMAT) as {id: string}[];
+  rows.push(...getDb().prepare("SELECT id FROM active_workflow_discoveries WHERE model='written-by-hand' ORDER BY cursor").all() as {id: string}[]);
   for (const row of rows) {
     signal.throwIfAborted();
     await preparationOperation(run, 'enrichment-source', row.id, signal, async () => {

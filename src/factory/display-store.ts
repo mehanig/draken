@@ -1,8 +1,7 @@
 import { getDb } from '../db/schema';
 import { assembledTaskInput, contractMatchInput, type ContractMatchInput, type ProcessExtraction } from '../workflow-learning';
 import { independentTasks, type LearningParent, type EpisodeParent } from './episode-store';
-import type { FactoryPage, SavedEnrichment, WorkflowLocation } from './types';
-import type { RunTable, WorkStatus } from '../db/statuses';
+import type { FactoryPage, WorkflowLocation } from './types';
 
 type Proposal = FactoryPage['proposals'][number];
 
@@ -78,13 +77,4 @@ export function saveMissingWorkflowDisplays(ids?: readonly string[]): void {
   }
   const missing = ids || (db.prepare('SELECT id FROM workflow_discoveries WHERE display_json IS NULL ORDER BY rowid').all() as { id: string }[]).map(row => row.id);
   for (const id of missing) proposal(id);
-}
-
-export function displayEnrichment(id: string): SavedEnrichment {
-  const row = getDb().prepare(`SELECT e.status,e.output_json,e.run_table,CASE e.run_table WHEN 'sync_runs' THEN s.status ELSE b.status END owner_status
-    FROM workflow_enrichments e LEFT JOIN sync_runs s ON e.run_table='sync_runs' AND s.id=e.run_id
-    LEFT JOIN background_runs b ON e.run_table='background_runs' AND b.id=e.run_id WHERE e.workflow_id=? ORDER BY e.id DESC LIMIT 1`)
-    .get(id) as { status: WorkStatus; output_json: string | null; owner_status: string | null; run_table: RunTable } | undefined;
-  if (!row || (row.status === 'cancelled' && row.run_table === 'background_runs')) return { status: 'pending' };
-  return row.status === 'completed' ? { status: 'ready', value: JSON.parse(row.output_json!) } : { status: row.status === 'running' && row.owner_status === 'running' ? 'running' : 'failed' };
 }

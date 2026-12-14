@@ -2,20 +2,19 @@ import { getDb } from '../db/schema';
 import { HttpError } from '../errors';
 import { digest } from '../sync/normalize';
 import { parseWrittenWorkflow, scriptName } from '../workflow-learning';
-import { discoveryFromProposal } from './discovery';
 import { saveWorkflowDisplay } from './display-store';
-import { saveWrittenGuidance } from './enrichment';
 import { saveWrittenGraph } from './graph-store';
 import { workflowLocation } from './location';
 import { listRepositories } from './repositories';
 import type { FactoryPage } from './types';
 
 /** Save a workflow written by hand as a DOT file, for one of the repositories Factory runs in: the one named, or the
- * only one when there is just one. It becomes a saved workflow like
- * a learned one: shown in Factory, chosen for Inbox messages and run block by block. Nothing is learned and no model is
- * asked. The repository and the purpose (the graph's label) name the workflow, so saving a file with the same purpose
- * again updates that workflow. It takes no inputs: what a run should do is all in the blocks. A block can name a script that
- * a run executes instead of asking the model; those scripts are supplied with the file and replaced together with it. */
+ * only one when there is just one. It is a saved workflow like a learned one in everything but where its blocks come
+ * from: the file gives them, so they are never learned or relearned from past tasks. Its guidance and inputs are prepared
+ * as for any workflow (background preparation, or Enrich in Factory), and it can run once they are. The repository and the
+ * purpose (the graph's label) name the workflow, so saving a file with the same purpose again updates that workflow. A
+ * block can name a script that a run executes instead of asking the model; those scripts are supplied with the file and
+ * replaced together with it. */
 export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, repository?: unknown): { id: string; created: boolean; file: string } {
   if (typeof source !== 'string' || !source.trim()) throw new HttpError(400, 'Provide the workflow file.');
   const repositories = listRepositories();
@@ -41,16 +40,12 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
         .run(id, createdAt, JSON.stringify({ written: true, sessions: [], location }));
     }
     const proposal: FactoryPage['proposals'][number] = { id, model: 'written-by-hand', createdAt, location, decision: null, evidence: [],
-      task: { workflow: { purpose: written.purpose, appliesWhen: written.appliesWhen || `When asked to: ${written.purpose}`, method: path.map(block => block.instruction) },
+      // What the author wrote about checking a step and about completion is part of the steps that preparation reads.
+      task: { workflow: { purpose: written.purpose, appliesWhen: written.appliesWhen || `When asked to: ${written.purpose}`,
+        method: path.map((block, index) => [block.instruction, written.checks[block.id] && `Check: ${written.checks[block.id]}`,
+          index === path.length - 1 && written.done && `The workflow is complete when: ${written.done}`].filter(Boolean).join(' ')) },
         limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
     saveWorkflowDisplay(proposal);
-    saveWrittenGuidance(discoveryFromProposal(proposal), {
-      inputs: [],
-      steps: path.map((block, index) => ({ step: index + 1, approach: block.instruction, checks: [written.checks[block.id] || `The result of "${block.label}" is stated in the run's report.`] })),
-      review: ['Before finishing, compare what each block reported with what its instruction asked for.'],
-      completion: [written.done || 'Every block on the path taken reported its result.'],
-      risks: [],
-    });
     return { id, created: !existing, file: saveWrittenGraph(proposal, written, scripts) };
   })();
 }

@@ -26,7 +26,7 @@ const R=path.resolve(__dirname,'..');const sleep=ms=>new Promise(r=>setTimeout(r
    look -> confirm
    confirm -> report
    report -> done }`;
-  const saved=await (await fetch(base+'/factory/workflows',{method:'POST',headers:h,body:JSON.stringify({dot})})).json();
+  const saved=await (await fetch(base+'/factory/workflows',{method:'POST',headers:h,body:JSON.stringify({dot})})).json();Object.assign(process.env,{DRAKEN_DATA_DIR:env.DRAKEN_DATA_DIR,DRAKEN_PI_SESSIONS_DIR:env.DRAKEN_PI_SESSIONS_DIR});await require('./fixtures/prepared-workflow.cjs')(saved.id);
   const get=async url=>(await fetch(base+url,{headers:h})).json(),post=(url,body)=>fetch(base+url,{method:'POST',headers:h,body:JSON.stringify(body)});
   const launch=async()=>{const run=await (await post('/factory/workspaces',{requestId:crypto.randomUUID(),workflowId:saved.id,ref:'main',inputs:{},allow:[]})).json();assert.ok(run.id,JSON.stringify(run));return run;};
   const waiting=async run=>{for(let i=0;i<360;i++){const detail=await get('/factory/workspaces/'+run.id);if(detail.status!=='running')assert.fail('the run ended before asking: '+detail.detail);if(detail.current?.asking)return detail;await sleep(1000);}assert.fail('the run never asked');};

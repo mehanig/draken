@@ -66,7 +66,7 @@ test('Factory reads pending workflows without inference; preparation persists re
  assert.deepEqual(await prepareEnrichment(id,{table:'background_runs',id:1},'another-model',ask,signal()),saved);assert.equal(calls,1);
  for(const task of ['Fix integers','Fix escaped strings'])assert.deepEqual(sessionPlan(d,task,d.locationKey,await requireEnrichment(id,signal())).enrichment,saved);
  assert.equal(calls,1);assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_enrichments').get().n,1);
- db.prepare("UPDATE workflow_enrichments SET policy_version='old-policy'").run();assert.equal((await readFactory(undefined,signal())).proposals[0].enrichment.status,'ready');await assert.rejects(requireEnrichment(id,signal()),/not ready/);
+ db.prepare("UPDATE workflow_enrichments SET policy_version='old-policy'").run();assert.equal((await readFactory(undefined,signal())).proposals[0].enrichment.status,'pending','the page says what a run would find');await assert.rejects(requireEnrichment(id,signal()),/not ready/);
 });
 test('invalid enrichment retains the paid output and needs explicit retry; background does not retry it',async()=>{
  const {id}=await seed(),{readDiscovery}=require('../dist/factory/discovery'),{prepareEnrichment,prepareDiscoveredEnrichments}=require('../dist/factory/enrichment');let calls=0;
