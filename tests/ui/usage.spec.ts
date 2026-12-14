@@ -32,7 +32,7 @@ test('Settings usage offers every range and bucket, honest partial costs and a w
   const chart = (await panel.locator('.usage-chart').boundingBox())!, topTick = (await panel.locator('.usage-y-axis span').last().boundingBox())!;
   expect(topTick.y + topTick.height / 2).toBeCloseTo(chart.y + 7 / 120 * chart.height, 0);
   expect((await panel.locator('.usage-chart-axis').boundingBox())!.x).toBeCloseTo(chart.x, 0);
-  expect(await panel.locator('.usage-y-axis span').first().evaluate(e => getComputedStyle(e).fontSize)).toBe('12px');
+  expect(await panel.locator('.usage-y-axis span').first().evaluate(e => getComputedStyle(e).fontSize)).toBe('13px');
   await panel.locator('.usage-chart-frame').scrollIntoViewIfNeeded();
   await page.screenshot({ path: '.test-artifacts/usage-mobile.png' });
   await panel.getByText('Bucket details', { exact: true }).click(); await expect(panel.getByRole('table')).toContainText('Unavailable (partial)');
