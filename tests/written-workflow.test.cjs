@@ -7,7 +7,7 @@ const { saveWrittenWorkflow } = require('../dist/factory/written-workflow');
 const { saveRepository } = require('../dist/factory/repositories');
 const { readFactory } = require('../dist/factory/service');
 const { readDiscovery } = require('../dist/factory/discovery');
-const { requireEnrichment } = require('../dist/factory/enrichment');
+const { requireEnrichment, prepareEnrichment, prepareDiscoveredEnrichments } = require('../dist/factory/enrichment');
 const { loadRunGraph, pendingWorkflowGraphs } = require('../dist/factory/graph-store');
 const { parseGraphDot } = require('../dist/workflow-learning');
 const { createApp } = require('../dist/server');
@@ -26,6 +26,15 @@ const small = (label, extra = '') => `digraph workflow {
 let root, repo, db, prior, server;
 const signal = () => new AbortController().signal;
 const count = table => db.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n;
+// What the model answers when a workflow is prepared: guidance for each of its steps, and the inputs a run needs.
+const guidance = (steps, inputs = []) => JSON.stringify({ inputs, steps: Array.from({ length: steps }, (_, i) => ({ step: i + 1, approach: `Do step ${i + 1}.`, checks: [`Step ${i + 1} is reported.`] })),
+  review: ['Compare the report with the steps.'], completion: ['Every step reported its result.'], risks: [] });
+const backgroundRun = () => Number(db.prepare("INSERT INTO background_runs(summary_model,final_model,max_invocations,total_entries,started_at,input_key,stage) VALUES ('s','f',4,0,?,?,'test')").run(new Date().toISOString(), `test-${Math.random()}`).lastInsertRowid);
+/** Prepare a saved workflow as Enrich in Factory does, with a stand-in for the model. */
+async function prepare(id, inputs = []) {
+  const steps = (await readDiscovery(id, signal())).method.length;
+  return prepareEnrichment(id, { table: 'background_runs', id: backgroundRun() }, 'fixture/final', async () => guidance(steps, inputs), signal());
+}
 beforeEach(() => {
   closeDb(); prior = { ...process.env }; root = fs.mkdtempSync(path.join(os.tmpdir(), 'draken-written-')); repo = path.join(root, 'repo');
   fs.mkdirSync(repo); execFileSync('git', ['init', '-q', repo]);
@@ -38,48 +47,57 @@ afterEach(async () => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('a workflow written by hand is saved ready to run: shown in Factory with its steps, checks and outside actions, with no model call and no learning', async () => {
+test('a workflow written by hand is saved with its blocks from the file, and is prepared like any workflow: guidance and inputs come from preparation, then it can run', async () => {
   const saved = saveWrittenWorkflow(example);
   assert.equal(saved.created, true); assert.match(saved.id, /^[a-f0-9]{64}$/);
-  const page = await readFactory(undefined, signal());
+  let page = await readFactory(undefined, signal());
   assert.equal(page.proposals.length, 1); assert.equal(page.unavailable, 0);
-  const proposal = page.proposals[0], workflow = proposal.task.workflow;
+  let proposal = page.proposals[0]; const workflow = proposal.task.workflow;
   assert.equal(proposal.id, saved.id); assert.equal(proposal.model, 'written-by-hand'); assert.deepEqual(proposal.evidence, []);
   assert.equal(workflow.purpose, 'Check the links in the documentation and report the broken ones');
   assert.equal(workflow.appliesWhen, 'When asked to check documentation links of this repository.');
   assert.equal(workflow.method.length, 4); assert.match(workflow.method[0], /^List every link in the Markdown files/);
-  assert.equal(proposal.enrichment.status, 'ready');
-  const guidance = proposal.enrichment.value.guidance;
-  assert.deepEqual(guidance.inputs, []); assert.equal(guidance.steps.length, 4);
-  assert.deepEqual(guidance.steps[2].checks, ["The issue's address is in the report."]);
-  assert.deepEqual(guidance.steps[3].checks, ['The result of "Report" is stated in the run\'s report.'], 'a block without its own check gets a plain one');
-  assert.match(guidance.completion[0], /^The report lists every broken link/);
+  // What the author wrote about checking a step and about completion is in the steps preparation reads.
+  assert.match(workflow.method[2], / Check: The issue's address is in the report\.$/);
+  assert.match(workflow.method[3], /^Write the broken links.* The workflow is complete when: The report lists every broken link/);
+  // The blocks are there at once, from the file; nothing is learned for them.
   assert.equal(proposal.graph.status, 'ready');
   assert.deepEqual(proposal.graph.outside, [{ id: 'open_issue', label: 'Open an issue listing the broken links' }]);
   assert.deepEqual(proposal.graph.value.mainPath, ['find_links', 'check_links', 'open_issue', 'report']);
   assert.equal(proposal.graph.value.edges.find(edge => edge.kind === 'optional').when, 'no link is broken');
-  // The saved file is the workflow from now on, and names it.
   assert.equal(saved.file, proposal.graph.path); assert.ok(saved.file.startsWith(path.join(process.env.DRAKEN_DATA_DIR, 'workflows')));
   assert.equal(parseGraphDot(fs.readFileSync(saved.file, 'utf8')).workflowId, saved.id);
-  // Everything a run needs can be read, without session files and without a model.
-  assert.equal((await readDiscovery(saved.id, signal())).purpose, workflow.purpose);
-  assert.equal((await requireEnrichment(saved.id, signal())).guidance.steps.length, 4);
   assert.equal(loadRunGraph(saved.id).graph.blocks.length, 4);
-  assert.equal(pendingWorkflowGraphs(), false, 'background preparation has nothing to learn for it');
-  assert.equal(count('process_extractions'), 0); assert.equal(count('sync_runs') + count('background_runs'), 0);
+  assert.equal(pendingWorkflowGraphs(), false, 'background preparation has no blocks to learn for it');
+  assert.equal(count('process_extractions'), 0);
+  // Its guidance is not made up from the file: it waits for preparation, as a learned workflow's does, and cannot run before.
+  assert.equal(proposal.enrichment.status, 'pending'); assert.equal(count('workflow_enrichments'), 0);
+  await assert.rejects(requireEnrichment(saved.id, signal()), /Workflow enrichment is not ready/);
+  // Background preparation prepares it with one model call, and not again.
+  const asked = [], ask = async payload => { asked.push(payload); return guidance(4, [{ name: 'folders', label: 'Folders', description: 'Which folders to check.', required: false }]); };
+  await prepareDiscoveredEnrichments(backgroundRun(), 'fixture/final', ask, signal());
+  assert.equal(asked.length, 1); assert.equal(asked[0].task, 'enrich_workflow'); assert.deepEqual(asked[0].workflow.method, workflow.method);
+  await prepareDiscoveredEnrichments(backgroundRun(), 'fixture/final', ask, signal()); assert.equal(asked.length, 1, 'a prepared workflow is not prepared again');
+  proposal = (await readFactory(undefined, signal())).proposals[0];
+  assert.equal(proposal.enrichment.status, 'ready');
+  assert.deepEqual(proposal.enrichment.value.guidance.inputs.map(input => input.name), ['folders'], 'a workflow written by hand takes inputs like any other');
+  assert.equal((await requireEnrichment(saved.id, signal())).guidance.steps.length, 4);
+  assert.equal((await readDiscovery(saved.id, signal())).purpose, workflow.purpose);
 });
 
 test('saving the same purpose again updates that workflow; identical text changes nothing; a hand edit of the saved file is picked up', async () => {
   const first = saveWrittenWorkflow(small('Tidy the thing'));
   const rows = () => [count('workflow_discoveries'), count('workflow_graphs'), count('workflow_enrichments')];
-  assert.deepEqual(rows(), [1, 1, 1]);
+  assert.deepEqual(rows(), [1, 1, 0]); await prepare(first.id); assert.deepEqual(rows(), [1, 1, 1]);
   const again = saveWrittenWorkflow(small('Tidy the thing'));
   assert.deepEqual([again.id, again.created, again.file], [first.id, false, first.file]); assert.deepEqual(rows(), [1, 1, 1]);
+  assert.equal((await readFactory(undefined, signal())).proposals[0].enrichment.status, 'ready', 'the same text keeps its prepared guidance');
+  // Changed steps are a new revision of the workflow: its blocks are saved at once, and its guidance is prepared again.
   const changed = saveWrittenWorkflow(small('Tidy the thing').replace('Change the thing.', 'Change the thing carefully.'));
-  assert.equal(changed.id, first.id); assert.deepEqual(rows(), [1, 2, 2]);
-  const page = await readFactory(undefined, signal());
-  assert.equal(page.proposals[0].task.workflow.method[1], 'Change the thing carefully.'); assert.equal(page.proposals[0].enrichment.status, 'ready');
-  assert.equal((await requireEnrichment(first.id, signal())).guidance.steps[1].approach, 'Change the thing carefully.');
+  assert.equal(changed.id, first.id); assert.deepEqual(rows(), [1, 2, 1]);
+  let page = await readFactory(undefined, signal());
+  assert.equal(page.proposals[0].task.workflow.method[1], 'Change the thing carefully.'); assert.equal(page.proposals[0].enrichment.status, 'pending');
+  await prepare(first.id); page = await readFactory(undefined, signal()); assert.equal(page.proposals[0].enrichment.status, 'ready'); assert.deepEqual(rows(), [1, 2, 2]);
   fs.writeFileSync(first.file, fs.readFileSync(first.file, 'utf8').replace('Look at the thing.', 'Look twice.'));
   assert.equal(loadRunGraph(first.id).graph.blocks[0].instruction, 'Look twice.');
   assert.equal(db.prepare('SELECT reason FROM workflow_graphs ORDER BY id DESC LIMIT 1').get().reason, 'Edited by hand');

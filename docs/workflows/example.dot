@@ -2,6 +2,9 @@
 //
 // The graph's label is the workflow's purpose. Each box is one step for the agent: `label` names it and `prompt`
 // says what to do. Arrows give the order; every box has exactly one ordinary arrow out, and the last one goes to done.
+// After adding, Draken prepares the workflow like a learned one (one model call, in background preparation or with Enrich
+// in Factory): it writes guidance for the steps and decides which inputs a run needs, for example the behavior to
+// implement. A run's inputs are filled from the request. The blocks stay exactly as written here.
 // Optional fields:
 //   draken_applies_when  (graph)  when this workflow should be chosen for a request
 //   draken_done          (graph)  what shows that a run is complete

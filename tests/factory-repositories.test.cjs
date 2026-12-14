@@ -5,6 +5,7 @@ const { EventEmitter } = require('node:events');
 const { getDb, closeDb } = require('../dist/db/schema');
 const { listRepositories, saveRepository } = require('../dist/factory/repositories');
 const { saveWrittenWorkflow } = require('../dist/factory/written-workflow');
+const prepared = require('./fixtures/prepared-workflow.cjs');
 const { selectWorkflow } = require('../dist/factory/select-workflow');
 const workspace = require('../dist/factory/workspace');
 const { createApp } = require('../dist/server');
@@ -78,8 +79,8 @@ test('the Repositories API lists, saves and removes; Factory reports every repos
 test('selection offers the workflows of every repository and says which is which; a known repository limits it to its own', async () => {
   getDb(); const first = folder('first'), second = folder('second'), ignored = folder('ignored');
   for (const repository of [first, second, ignored]) saveRepository({ path: repository });
-  const inFirst = saveWrittenWorkflow(small('Tidy the first'), {}, first).id, inSecond = saveWrittenWorkflow(small('Tidy the second'), {}, second).id;
-  saveWrittenWorkflow(small('Tidy the ignored'), {}, ignored); workspace.removeRepository(ignored);
+  const inFirst = await prepared(saveWrittenWorkflow(small('Tidy the first'), {}, first).id), inSecond = await prepared(saveWrittenWorkflow(small('Tidy the second'), {}, second).id);
+  await prepared(saveWrittenWorkflow(small('Tidy the ignored'), {}, ignored).id); workspace.removeRepository(ignored);
   childProcess.execFileSync('git', ['-C', second, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', 'commit', '-q', '--allow-empty', '-m', 'first']); childProcess.execFileSync('git', ['-C', second, 'branch', 'feature']);
   let payload;
   const select = (answer, extra = {}) => selectWorkflow({ request: 'Tidy it.', discussion: [], signal: new AbortController().signal, check() {}, ask: async sent => { payload = sent; return JSON.stringify(answer); }, ...extra });
@@ -103,7 +104,7 @@ test('a run starts in its workflow’s repository with that repository’s addre
   fs.writeFileSync(agent, 'A=1\n'); fs.writeFileSync(scripts, 'B=2\n');
   Object.assign(process.env, { DRAKEN_WORKSPACE_REMOTE: 'https://example.invalid/from-environment.git', DRAKEN_WORKSPACE_ENV_FILE: '/from/environment.env' });
   saveRepository({ path: first, remote: 'https://github.com/someone/first.git', envFile: agent, scriptEnvFile: scripts }); saveRepository({ path: second });
-  const inFirst = saveWrittenWorkflow(small('Tidy the first'), {}, first).id, inSecond = saveWrittenWorkflow(small('Tidy the second'), {}, second).id;
+  const inFirst = await prepared(saveWrittenWorkflow(small('Tidy the first'), {}, first).id), inSecond = await prepared(saveWrittenWorkflow(small('Tidy the second'), {}, second).id);
   const spawned = [], spawn = childProcess.spawn;
   childProcess.spawn = (command, args, options) => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push({ args, env: options.env, child }); return child; };
   try {
@@ -125,7 +126,7 @@ test('a run starts in its workflow’s repository with that repository’s addre
 
 test('the answer to a going run’s question is written where the run waits for it, once, and only while the run is going', async () => {
   getDb(); const first = folder('first'); saveRepository({ path: first });
-  const workflow = saveWrittenWorkflow(small('Tidy the first'), {}, first).id, spawned = [], spawn = childProcess.spawn;
+  const workflow = await prepared(saveWrittenWorkflow(small('Tidy the first'), {}, first).id), spawned = [], spawn = childProcess.spawn;
   childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
   try {
     const run = await workspace.startWorkspace({ requestId: '55555555-5555-4555-8555-555555555555', ref: 'main', workflowId: workflow, inputs: {} }, 'token');

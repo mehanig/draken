@@ -23,7 +23,7 @@ const R=path.resolve(__dirname,'..');const sleep=ms=>new Promise(r=>setTimeout(r
    start -> look
    look -> follow
    follow -> done }`;
-  const saved=await (await fetch(base+'/factory/workflows',{method:'POST',headers:h,body:JSON.stringify({dot})})).json();
+  const saved=await (await fetch(base+'/factory/workflows',{method:'POST',headers:h,body:JSON.stringify({dot})})).json();Object.assign(process.env,{DRAKEN_DATA_DIR:env.DRAKEN_DATA_DIR,DRAKEN_PI_SESSIONS_DIR:env.DRAKEN_PI_SESSIONS_DIR});await require('./fixtures/prepared-workflow.cjs')(saved.id);
   const run=await (await fetch(base+'/factory/workspaces',{method:'POST',headers:h,body:JSON.stringify({requestId:crypto.randomUUID(),workflowId:saved.id,ref:'main',inputs:{},allow:['follow']})})).json();assert.ok(run.id,JSON.stringify(run));
   let detail;for(let i=0;i<360;i++){detail=await (await fetch(base+'/factory/workspaces/'+run.id,{headers:h})).json();if(detail.status!=='running')break;await sleep(1000);}
   assert.equal(detail.status,'completed',detail.detail);

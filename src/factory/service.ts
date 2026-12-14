@@ -1,7 +1,8 @@
 import { getDb } from '../db/schema';
 import { HttpError } from '../errors';
 import { preparationErrorCount } from '../sync/preparation-errors';
-import { displayEnrichment } from './display-store';
+import { discoveryFromProposal } from './discovery';
+import { savedEnrichment } from './enrichment';
 import { savedGraph } from './graph-store';
 import type { FactoryPage } from './types';
 
@@ -20,7 +21,8 @@ export async function readFactory(cursor: number | undefined, signal: AbortSigna
       const proposal: FactoryPage['proposals'][number] = JSON.parse(row.display_json!);
       signal.throwIfAborted();
       if (proposal.task || proposal.decision?.sameWorkflow) {
-        result.proposals.push({ ...proposal, enrichment: displayEnrichment(row.id), graph: savedGraph(row.id) });
+        // The same saved guidance a run would use: that of the workflow as it is now, not of an earlier text of it.
+        result.proposals.push({ ...proposal, enrichment: savedEnrichment(discoveryFromProposal(proposal)), graph: savedGraph(row.id) });
       }
     } catch {
       signal.throwIfAborted();
