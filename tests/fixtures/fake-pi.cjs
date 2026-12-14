@@ -26,6 +26,7 @@ process.stdin.on('end', () => {
     recent_call_transcripts: value.recent_call_transcripts, user_question: value.user_question, citation_repair: value.citation_repair, reference_labels: value.reference_labels,
     allowed_source_ids: value.allowed_source_ids, allowed_observation_ids: value.allowed_observation_ids, repair: value.repair, citation_repairs: value.citation_repairs,
     graph_tasks: value.task === 'group_workflow_blocks' ? value.tasks.length : undefined, commits: value.task === 'read_commit_facts' ? value.commits : undefined, facts: value.task === 'match_repository_fact' ? value.facts : undefined, steps: value.task === 'match_repository_fact' ? value.steps : undefined,
+    ...(value.task === 'update_workflow_from_repository' ? { changes: value.changes, problem: value.problem, previous_answer: value.previous_answer } : {}),
   }) + '\n');
   const taskCall = (control.taskOutputs?.[value.task] || control.failTaskCalls?.[value.task]) && process.env.DRAKEN_TEST_CALL_LOG
     ? fs.readFileSync(process.env.DRAKEN_TEST_CALL_LOG, 'utf8').trim().split('\n').map(JSON.parse).filter(c => c.task === value.task).length : 0;

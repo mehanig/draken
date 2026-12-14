@@ -613,6 +613,30 @@ test('a commit that changes how work is done corrects the workflow step that rel
  commit('Fix a typo',{'app.js':'3\n'},7);controls({});controller=new AbortController();await warm();
  assert.deepEqual(calls().slice(count).map(c=>c.task),['read_commit_facts']);
 });
+test('a correction that breaks a rule is sent back once with what was wrong; a second bad answer is recorded and the changes stay open',async()=>{
+ const {commit}=gitRepo();history();await scanSessions();await warm();
+ const rule=commit('Release notes are generated now',{'AGENTS.md':'GitHub generates release notes.\n'},5);
+ const answer=instruction=>({kind:'update',reason:'GitHub writes release notes now.',start:'work',blocks:[{id:'work',label:'Do the work',instruction,external:false}],edges:[{from:'work',to:'done',kind:'main',when:''}],guidance_steps:[]});
+ const long=answer('Carry out the workflow steps. '+'GitHub writes the release notes. '.repeat(40)),good=answer('Carry out the workflow steps; GitHub writes the release notes.');
+ assert.ok(long.blocks[0].instruction.length>1200);
+ const facts={read_commit_facts:{1:{commits:[{commit:rule,facts:['AGENTS.md no longer asks for hand-written release notes.']}]}},match_repository_fact:{1:{changes:[{fact:'F1',step:'S1',reason:'The step writes release notes by hand.'}]}}};
+ // Both answers break the rule: two calls, no third; the failure is recorded and the workflow keeps its open change and its old text.
+ controls({taskOutputs:{...facts,update_workflow_from_repository:{1:long,2:long}}});
+ controller=new AbortController();await warm();controller=new AbortController();await warm();
+ let updates=calls().filter(c=>c.task==='update_workflow_from_repository');assert.equal(updates.length,2);
+ assert.equal(updates[0].previous_answer,undefined);assert.equal(updates[0].problem,undefined);
+ assert.equal(updates[1].problem,'Invalid workflow graph: block work instruction must be 1-1200 characters');assert.deepEqual(JSON.parse(updates[1].previous_answer),long,'the rejected answer goes back with the reason');
+ assert.deepEqual(updates[1].changes,updates[0].changes,'with the same request');
+ let graph=(await factory()).proposals[0].graph;assert.equal(graph.value.blocks[0].instruction,'Carry out the workflow steps.');assert.equal(graph.pendingChanges.length,1);
+ const db=getDb();assert.equal(db.prepare("SELECT error FROM preparation_errors WHERE scope='workflow-graph' ORDER BY id DESC").get().error,'Invalid workflow graph: block work instruction must be 1-1200 characters');
+ controller=new AbortController();await warm();assert.equal(calls().filter(c=>c.task==='update_workflow_from_repository').length,2,'a failed correction is not repeated on its own');
+ // Retry runs it again: the first answer is too long, the second is accepted.
+ require('../dist/sync/preparation-errors').retryPreparationErrors();controls({taskOutputs:{update_workflow_from_repository:{3:long,4:good}}});
+ controller=new AbortController();await warm();
+ updates=calls().filter(c=>c.task==='update_workflow_from_repository');assert.equal(updates.length,4);
+ graph=(await factory()).proposals[0].graph;assert.equal(graph.value.blocks[0].instruction,'Carry out the workflow steps; GitHub writes the release notes.');assert.equal(graph.pendingChanges,undefined);
+ assert.equal(graph.change,'After repository changes: GitHub writes release notes now.');
+});
 test('a repository that no longer does the procedure marks the workflow out of date; it cannot be selected or run',async()=>{
  const {commit}=gitRepo();history();await scanSessions();await warm();const rule=commit('Drop the old process',{'AGENTS.md':'This repository is archived.\n'},5);
  controls({taskOutputs:{read_commit_facts:{1:{commits:[{commit:rule,facts:['The repository is archived; no work is done in it.']}]}},match_repository_fact:{1:{changes:[{fact:'F1',step:'S1',reason:'Nothing is done any more.'}]}},
