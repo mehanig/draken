@@ -3,7 +3,7 @@ import { factoryRuns } from '../api';
 import { RunView } from './RunView';
 import type { ListedRun } from '../../../src/factory/workspace-types';
 
-const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+import { when } from '../when';
 
 /** Every run, newest first. A row opens to show what each block did. Runs name their repository when Factory runs in several. */
 export function FactoryRuns({ openWorkflow, severalRepositories }: { openWorkflow: (id: string) => void; severalRepositories: boolean }) {

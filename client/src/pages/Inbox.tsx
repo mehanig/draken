@@ -3,6 +3,7 @@ import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings
 import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, answerInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
+import { when } from '../when';
 import { INBOX_FILTERS, PERIODIC_INTERVALS, type InboxFilter } from '../../../src/inbox/types';
 import type { InboxEvent, InboxItem, InboxStatus, InboxThread, Periodic, PeriodicSchedule } from '../../../src/inbox/types';
 import '../styles/factory.css';
@@ -17,9 +18,6 @@ const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', work
 const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
   completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-/** "Dec 13, 8:00 AM"; the year is given only when it is not this year. */
-const when = (at: string) => { const date = new Date(at);
-  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" />
   : id === 'inboxPeriodic' ? <Repeat size={14} aria-hidden="true" /> : <InboxIcon size={14} aria-hidden="true" />;
 /** "every 10 minutes", "every hour", "every 6 hours", "every day", "every week". */

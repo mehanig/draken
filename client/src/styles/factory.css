@@ -14,7 +14,7 @@
 .factory-workflow[open] > .factory-workflow-summary::after { content: '−'; }
 .factory-workflow-summary h3 { margin: 0; font-size: 15px; line-height: 1.45; text-transform: none; letter-spacing: normal; font-weight: 700; }
 .factory-workflow-number { font-variant-numeric: tabular-nums; }
-.factory-workflow-status { font-size: 11px; font-weight: 400; white-space: nowrap; }
+.factory-workflow-status { font-size: 12px; font-weight: 400; white-space: nowrap; }
 .factory-workflow-body { padding: 0 0 24px; }
 .factory-workflow-body > :first-child { margin-top: 0; }
 .factory-group-count { margin-left: auto; }
@@ -32,12 +32,12 @@
 .factory-run-form .factory-run-allow input { width: auto; }
 .factory-run { border-top: 1px solid var(--rule); margin-top: 18px; padding-top: 12px; }
 .factory-run .factory-line { flex-wrap: wrap; }
-.factory-run-status { display: inline-block; padding: 3px 8px; border: 1px solid var(--line); background: var(--panel); font-size: 10px; font-weight: 900; letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+.factory-run-status { display: inline-block; padding: 3px 8px; border: 1px solid var(--line); background: var(--panel); font-size: 11px; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
 .factory-run-completed { background: var(--success-surface); color: var(--green); }
 .factory-run-failed, .factory-run-interrupted { background: var(--danger-surface); color: var(--red); }
 .factory-run-running, .factory-run-blocked { background: var(--warning-surface); }
 .factory-run-cancelled { background: var(--surface-muted); }
-.factory-workspace-log { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--paper); border: 1px solid var(--rule); font-size: 12px; }
+.factory-workspace-log { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--paper); border: 1px solid var(--rule); font-size: 13px; }
 .factory-run-steps li { display: flex; justify-content: space-between; gap: 12px; }
 @media (max-width: 600px) {
   .factory-page { padding: 20px 16px 56px; }
@@ -68,7 +68,7 @@
 .graph-block-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
 .graph-block-body { padding: 12px; max-height: 60vh; overflow: auto; }
 .graph-block-body > :first-child { margin-top: 0; }
-.graph-block-body pre { margin: 8px 0 0; padding: 10px; border: 1px solid var(--rule); overflow-x: auto; font-size: 12px; line-height: 1.5; white-space: pre; }
+.graph-block-body pre { margin: 8px 0 0; padding: 10px; border: 1px solid var(--rule); overflow-x: auto; font-size: 13px; line-height: 1.5; white-space: pre; }
 .graph-block-result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .graph-canvas-wrap.is-full .graph-block-body { max-height: 40vh; }
 .legend-box.start { background: transparent; clip-path: polygon(0 0, 75% 0, 100% 50%, 75% 100%, 0 100%); background: #111111; }
@@ -76,7 +76,7 @@
 .legend-box.script { background: transparent; border-left-width: 4px; }
 .legend-box.ask { border: 0; background: #111111; clip-path: polygon(22% 0, 78% 0, 100% 50%, 78% 100%, 22% 100%, 0 50%); }
 
-.factory-tab-count { font-size: 10px; letter-spacing: .04em; padding: 2px 7px; border: 1px solid currentColor; }
+.factory-tab-count { font-size: 11px; letter-spacing: .04em; padding: 2px 7px; border: 1px solid currentColor; }
 .factory-tab-count.is-running { background: var(--yellow); color: var(--ink); border-color: var(--ink); }
 .factory-run-list { list-style: none; margin: 0 0 16px; padding: 0; border-top: 2px solid var(--line); }
 .factory-run-list > li { border-bottom: 1px solid var(--rule); }
@@ -90,7 +90,7 @@
 .factory-run-inspector { padding: 4px 12px 20px; border-top: 1px solid var(--rule); }
 .factory-run-detail { white-space: pre-wrap; }
 .factory-run-inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 20px; margin: 12px 0; }
-.factory-run-inputs dt { font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.factory-run-inputs dt { font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .factory-run-inputs dd { margin: 2px 0 0; }
 .factory-run-blocks { list-style: none; counter-reset: block; margin: 16px 0; padding: 0; display: grid; gap: 10px; }
 .factory-run-blocks > li { counter-increment: block; border: 2px solid var(--line); background: var(--paper); padding: 10px 14px; box-shadow: inset 4px 0 0 var(--green); }
@@ -118,6 +118,7 @@
 .graph-canvas-wrap.is-full .workflow-graph-canvas svg { width: 100%; height: 100%; max-width: none; }
 .factory-pending-changes { border: 2px solid var(--line); background: var(--warning-surface); padding: 8px 14px; margin: 12px 0; }
 .factory-pending-changes p, .factory-pending-changes ul { margin: 4px 0; }
+.factory-pending-changes li { max-width: 80ch; font-size: 14px; line-height: 1.5; }
 .legend-box.changed { background: #fff0b8; border-width: 2px; }
 .workflow-graph-not-run { margin: 0 0 8px; }
 .workflow-graph-notes { flex: 1; min-width: 0; }

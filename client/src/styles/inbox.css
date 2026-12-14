@@ -4,11 +4,7 @@
 .inbox-page:not(.has-selection) .inbox-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
 .inbox-page:not(.has-selection) .inbox-row-foot { grid-column: 2; grid-row: 1 / span 2; }
 .inbox-heading { margin-bottom: 16px; }
-/* Text on this page: 16px for what is read, 13px at the smallest, lines of at most about 70 characters. */
-.inbox-page { font-size: 16px; line-height: 1.5; }
-.inbox-page .small { font-size: 13px; }
-.inbox-page time, .inbox-event-time { font-variant-numeric: tabular-nums; }
-.inbox-page .factory-run-status { font-size: 11px; letter-spacing: .05em; }
+.inbox-event-time { font-variant-numeric: tabular-nums; }
 .inbox-list ol { list-style: none; margin: 0 0 16px; padding: 0; border-top: 2px solid var(--line); }
 .inbox-list li { border-bottom: 1px solid var(--rule); }
 .inbox-row { display: grid; gap: 6px; padding: 14px 12px; color: var(--ink); text-decoration: none; }
@@ -43,7 +39,6 @@
 .inbox-event-time { font-size: 13px; color: var(--muted); }
 /* A chosen workflow's inputs are sentences, so they are set as text and not as small code. */
 .inbox-event-body .factory-run-inputs { margin-top: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 28px; font: inherit; font-size: 14px; line-height: 1.5; }
-.inbox-event-body .factory-run-inputs dt { font-size: 11px; }
 .inbox-event-body .factory-run-inputs dd { margin-top: 3px; max-width: 60ch; }
 .inbox-event-text { white-space: pre-wrap; }
 .inbox-event .factory-run-inspector { padding: 0; border-top: 0; margin-top: 8px; }
