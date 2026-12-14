@@ -4,33 +4,50 @@
 .inbox-page:not(.has-selection) .inbox-row { grid-template-columns: minmax(0, 1fr) auto; column-gap: 24px; align-items: center; }
 .inbox-page:not(.has-selection) .inbox-row-foot { grid-column: 2; grid-row: 1 / span 2; }
 .inbox-heading { margin-bottom: 16px; }
+/* Text on this page: 16px for what is read, 13px at the smallest, lines of at most about 70 characters. */
+.inbox-page { font-size: 16px; line-height: 1.5; }
+.inbox-page .small { font-size: 13px; }
+.inbox-page time, .inbox-event-time { font-variant-numeric: tabular-nums; }
+.inbox-page .factory-run-status { font-size: 11px; letter-spacing: .05em; }
 .inbox-list ol { list-style: none; margin: 0 0 16px; padding: 0; border-top: 2px solid var(--line); }
 .inbox-list li { border-bottom: 1px solid var(--rule); }
-.inbox-row { display: grid; gap: 6px; padding: 12px; color: var(--ink); text-decoration: none; }
+.inbox-row { display: grid; gap: 6px; padding: 14px 12px; color: var(--ink); text-decoration: none; }
 .inbox-row:hover { background: var(--panel); }
 .inbox-row[aria-current="true"] { background: var(--panel); box-shadow: inset 4px 0 0 var(--accent); }
-.inbox-row-title { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-row-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.inbox-row-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.inbox-row-title { font-weight: 700; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row-meta, .inbox-thread-meta { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: 13px; color: var(--muted); }
+.inbox-thread-meta { flex-wrap: wrap; row-gap: 6px; margin: 8px 0 0; font-size: 14px; line-height: 1.4; }
+.inbox-row-meta > *, .inbox-thread-meta > * { flex: none; }
+/* The repository is what tells two like messages apart, so it stands out from the rest of the line. */
+.inbox-repository { padding: 1px 7px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-weight: 700; }
+.inbox-source { display: inline-flex; align-items: center; gap: 5px; }
+.inbox-row-meta > .inbox-workflow { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .inbox-status { display: inline-flex; align-items: center; gap: 6px; }
 .inbox-spinner { width: 10px; height: 10px; border-width: 2px; }
 .inbox-detail { border: 2px solid var(--line); background: var(--panel); padding: 20px 24px; min-height: 240px; }
-.inbox-back { display: none; align-items: center; gap: 6px; margin-bottom: 12px; font-weight: 800; }
-.inbox-thread-head h2 { margin: 0; }
+.inbox-back { display: none; align-items: center; gap: 6px; margin-bottom: 12px; font-weight: 700; color: var(--ink); }
+.inbox-thread-head h2 { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.25; letter-spacing: -.015em; text-transform: none; }
 .inbox-thread-head .factory-line { flex-wrap: wrap; }
-.inbox-request { white-space: pre-wrap; border-left: 4px solid var(--line); padding: 4px 0 4px 14px; }
+.inbox-request { white-space: pre-wrap; border-left: 4px solid var(--line); padding: 2px 0 2px 16px; margin: 20px 0; max-width: 70ch; line-height: 1.6; }
 .inbox-events { list-style: none; margin: 20px 0; padding: 0; display: grid; gap: 12px; }
 .inbox-event { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; }
 .inbox-event-icon { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 2px solid var(--line); background: var(--paper); }
 .inbox-event.is-user .inbox-event-icon { background: var(--yellow); }
-.inbox-event-body { border: 2px solid var(--line); background: var(--paper); padding: 10px 14px; min-width: 0; }
+.inbox-event-body { border: 2px solid var(--line); background: var(--paper); padding: 12px 16px; min-width: 0; }
 .inbox-event.is-question .inbox-event-body, .inbox-event.is-no_workflow .inbox-event-body, .inbox-event.is-cannot_start .inbox-event-body,
 .inbox-event.is-failed .inbox-event-body, .inbox-event.is-interrupted .inbox-event-body { box-shadow: inset 4px 0 0 var(--red); }
-.inbox-event-body p { margin: 0; }
-.inbox-event-body p + p, .inbox-event-body .factory-run-inputs { margin-top: 6px; }
+.inbox-event-body p { margin: 0; line-height: 1.55; }
+.inbox-event-body p + p { margin-top: 6px; }
+.inbox-event-body > .inbox-event-text, .inbox-event-body > .small { max-width: 70ch; }
+.inbox-event-time { font-size: 13px; color: var(--muted); }
+/* A chosen workflow's inputs are sentences, so they are set as text and not as small code. */
+.inbox-event-body .factory-run-inputs { margin-top: 14px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 28px; font: inherit; font-size: 14px; line-height: 1.5; }
+.inbox-event-body .factory-run-inputs dt { font-size: 11px; }
+.inbox-event-body .factory-run-inputs dd { margin-top: 3px; max-width: 60ch; }
 .inbox-event-text { white-space: pre-wrap; }
 .inbox-event .factory-run-inspector { padding: 0; border-top: 0; margin-top: 8px; }
-.inbox-waiting { background: var(--warning-surface); border: 2px solid var(--line); padding: 10px 14px; }
+.inbox-waiting { background: var(--warning-surface); border: 2px solid var(--line); padding: 10px 14px; line-height: 1.5; }
 .inbox-form, .inbox-reply { display: grid; gap: 12px; }
 .inbox-form h2 { margin: 0; }
 .inbox-form label { display: grid; gap: 6px; font-weight: 800; }
@@ -44,6 +61,7 @@
   .inbox-page:not(.has-selection) .inbox-row-foot { grid-column: auto; grid-row: auto; }
   .inbox-back { display: inline-flex; }
   .inbox-detail { padding: 16px; }
+  .inbox-thread-head h2 { font-size: 21px; }
 }
 .inbox-heading .btn { text-decoration: none; }
 
@@ -62,4 +80,4 @@
 .inbox-schedules li:last-child { border-bottom: 0; }
 .inbox-schedules a { color: var(--ink); }
 
-.inbox-context { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--rule); padding-left: 10px; }
+.inbox-context { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--rule); padding-left: 10px; max-width: 70ch; line-height: 1.5; }

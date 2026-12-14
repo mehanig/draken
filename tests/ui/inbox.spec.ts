@@ -45,7 +45,12 @@ test('a new Manual message shows Factory picking it up: the chosen workflow, the
   await expect(page).toHaveURL(/\/inbox\/1$/);
   const thread = page.getByRole('region', { name: 'Message', exact: true });
   await expect(thread.getByRole('heading', { name: 'Add CSV export' })).toBeVisible();
-  await expect(thread.getByText('Manual · admin ·')).toBeVisible();
+  await expect(thread.locator('.inbox-thread-meta')).toHaveText(/^Manual admin /);
+  // The title is set as written, and the request is a column of text of readable width (about 70 characters), however wide the panel is.
+  const title = thread.getByRole('heading', { name: 'Add CSV export' });
+  expect(await title.evaluate(node => getComputedStyle(node).textTransform)).toBe('none');
+  const request = await thread.locator('.inbox-request').evaluate(node => { const style = getComputedStyle(node); return { size: parseFloat(style.fontSize), max: parseFloat(style.maxWidth) }; });
+  expect(request.size).toBe(16); expect(request.max).toBeLessThanOrEqual(request.size * 40);
   await expect(thread.getByText(/Chose "Implement a change" on master/)).toBeVisible(); await expect(thread.locator('.inbox-event.is-selected').getByText('No outside actions allowed')).toHaveCount(0);
   await expect(thread.getByText(/No outside actions allowed/)).toHaveCount(1);
   await expect(thread.locator('.factory-run-inspector').getByText(/No outside actions allowed/)).toBeVisible();
@@ -53,7 +58,7 @@ test('a new Manual message shows Factory picking it up: the chosen workflow, the
   await expect(thread.getByRole('img', { name: 'Run route: Make the change' })).toBeVisible();
   await expect(thread.getByRole('textbox', { name: 'Reply' })).toHaveCount(0, { timeout: 1000 });
   const row = page.getByRole('region', { name: 'Messages' }).getByRole('link', { name: /Add CSV export/ });
-  await expect(row).toContainText('Manual · Implement a change'); await expect(row).toContainText('Running'); await expect(row).toHaveAttribute('aria-current', 'true');
+  await expect(row).toContainText('Manual Implement a change'); await expect(row).toContainText('Running'); await expect(row).toHaveAttribute('aria-current', 'true');
   await expect(nav.getByRole('link', { name: 'Inbox, Factory is working' })).toBeVisible(); await expect(nav.locator('.header-inbox-spinner')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.test-artifacts/inbox-running.png' });
@@ -76,14 +81,20 @@ test('queued, needs-reply and needs-workflow messages say what they wait for; re
     if (width === 390) await page.getByRole('button', { name: 'Menu' }).click();
     const list = page.getByRole('region', { name: 'Messages' });
     await expect(list.getByRole('link', { name: /Release 0\.17/ })).toContainText('Queued · 2nd');
-    // The row names the repository of the work, when the message has one.
-    await expect(list.getByRole('link', { name: /Release 0\.17/ }).locator('.inbox-row-meta')).toHaveText('Manual · project · Release');
+    // The row names the repository of the work, when the message has one, set apart as a label.
+    await expect(list.getByRole('link', { name: /Release 0\.17/ }).locator('.inbox-row-meta')).toHaveText('project Manual Release');
     await expect(list.getByRole('link', { name: /Publish docs/ }).locator('.inbox-row-meta')).toHaveText('Manual');
     // With no message open there is only the list, as wide as the page.
     await expect(page.getByRole('region', { name: 'Message', exact: true })).toHaveCount(0);
     const page_ = await page.getByRole('main', { name: 'Inbox' }).boundingBox(), list_ = await list.boundingBox();
     expect(list_!.width).toBeGreaterThan(page_!.width - 60);
     if (width === 1600) await page.screenshot({ path: '.test-artifacts/inbox-list-desktop.png' });
+    await expect(list.getByRole('link', { name: /Release 0\.17/ }).locator('.inbox-repository')).toHaveText('project');
+    const sizes = (root: string) => page.locator(root).evaluate(node => [...node.querySelectorAll('*')].filter(el => [...el.childNodes].some(child => child.nodeType === 3 && child.textContent!.trim()))
+      .map(el => parseFloat(getComputedStyle(el).fontSize)));
+    // Nothing in the list is set smaller than 11px (status labels), and its text is at least 13px.
+    expect(Math.min(...await sizes('.inbox-list ol'))).toBeGreaterThanOrEqual(11);
+    expect(await list.getByRole('link', { name: /Release 0\.17/ }).locator('.inbox-row-meta').evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(13);
     await expect(list.getByRole('link', { name: /Publish docs/ })).toContainText('Needs workflow');
     await list.getByRole('link', { name: /Release 0\.17/ }).click();
     const thread = page.getByRole('region', { name: 'Message', exact: true });

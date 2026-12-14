@@ -59,7 +59,7 @@ test('New message has a gear with Periodic; the heading says how often it repeat
   expect(state.posted).toMatchObject({ title: 'Nightly checks', request: 'Run the full test suite on main.', everyMinutes: 1440 }); expect(state.posted.requestId).toMatch(/^[0-9a-f-]{36}$/);
 
   const thread = page.getByRole('region', { name: 'Message', exact: true }), list = page.getByRole('region', { name: 'Messages' });
-  await expect(thread.getByText('Periodic · admin ·')).toBeVisible();
+  await expect(thread.locator('.inbox-thread-meta')).toHaveText(/^Periodic admin /);
   await expect(thread.getByText(/Repeats every day · next /)).toBeVisible();
   const row = list.getByRole('link', { name: /Nightly checks/ });
   await expect(row).toContainText('Periodic'); await expect(row.locator('svg.lucide-repeat')).toBeVisible();

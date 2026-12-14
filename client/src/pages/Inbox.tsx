@@ -17,7 +17,9 @@ const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', work
 const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
   completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
-const when = (at: string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** "Dec 13, 8:00 AM"; the year is given only when it is not this year. */
+const when = (at: string) => { const date = new Date(at);
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" />
   : id === 'inboxPeriodic' ? <Repeat size={14} aria-hidden="true" /> : <InboxIcon size={14} aria-hidden="true" />;
 /** "every 10 minutes", "every hour", "every 6 hours", "every day", "every week". */
@@ -89,8 +91,10 @@ export function Inbox({ selected, navigate }: { selected: number | 'new' | null;
       <ol>{items.map(item => <li key={item.id}>
         <a href={`/inbox/${item.id}`} onClick={go(`/inbox/${item.id}`)} className="inbox-row" aria-current={selected === item.id ? 'true' : undefined}>
           <span className="inbox-row-title">{item.title || item.preview}</span>
-          <span className="inbox-row-meta muted small"><ConnectorIcon id={item.connector.id} />{item.connector.name}{item.repository ? ` · ${item.repository}` : ''}{item.workflowName ? ` · ${item.workflowName}` : ''}</span>
-          <span className="inbox-row-foot"><Status item={item} /><time className="muted small" dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
+          <span className="inbox-row-meta">{item.repository && <><span className="inbox-repository">{item.repository}</span>{' '}</>}
+            <span className="inbox-source"><ConnectorIcon id={item.connector.id} />{item.connector.name}</span>
+            {item.workflowName && <>{' '}<span className="inbox-workflow">{item.workflowName}</span></>}</span>
+          <span className="inbox-row-foot"><Status item={item} /><time dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
         </a></li>)}</ol>
       {next && <button className="btn btn-secondary" type="button" onClick={() => void load(next)}>Load older messages</button>}
     </section>
@@ -149,7 +153,8 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   return <article className="inbox-thread">
     <header className="inbox-thread-head">
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
-      <p className="muted small inbox-row-meta"><ConnectorIcon id={thread.connector.id} />{thread.connector.name}{thread.repository ? ` · ${thread.repository}` : ''} · {thread.sender} · <time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
+      <p className="inbox-thread-meta">{thread.repository && <><span className="inbox-repository">{thread.repository}</span>{' '}</>}
+        <span className="inbox-source"><ConnectorIcon id={thread.connector.id} />{thread.connector.name}</span>{' '}<span>{thread.sender}</span>{' '}<time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
     {thread.periodic && <Repeating periodic={thread.periodic} onChange={() => { void refresh(); onChange(); }} />}
     <p className="inbox-request">{thread.request}</p>
@@ -189,7 +194,7 @@ function Entry({ event, showOutsideActions, openWorkflow }: { event: InboxEvent;
       {event.kind === 'no_workflow' && (data.closest?.length || data.workflowId) && <p className="small">{data.workflowId ? <button className="text-button" type="button" onClick={() => openWorkflow(data.workflowId!)}>Open workflow</button>
         : <>Closest: {data.closest!.map((workflow, i) => <span key={workflow.id}>{i ? '; ' : ''}<button className="text-button" type="button" onClick={() => openWorkflow(workflow.id)}>{workflow.name}</button></span>)}</>}</p>}
       {event.kind === 'started' && data.runId && <RunView id={data.runId} openWorkflow={openWorkflow} />}
-      <p className="muted small">{when(event.createdAt)}{event.costUsd !== null ? ` · $${event.costUsd.toFixed(2)}` : ''}</p>
+      <p className="inbox-event-time">{when(event.createdAt)}{event.costUsd !== null ? ` · $${event.costUsd.toFixed(2)}` : ''}</p>
     </div>
   </li>;
 }
