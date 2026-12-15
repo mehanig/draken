@@ -16,7 +16,25 @@ function processCall(binary,args,{input,signal,env=process.env,limit=128_000_000
   child.on('error',error=>{cleanup();reject(error);});child.on('close',code=>{cleanup();if(failure||code!==0)reject(failure||Object.assign(Error(`${path.basename(binary)} failed (${code}): ${stderr}`),{exitCode:code}));else resolve(Buffer.concat(chunks));});
  });
 }
-async function snapshot(repo,ref,signal){
+/** Write a commit with its history as one Git pack file. Git's output goes straight to the file, so a repository of any
+ * size can be copied: nothing is held in memory and no size is refused. Returns the file's SHA-256 and size. */
+function writePack(file,repo,commit,env,signal){
+ return new Promise((resolve,reject)=>{
+  signal?.throwIfAborted();
+  const out=fs.createWriteStream(file,{flags:'wx',mode:0o600}),hash=crypto.createHash('sha256');let bytes=0,stderr='',failure;
+  const child=spawn('git',['--no-pager','--no-replace-objects','--no-optional-locks','-C',repo,'pack-objects','--stdout','--revs','--threads=1'],{env,stdio:['pipe','pipe','pipe'],shell:false});
+  const cancel=()=>{failure=Error('Operation cancelled');child.kill('SIGKILL');};signal?.addEventListener('abort',cancel,{once:true});
+  child.stdout.on('data',chunk=>{hash.update(chunk);bytes+=chunk.length;});child.stdout.pipe(out);
+  child.stderr.on('data',chunk=>stderr=(stderr+chunk).slice(-8000));child.stdin.on('error',()=>{});child.stdin.end(commit+'\n');
+  out.on('error',error=>{failure=error;child.kill('SIGKILL');});
+  const closed=Promise.all([new Promise(done=>child.on('close',done)),new Promise(done=>out.on('close',done))]);
+  child.on('error',error=>{failure=error;out.destroy();});
+  closed.then(([code])=>{signal?.removeEventListener('abort',cancel);if(failure||code!==0)return reject(failure||Error(`git pack-objects failed (${code}): ${stderr}`));
+   // The container's user reads this file through a read-only mount, so it is readable by others; its folder is not.
+   fs.chmodSync(file,0o644);resolve({packSHA256:hash.digest('hex'),packBytes:bytes});});
+ });
+}
+async function snapshot(repo,ref,signal,packFile){
  if(typeof ref!=='string'||!ref||ref.startsWith('-')||ref.length>200)throw Error('Invalid commit reference');
  const location=workflowLocation(repo);if(location.kind!=='repository')throw Error('Repository location is unavailable');
  if(process.env.DRAKEN_WORKSPACE_LOCATION_KEY&&process.env.DRAKEN_WORKSPACE_LOCATION_KEY!==location.key)throw Error('Approved repository location changed');
@@ -32,11 +50,11 @@ async function snapshot(repo,ref,signal){
   }
  }
  if(JSON.stringify(files).length>200000)throw Error('Environment context exceeds 200 KB');
- const pack=await git(['pack-objects','--stdout','--revs','--threads=1'],Buffer.from(commit+'\n'));
+ const pack=await writePack(packFile,repo,commit,env,signal);
  const shallowFile=path.resolve(repo,(await git(['rev-parse','--git-path','shallow'])).toString().trim());
  const shallow=fs.existsSync(shallowFile)?fs.readFileSync(shallowFile,'utf8'):'';
  if(workflowLocation(repo).key!==location.key)throw Error('Repository changed while exporting its snapshot');
- return {commit,objectFormat,files,pack,fileCount:entries.length,paths:new Set(entries.map(entry=>entry.file)),locationKey:location.key,shallow};
+ return {commit,objectFormat,files,...pack,packFile,fileCount:entries.length,paths:new Set(entries.map(entry=>entry.file)),locationKey:location.key,shallow};
 }
 /** The pi installed into run images: a folder with package.json and package-lock.json. The packaged one is runtime/factory-pi. */
 const piRuntime=()=>process.env.DRAKEN_FACTORY_PI_RUNTIME?path.resolve(process.env.DRAKEN_FACTORY_PI_RUNTIME):path.join(__dirname,'../runtime/factory-pi');
@@ -117,7 +135,7 @@ async function main(){
   if(event.type==='stage-started'&&event.phase==='block')void authorization.authorize(controller.signal).catch(error=>{if(!controller.signal.aborted&&!denied){denied=error.message;requestStop();}});
  };
  try{
-  source=await snapshot(repo,ref,controller.signal);save('source.json',{repo,ref,locationKey:source.locationKey,commit:source.commit,objectFormat:source.objectFormat,fileCount:source.fileCount,packSHA256:crypto.createHash('sha256').update(source.pack).digest('hex'),uncommittedIncluded:false,historyIncluded:true});fs.writeFileSync(path.join(output,'source.pack'),source.pack,{mode:0o600,flag:'wx'});
+  source=await snapshot(repo,ref,controller.signal,path.join(output,'source.pack'));save('source.json',{repo,ref,locationKey:source.locationKey,commit:source.commit,objectFormat:source.objectFormat,fileCount:source.fileCount,packSHA256:source.packSHA256,packBytes:source.packBytes,uncommittedIncluded:false,historyIncluded:true});
   if(!Object.hasOwn(source.files,'.draken/environment.json'))throw Error('Missing required file: .draken/environment.json. Add and commit it to the selected branch or commit before running repository checks.');
   environment=validate(JSON.parse(source.files['.draken/environment.json']));
   authorization=loadBrief(path.resolve(briefFile),repo,source.commit);const config=sdkConfiguration(),sdk=await import(pathToFileURL(config.entry).href);await authorization.authorize(controller.signal);save('workflow.json',authorization.brief);
@@ -163,7 +181,7 @@ async function main(){
   await share(agentDirectory,user);if(sessions)await share(sessions,user);
   resources.push(['volume',volume]);await docker(['volume','create','--label','draken.factory.run='+prefix,volume]);
   const taskEnv=process.env.DRAKEN_WORKSPACE_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_ENV_FILE)]:[];
-  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,
+  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,
    ...(sessions?['--mount',`type=bind,src=${sessions},dst=/factory/sessions`]:[]),image,'node','-e','setInterval(()=>{},1000)']);
   const inspection=JSON.parse((await docker(['inspect',container])).toString())[0];delete inspection.Config.Env;save('container.json',inspection);
    await docker(['start',container]);
@@ -176,7 +194,8 @@ async function main(){
     record({type:'stage-result',name:'Copy skills',code:0});
    }
    const continued=path.join(path.dirname(path.resolve(briefFile)),'continue.patch');
-   const input={commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:fs.readFileSync(continued,'utf8')}:{})};
+   // The checkout's pack is not in this message: the container reads it from its mounted file.
+   const input={commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:fs.readFileSync(continued,'utf8')}:{})};
    await docker(['exec','-i',container,'node','/factory/worker.cjs'],{signal:controller.signal,timeout:900000,limit:64_000_000,input:JSON.stringify(input),onLine:line=>receive(JSON.parse(line))});
    // The container gets the model login as a file in its temporary storage: the current access token only, sent on stdin.
    // It is replaced each time pi on this machine is due to refresh it, and the running session reads the new one.
@@ -213,10 +232,10 @@ async function main(){
    const exporter=prefix+'-export';resources.push(['container',exporter]);
    try{
     await docker(['rm','--force',container]);
-    await docker(['create','-i',...dockerIsolation(exporter,'none',prefix),'--mount',`type=volume,src=${volume},dst=/workspace,readonly`,image]);
+    await docker(['create','-i',...dockerIsolation(exporter,'none',prefix),'--mount',`type=volume,src=${volume},dst=/workspace,readonly`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,image]);
     save('export-container.json',JSON.parse((await docker(['inspect',exporter])).toString())[0]);
     let collected=false;
-    await docker(['start','--attach','--interactive',exporter],{timeout:60000,limit:8_000_000,input:JSON.stringify({commit:source.commit,objectFormat:source.objectFormat,pack:source.pack.toString('base64'),shallow:source.shallow,exportOnly:true}),onLine:line=>{
+    await docker(['start','--attach','--interactive',exporter],{timeout:900000,limit:8_000_000,input:JSON.stringify({commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,exportOnly:true}),onLine:line=>{
      const event=JSON.parse(line);if(event.type==='patch'&&event.base===source.commit){const fd=fs.openSync(path.join(output,'changes.patch'),'wx',0o600);try{fs.writeFileSync(fd,event.patch);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}record({type:'patch-saved',base:event.base,bytes:Buffer.byteLength(event.patch)});collected=true;}
     }});
     const state=JSON.parse((await docker(['inspect','--format','{{json .State}}',exporter])).toString());if(state.ExitCode!==0||!collected)throw Error('Patch collection failed');
