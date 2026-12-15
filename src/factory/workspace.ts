@@ -194,13 +194,13 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const outside = new Set(runGraph.graph.blocks.filter(block => block.external).map(block => block.id));
     if (allow.some(id => !outside.has(id))) throw new HttpError(400, 'Allowed outside actions must be outside-effect blocks of this workflow.');
     // A run that continues an earlier one starts on that run's commit with its uncommitted changes applied.
-    let continued: { run: string; summary: string; patch: string } | undefined;
+    let continued: { run: string; summary: string; patch: string } | undefined; // patch: the file with the earlier run's changes
     if (input.continueFrom) {
       const earlier = read<Request>(path.join(root(), input.continueFrom as string, 'request.json')), work = path.join(root(), input.continueFrom as string, 'work');
       const commit = read<{ commit: string }>(path.join(work, 'source.json'))?.commit;
       if (!earlier || !runsIn(earlier, [repository.path]) || !commit || !fs.existsSync(path.join(work, 'changes.patch'))) throw new HttpError(409, 'The run to continue has no saved changes.');
       if (input.ref !== commit) throw new HttpError(400, "A continued run starts on the commit of the run it continues.");
-      continued = { run: earlier.id, summary: (view(earlier).detail || '').slice(0, 4000), patch: fs.readFileSync(path.join(work, 'changes.patch'), 'utf8') };
+      continued = { run: earlier.id, summary: (view(earlier).detail || '').slice(0, 4000), patch: path.join(work, 'changes.patch') };
     }
     const existing = requests(), prior = existing.find(r => r.id === input.requestId);
     if (prior) {
@@ -211,7 +211,8 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     release = claimFactoryExecution(input.requestId, settings.parallelRuns);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
     const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
-    if (continued) fs.writeFileSync(path.join(dir, 'continue.patch'), continued.patch, { mode: 0o600, flag: 'wx' });
+    // Copied as a file, byte for byte and whatever its size; it is never read into memory here.
+    if (continued) { fs.copyFileSync(continued.patch, path.join(dir, 'continue.patch'), fs.constants.COPYFILE_EXCL); fs.chmodSync(path.join(dir, 'continue.patch'), 0o600); }
     recordRunRevision(proposal.id, runGraph.revision);
     // The run keeps the exact workflow files it used; later edits or updates do not change its record.
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
