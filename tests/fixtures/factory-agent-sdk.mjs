@@ -16,7 +16,7 @@ export const createExtensionRuntime=()=>({});
 export class DefaultResourceLoader{async reload(){}getSkills(){return {skills:[]};}}
 export const SessionManager={create:(_cwd,dir)=>{fs.mkdirSync(dir,{recursive:true});const file=path.join(dir,'fixture.jsonl');fs.writeFileSync(file,'{"type":"session"}\n');return {getSessionId:()=> 'fixture-session',getSessionFile:()=>file};}};
 export async function createAgentSession(options){
- if(options.settingsManager.compaction.enabled||options.settingsManager.retry.enabled||options.settingsManager.cacheWarming!=='off')throw Error('Automatic model work enabled');
+ if(options.settingsManager.compaction.enabled||options.settingsManager.retry.provider.maxRetries!==0||options.settingsManager.cacheWarming!=='off')throw Error('Automatic model work enabled');
  if(options.resourceLoader.getExtensions().extensions.length||options.resourceLoader.getAgentsFiles().agentsFiles.length)throw Error('Resource discovery enabled');
  if(options.customTools)throw Error('The agent must use pi\'s own tools, not replacements');
  // The run's login holds an access token and nothing that can renew it.
@@ -26,7 +26,7 @@ export async function createAgentSession(options){
  // Pi's own tools act directly on the files and shell where the session runs.
  const write=(file,content)=>{const target=path.join(options.cwd,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);};
  const bash=command=>execFileSync('bash',['-c',command],{cwd:options.cwd,stdio:'pipe'});
- const session={messages:[],agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
+ const session={messages:[],providerCalls:0,agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
  prompt:async text=>{
   const first=++prompts===1,current=JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
   if(process.env.FIXTURE_PROMPT_LOG)fs.appendFileSync(process.env.FIXTURE_PROMPT_LOG,JSON.stringify(text)+'\n');
@@ -34,7 +34,21 @@ export async function createAgentSession(options){
   if(active.join(',')!=='read,write,edit,bash'||first!==text.includes('factory-workflow-enrichment-v4'))throw Error('Only the first block carries the saved enrichment');
   if(first&&text.includes('"task":"fixture-blocked"'))blocked=true;
   for(let i=0;i<2;i++){
-   await session.agent.streamFunction({},{});
+   // FIXTURE_REFUSALS: for a numbered provider call, how the provider fails it. Like pi: a failed call ends with an error message that is
+   // left out of the conversation, pi announces the retry, waits, and sends the request again, at most retry.maxRetries times.
+   const failures=JSON.parse(process.env.FIXTURE_REFUSALS||'{}');let attempt=0;
+   for(;;){
+    await session.agent.streamFunction({},{});const failure=failures[++session.providerCalls];
+    if(!failure)break;
+    const failed={role:'assistant',stopReason:'error',errorMessage:failure.error,content:failure.partial?[{type:'text',text:'partial'}]:[],usage:{input:0,output:0,cacheRead:0,cacheWrite:0,cost:{total:0}}};
+    for(const listener of listeners)listener({type:'message_end',message:failed});
+    const retryable=/overloaded|connection/i.test(failure.error);
+    if(!options.settingsManager.retry.enabled||!retryable||++attempt>options.settingsManager.retry.maxRetries){session.messages.push(failed);for(const listener of listeners)listener({type:'agent_settled'});return;}
+    let cancelled=false;session.abortRetry=()=>{cancelled=true;};
+    for(const listener of listeners)listener({type:'auto_retry_start',attempt,maxAttempts:options.settingsManager.retry.maxRetries,delayMs:options.settingsManager.retry.baseDelayMs*2**(attempt-1)});
+    await new Promise(resolve=>setTimeout(resolve,5));
+    if(cancelled){session.messages.push(failed);for(const listener of listeners)listener({type:'agent_settled'});return;}
+   }
    if(first&&i===0&&text.includes('"task":"fixture-edit-files"')){
     for(const file of ['verify.cjs','package.json','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])write(file,'changed by workflow\n');
     bash('test "$WORKFLOW_TEST_TOKEN" = configured-for-worker && test "$(git rev-list --count HEAD)" = 2 && test "$(git remote get-url origin)" = https://github.com/mehanig/draken.git && git add . && git commit -qm "Workflow edits"');

@@ -10,7 +10,7 @@ test('whole-workflow plan retains every step without fabricating a one-step disc
 });
 
 // The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
-async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;fs.rmSync(dir,{recursive:true,force:true});}}
+async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
 async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={}}={}){
  const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
  fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
@@ -184,4 +184,31 @@ test('a question block asks a person, not the model: the run waits for the answe
  assert.equal(rejected.status,'blocked');assert.equal(rejected.modelCalls,2,'nothing runs after a rejection');
  assert.match(rejected.summary,/^Rejected at "Confirm the release"\. Rejected by a person\. They wrote: Not before Monday\./);
  assert.deepEqual(rejected.path.map(step=>[step.block,step.status,step.next]),[['look','success','follow_up'],['follow_up','fail','stop']]);
+}));
+test('a request the provider refuses as overloaded is sent again and the run goes on; the refused call is counted and costs nothing',async()=>inTemp(async dir=>{
+ const overloaded='Our servers are currently overloaded. Please try again later.',events=[];
+ process.env.FIXTURE_REFUSALS=JSON.stringify({1:{error:overloaded},3:{error:overloaded},4:{error:overloaded}});
+ const result=await run(dir,'refused',{record:event=>events.push(event)});
+ assert.equal(result.status,'completed');assert.equal(result.modelCalls,5,'two answers and three refusals');assert.equal(result.completedCalls,2);assert.equal(result.refusedCalls,3);assert.equal(result.accountingComplete,true);
+ assert.equal(result.costUsd,0.002,'only the two answered calls cost anything');
+ assert.equal(fs.readFileSync(path.join(dir,'refused/fixture-provider-calls'),'utf8'),'call\n'.repeat(5));
+ const entries=fs.readFileSync(path.join(dir,'refused/accounting.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+ assert.deepEqual(entries.filter(e=>e.type==='response').map(e=>[e.call,!!e.refused,!!e.complete]),[[1,true,false],[2,false,true],[3,true,false],[4,true,false],[5,false,true]]);
+ assert.equal(entries.find(e=>e.refused).error,overloaded);
+ assert.deepEqual(events.filter(e=>e.type==='agent-retry').map(e=>[e.attempt,e.of,e.waitMs]),[[1,8,5000],[1,8,5000],[2,8,10000]],'each wait is recorded: 5 s, then 10 s for a second refusal in a row');
+}));
+test('a provider that stays overloaded ends the run after eight more tries, with the provider\'s message and complete accounting',async()=>inTemp(async dir=>{
+ const overloaded='Our servers are currently overloaded. Please try again later.';
+ process.env.FIXTURE_REFUSALS=JSON.stringify(Object.fromEntries(Array.from({length:20},(_,i)=>[i+1,{error:overloaded}])));
+ await assert.rejects(run(dir,'down'),new RegExp(overloaded.replace(/\./g,'\\.')));
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,'down/result.json')));
+ assert.equal(saved.status,'failed');assert.equal(saved.detail,overloaded);assert.equal(saved.modelCalls,9,'the first try and eight more');assert.equal(saved.refusedCalls,9);assert.equal(saved.completedCalls,0);assert.equal(saved.accountingComplete,true);
+}));
+test('only a refusal before any work is sent again: another failure, or "overloaded" after output had started, stops the run at once',async()=>inTemp(async dir=>{
+ for(const [name,failure,message] of [['dropped',{error:'Connection error.'},/Connection error\./],['midway',{error:'Our servers are currently overloaded.',partial:true},/overloaded/]]){
+  process.env.FIXTURE_REFUSALS=JSON.stringify({1:failure});
+  await assert.rejects(run(dir,name),message);
+  assert.equal(fs.readFileSync(path.join(dir,name,'fixture-provider-calls'),'utf8'),'call\n','the request is not sent again: what it used is not known');
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name,'result.json')));assert.equal(saved.modelCalls,1);assert.equal(saved.refusedCalls,undefined);assert.equal(saved.accountingComplete,false);assert.match(saved.detail,message);
+ }
 }));
