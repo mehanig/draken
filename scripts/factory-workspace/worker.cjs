@@ -43,13 +43,14 @@ async function main(request){
   // the repository is written here: staging every file would store a second copy of each in the temporary folder.
   await checked([...git,'read-tree',request.commit],root);
   await checked([...git,'add','--intent-to-add','--all'],root,undefined,true);
-  const patch=await checked([...git,'diff','--binary',request.commit,'--'],root,undefined,true);
-  emit({type:'patch',base:request.commit,patch});return;
+  // The changes are this container's whole output: Git writes them straight to it, so their size is not held or limited here.
+  const code=await new Promise(done=>spawn(git[0],[...git.slice(1),'diff','--binary',request.commit,'--'],{cwd:root,stdio:['ignore','inherit','inherit']}).on('error',()=>done(1)).on('close',done));
+  if(code!==0)throw Error('git diff failed');return;
  }
  if(request.changes){
   // The previous run of the same request left these uncommitted changes; this run continues from them.
   emit({type:'stage-started',name:"Apply the previous run's changes"});
-  const applied=await command(['git','apply','--binary','--whitespace=nowarn'],root,request.changes);
+  const applied=await command(['git','apply','--binary','--whitespace=nowarn','/factory/continue.patch'],root,undefined,true);
   emit({type:'stage-result',name:"Apply the previous run's changes",...applied});
   if(applied.code!==0)throw Error(`The previous run's changes no longer apply to ${request.commit.slice(0,12)}: ${(applied.stderr||applied.reason).trim().slice(0,500)}`);
  }
@@ -61,4 +62,5 @@ async function main(request){
  }
 }
 let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',part=>{input+=part;if(input.length>180_000_000)process.exit(2);});
-process.stdin.on('end',()=>main(JSON.parse(input)).catch(error=>{emit({type:'error',message:error.message});process.exitCode=1;}));
+// While collecting changes the output is the patch itself, so an error there goes to the error stream.
+process.stdin.on('end',()=>{const request=JSON.parse(input);main(request).catch(error=>{if(request.exportOnly)process.stderr.write(error.message+'\n');else emit({type:'error',message:error.message});process.exitCode=1;});});

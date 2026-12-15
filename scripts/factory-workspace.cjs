@@ -16,23 +16,30 @@ function processCall(binary,args,{input,signal,env=process.env,limit=128_000_000
   child.on('error',error=>{cleanup();reject(error);});child.on('close',code=>{cleanup();if(failure||code!==0)reject(failure||Object.assign(Error(`${path.basename(binary)} failed (${code}): ${stderr}`),{exitCode:code}));else resolve(Buffer.concat(chunks));});
  });
 }
-/** Write a commit with its history as one Git pack file. Git's output goes straight to the file, so a repository of any
- * size can be copied: nothing is held in memory and no size is refused. Returns the file's SHA-256 and size. */
-function writePack(file,repo,commit,env,signal){
+/** Run a command with its output going straight to a new file. Nothing is held in memory and no size is refused, so the
+ * file can be as large as what is copied: a repository's pack, or the changes of a run. Returns the file's SHA-256 and size. */
+function toFile(file,binary,args,{env=process.env,input,signal,timeout}={}){
  return new Promise((resolve,reject)=>{
   signal?.throwIfAborted();
   const out=fs.createWriteStream(file,{flags:'wx',mode:0o600}),hash=crypto.createHash('sha256');let bytes=0,stderr='',failure;
-  const child=spawn('git',['--no-pager','--no-replace-objects','--no-optional-locks','-C',repo,'pack-objects','--stdout','--revs','--threads=1'],{env,stdio:['pipe','pipe','pipe'],shell:false});
-  const cancel=()=>{failure=Error('Operation cancelled');child.kill('SIGKILL');};signal?.addEventListener('abort',cancel,{once:true});
+  const child=spawn(binary,args,{env,stdio:['pipe','pipe','pipe'],shell:false});
+  const stop=reason=>{failure??=Error(reason);child.kill('SIGKILL');},cancel=()=>stop('Operation cancelled');signal?.addEventListener('abort',cancel,{once:true});
+  const timer=timeout?setTimeout(()=>stop(`${path.basename(binary)} timed out after ${Math.round(timeout/1000)} s`),timeout):undefined;
   child.stdout.on('data',chunk=>{hash.update(chunk);bytes+=chunk.length;});child.stdout.pipe(out);
-  child.stderr.on('data',chunk=>stderr=(stderr+chunk).slice(-8000));child.stdin.on('error',()=>{});child.stdin.end(commit+'\n');
-  out.on('error',error=>{failure=error;child.kill('SIGKILL');});
+  child.stderr.on('data',chunk=>stderr=(stderr+chunk).slice(-8000));child.stdin.on('error',()=>{});child.stdin.end(input);
+  out.on('error',error=>{failure??=error;child.kill('SIGKILL');});
   const closed=Promise.all([new Promise(done=>child.on('close',done)),new Promise(done=>out.on('close',done))]);
-  child.on('error',error=>{failure=error;out.destroy();});
-  closed.then(([code])=>{signal?.removeEventListener('abort',cancel);if(failure||code!==0)return reject(failure||Error(`git pack-objects failed (${code}): ${stderr}`));
-   // The container's user reads this file through a read-only mount, so it is readable by others; its folder is not.
-   fs.chmodSync(file,0o644);resolve({packSHA256:hash.digest('hex'),packBytes:bytes});});
+  child.on('error',error=>{failure??=error;out.destroy();});
+  closed.then(([code])=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);
+   if(failure||code!==0){fs.rmSync(file,{force:true});return reject(failure||Error(`${path.basename(binary)} failed (${code}): ${stderr}`));}
+   resolve({sha256:hash.digest('hex'),bytes});});
  });
+}
+/** Write a commit with its history as one Git pack file. */
+async function writePack(file,repo,commit,env,signal){
+ const written=await toFile(file,'git',['--no-pager','--no-replace-objects','--no-optional-locks','-C',repo,'pack-objects','--stdout','--revs','--threads=1'],{env,input:commit+'\n',signal});
+ // The container's user reads this file through a read-only mount, so it is readable by others; its folder is not.
+ fs.chmodSync(file,0o644);return {packSHA256:written.sha256,packBytes:written.bytes};
 }
 async function snapshot(repo,ref,signal,packFile){
  if(typeof ref!=='string'||!ref||ref.startsWith('-')||ref.length>200)throw Error('Invalid commit reference');
@@ -181,7 +188,9 @@ async function main(){
   await share(agentDirectory,user);if(sessions)await share(sessions,user);
   resources.push(['volume',volume]);await docker(['volume','create','--label','draken.factory.run='+prefix,volume]);
   const taskEnv=process.env.DRAKEN_WORKSPACE_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_ENV_FILE)]:[];
-  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,
+  // A continued run gets the previous run's changes as a file, read like the pack through a read-only mount.
+  const continued=authorization.brief.continued?path.join(path.dirname(path.resolve(briefFile)),'continue.patch'):undefined;if(continued)fs.chmodSync(continued,0o644);
+  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,...(continued?['--mount',`type=bind,src=${continued},dst=/factory/continue.patch,readonly`]:[]),
    ...(sessions?['--mount',`type=bind,src=${sessions},dst=/factory/sessions`]:[]),image,'node','-e','setInterval(()=>{},1000)']);
   const inspection=JSON.parse((await docker(['inspect',container])).toString())[0];delete inspection.Config.Env;save('container.json',inspection);
    await docker(['start',container]);
@@ -193,9 +202,8 @@ async function main(){
     for(const [name,skill] of copied)await docker(['cp',skill.copy,`${container}:/workspace/skills/${name}${skill.copy.endsWith('/.')?'':'/'+skill.file}`],{signal:controller.signal,timeout:120000});
     record({type:'stage-result',name:'Copy skills',code:0});
    }
-   const continued=path.join(path.dirname(path.resolve(briefFile)),'continue.patch');
    // The checkout's pack is not in this message: the container reads it from its mounted file.
-   const input={commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:fs.readFileSync(continued,'utf8')}:{})};
+   const input={commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,remote:process.env.DRAKEN_WORKSPACE_REMOTE||'',environment,...(authorization.brief.continued?{changes:true}:{})};
    await docker(['exec','-i',container,'node','/factory/worker.cjs'],{signal:controller.signal,timeout:900000,limit:64_000_000,input:JSON.stringify(input),onLine:line=>receive(JSON.parse(line))});
    // The container gets the model login as a file in its temporary storage: the current access token only, sent on stdin.
    // It is replaced each time pi on this machine is due to refresh it, and the running session reads the new one.
@@ -234,11 +242,13 @@ async function main(){
     await docker(['rm','--force',container]);
     await docker(['create','-i',...dockerIsolation(exporter,'none',prefix),'--mount',`type=volume,src=${volume},dst=/workspace,readonly`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,image]);
     save('export-container.json',JSON.parse((await docker(['inspect',exporter])).toString())[0]);
-    let collected=false;
-    await docker(['start','--attach','--interactive',exporter],{timeout:900000,limit:8_000_000,input:JSON.stringify({commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,exportOnly:true}),onLine:line=>{
-     const event=JSON.parse(line);if(event.type==='patch'&&event.base===source.commit){const fd=fs.openSync(path.join(output,'changes.patch'),'wx',0o600);try{fs.writeFileSync(fd,event.patch);fs.fsyncSync(fd);}finally{fs.closeSync(fd);}record({type:'patch-saved',base:event.base,bytes:Buffer.byteLength(event.patch)});collected=true;}
-    }});
-    const state=JSON.parse((await docker(['inspect','--format','{{json .State}}',exporter])).toString());if(state.ExitCode!==0||!collected)throw Error('Patch collection failed');
+    // The container prints the changes and nothing else; they go straight to the file, whatever their size. The file gets
+    // its name only when all of it is there, so a patch that exists is always a whole one.
+    const patch=path.join(output,'changes.patch'),part=patch+'.part';
+    const written=await toFile(part,binary,['--host',host,'start','--attach','--interactive',exporter],{env:{PATH:process.env.PATH,HOME:process.env.HOME,XDG_RUNTIME_DIR:process.env.XDG_RUNTIME_DIR},timeout:900000,
+     input:JSON.stringify({commit:source.commit,objectFormat:source.objectFormat,shallow:source.shallow,exportOnly:true})});
+    const state=JSON.parse((await docker(['inspect','--format','{{json .State}}',exporter])).toString());if(state.ExitCode!==0){fs.rmSync(part,{force:true});throw Error('Patch collection failed');}
+    fs.renameSync(part,patch);record({type:'patch-saved',base:source.commit,bytes:written.bytes});
    }catch(error){retainVolume=true;outcome={...outcome,status:'interrupted',detail:'Patch collection failed; workspace retained for inspection',retainedVolume:volume,patchError:error.message};}
   }
   outcome={...outcome,...accounting()};

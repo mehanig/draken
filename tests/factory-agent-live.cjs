@@ -1,6 +1,6 @@
 // Real Docker, stand-in pi: the whole path of a Factory run with the agent inside the container, without a model.
 // Needs DRAKEN_DOCKER_BIN and DRAKEN_DOCKER_HOST. Uses the image of this repository's .draken/environment.json, or DRAKEN_LIVE_IMAGE. Run: node tests/factory-agent-live.cjs
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),assert=require('node:assert/strict');
+const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process'),assert=require('node:assert/strict');
 const {workflowLocation}=require('../dist/factory/location'),{sessionPlan}=require('../dist/factory-enrichment'),graphs=require('./fixtures/workflow-graph.cjs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function main(){
@@ -26,7 +26,7 @@ console.log(JSON.stringify({token:process.env.SCRIPT_TOKEN,agentToken:process.en
  const env={...process.env,...pi.env,DRAKEN_PI_BIN:'/not-called',DRAKEN_FACTORY_TOKEN:'host-only-not-forwarded',DRAKEN_WORKSPACE_ENV_FILE:environmentFile,DRAKEN_WORKSPACE_SCRIPT_ENV_FILE:scriptEnvironmentFile,DRAKEN_WORKSPACE_REMOTE:'https://github.com/mehanig/draken.git'};delete env.DRAKEN_WORKSPACE_LOCATION_KEY;
  const docker=(args,input)=>cp.execFileSync(env.DRAKEN_DOCKER_BIN,args,{env:{...env,DOCKER_HOST:env.DRAKEN_DOCKER_HOST},input,encoding:'utf8',timeout:120000});
  const skilled=()=>{const value=graphs.single();value.blocks[0].skills=['careful'];return value;};
- function start(name,task,maxCalls,graph=skilled,allow=[]){const brief=path.join(root,name+'.json'),out=path.join(root,name);fs.writeFileSync(brief,JSON.stringify({plan:sessionPlan(workflow,task,location,require('./fixtures/workflow-enrichment.cjs')(workflow),maxCalls),graph:graph(),allow,authorization:{kind:'operator'}}));const child=cp.spawn(process.execPath,['scripts/factory-workspace.cjs',repo,'HEAD',out,brief],{env,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d);child.stderr.on('data',d=>log+=d);return {out,child,log:()=>log,done:new Promise(resolve=>child.once('close',resolve))};}
+ function start(name,task,maxCalls,graph=skilled,allow=[],extra={}){const brief=path.join(root,name+'.json'),out=path.join(root,name);fs.writeFileSync(brief,JSON.stringify({plan:sessionPlan(workflow,task,location,require('./fixtures/workflow-enrichment.cjs')(workflow),maxCalls),graph:graph(),allow,...extra,authorization:{kind:'operator'}}));const child=cp.spawn(process.execPath,['scripts/factory-workspace.cjs',repo,'HEAD',out,brief],{env,stdio:['ignore','pipe','pipe']});let log='';child.stdout.on('data',d=>log+=d);child.stderr.on('data',d=>log+=d);return {out,child,log:()=>log,done:new Promise(resolve=>child.once('close',resolve))};}
  const json=file=>JSON.parse(fs.readFileSync(file,'utf8'));
  const everyFile=dir=>fs.readdirSync(dir,{withFileTypes:true,recursive:true}).filter(entry=>entry.isFile()).map(entry=>path.join(entry.parentPath,entry.name));
 
@@ -37,6 +37,21 @@ console.log(JSON.stringify({token:process.env.SCRIPT_TOKEN,agentToken:process.en
  const edited=start('edits','fixture-edit-files',2);assert.equal(await edited.done,0,edited.log());assert.equal(json(path.join(edited.out,'result.json')).status,'completed');
  assert.ok(!fs.readFileSync(path.join(edited.out,'events.jsonl'),'utf8').includes('Install pi into the run image'),'later runs reuse the image with pi');
  const patch=fs.readFileSync(path.join(edited.out,'changes.patch'),'utf8');for(const file of ['package.json','verify.cjs','tests/existing.cjs','scripts/existing.cjs','.github/workflows/existing.yml'])assert.ok(patch.includes(file));assert.ok(!fs.readFileSync(path.join(edited.out,'container.json'),'utf8').includes('configured-for-worker'));
+ // A run that continues another gets that run's changes as a file, and its own changes are collected as a file: neither has a
+ // size limit. Here the earlier changes include a 12 MB file that does not compress, more than was ever allowed before.
+ {const clone=path.join(root,'continue-source');cp.execFileSync('git',['clone','-q',repo,clone]);const inClone=(...a)=>cp.execFileSync('git',['-C',clone,...a],{maxBuffer:64*1024*1024});
+  inClone('apply','--binary',path.join(edited.out,'changes.patch'));fs.writeFileSync(path.join(clone,'large.bin'),crypto.randomBytes(12*1024*1024));inClone('add','--all');
+  fs.writeFileSync(path.join(root,'continue.patch'),inClone('diff','--cached','--binary','HEAD'),{mode:0o600});assert.ok(fs.statSync(path.join(root,'continue.patch')).size>12*1024*1024);
+  const expected=crypto.createHash('sha256').update(fs.readFileSync(path.join(clone,'large.bin'))).digest('hex');
+  const next=start('continued','fixture-edit-files',2,skilled,[],{continued:{run:'edits',summary:'Edited files.'}});assert.equal(await next.done,0,next.log());
+  const events=fs.readFileSync(path.join(next.out,'events.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(events.find(e=>e.type==='stage-result'&&e.name==="Apply the previous run's changes").code,0);
+  const saved=events.find(e=>e.type==='patch-saved');assert.equal(saved.bytes,fs.statSync(path.join(next.out,'changes.patch')).size);assert.ok(saved.bytes>12*1024*1024,'the collected changes are as large as they are');
+  assert.equal(fs.existsSync(path.join(next.out,'changes.patch.part')),false);
+  // The collected patch holds the large file byte for byte.
+  const check=path.join(root,'continue-check');cp.execFileSync('git',['clone','-q',repo,check]);cp.execFileSync('git',['-C',check,'apply','--binary',path.join(next.out,'changes.patch')]);
+  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(check,'large.bin'))).digest('hex'),expected);
+ }
  // What the agent wrote is on the host and readable, with no login in it.
  assert.equal(json(path.join(edited.out,'agent/result.json')).sessionId,'fixture-session');assert.equal(fs.readFileSync(path.join(edited.out,'agent/sessions/fixture.jsonl'),'utf8'),'{"type":"session"}\n');
  assert.deepEqual(fs.readdirSync(path.join(edited.out,'agent')).filter(file=>file.startsWith('block-')),['block-1-work.json']);
@@ -82,7 +97,7 @@ console.log(JSON.stringify({token:process.env.SCRIPT_TOKEN,agentToken:process.en
   for(const file of everyFile(cancelled.out))assert.ok(!/fixture-access|fixture-refresh/.test(fs.readFileSync(file,'latin1')),'no login in '+file);
   // Everything the container wrote can be removed by this user.
   fs.rmSync(cancelled.out,{recursive:true});fs.rmSync(edited.out,{recursive:true});fs.rmSync(scripted.out,{recursive:true});
-  console.log('Passed: pi in the run image, call limit, edits with pi\'s own tools, access-token-only login renewed during the run, a script block run apart from the agent with its own credentials, cancellation, read-only patch collection, unchanged host checkout.');
+  console.log('Passed: pi in the run image, call limit, edits with pi\'s own tools, access-token-only login renewed during the run, a script block run apart from the agent with its own credentials, cancellation, read-only patch collection, a continued run with 12 MB of changes, unchanged host checkout.');
  }finally{if(cancelled.child.exitCode===null)cancelled.child.kill('SIGTERM');try{docker(['rmi',piTag]);}catch{}}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
