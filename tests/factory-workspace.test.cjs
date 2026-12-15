@@ -16,13 +16,17 @@ test('snapshot includes all committed files, retains reachable history but exclu
   fs.writeFileSync(path.join(f.dir,'old-secret'),'old historical data');const old=f.commit();f.git('rm','-q','old-secret');
   fs.writeFileSync(path.join(f.dir,'tracked'),'committed');fs.writeFileSync(path.join(f.dir,'hidden-by-archive'),'still part of checkout');fs.writeFileSync(path.join(f.dir,'.gitattributes'),'hidden-by-archive export-ignore\n');fs.writeFileSync(path.join(f.dir,'.env.example'),'not a credential');const commit=f.commit();
   fs.writeFileSync(path.join(f.dir,'tracked'),'dirty');fs.writeFileSync(path.join(f.dir,'untracked'),'private');f.git('config','remote.origin.url','https://user:credential@example.invalid/private');
-  const result=await snapshot(f.dir,'HEAD',new AbortController().signal);assert.equal(result.commit,commit);assert.equal(result.fileCount,4);
+  const packs=fs.mkdtempSync(path.join(os.tmpdir(),'factory-pack-')),packFile=path.join(packs,'source.pack');
+  const result=await snapshot(f.dir,'HEAD',new AbortController().signal,packFile);assert.equal(result.commit,commit);assert.equal(result.fileCount,4);
+  // The pack is a file, written as Git produces it; its size and hash are recorded, and no size is refused.
+  const pack=fs.readFileSync(packFile);assert.equal(result.packFile,packFile);assert.equal(result.packBytes,pack.length);assert.equal(result.packSHA256,require('node:crypto').createHash('sha256').update(pack).digest('hex'));
+  await assert.rejects(snapshot(f.dir,'HEAD',new AbortController().signal,packFile),/EEXIST/,'a pack is never written over another');
   const unpack=fs.mkdtempSync(path.join(os.tmpdir(),'factory-unpack-'));try{
-   execFileSync('git',['init','--bare','-q',unpack]);execFileSync('git',['-C',unpack,'index-pack','--stdin'],{input:result.pack});
+   execFileSync('git',['init','--bare','-q',unpack]);execFileSync('git',['-C',unpack,'index-pack','--stdin'],{input:pack});
    const show=p=>execFileSync('git',['-C',unpack,'show',commit+':'+p],{encoding:'utf8',stdio:['pipe','pipe','pipe']});
    assert.equal(show('tracked'),'committed');assert.equal(show('hidden-by-archive'),'still part of checkout');assert.throws(()=>show('untracked'));
    execFileSync('git',['-C',unpack,'cat-file','-e',old],{stdio:'pipe'});assert.equal(fs.readFileSync(path.join(unpack,'config'),'utf8').includes('credential'),false);
-  }finally{fs.rmSync(unpack,{recursive:true,force:true});}
+  }finally{fs.rmSync(unpack,{recursive:true,force:true});fs.rmSync(packs,{recursive:true,force:true});}
  }finally{f.clean();}
 });
 test('workspace API reads historical results, preserves unknown usage and requires a workflow for new runs',async()=>{
@@ -57,6 +61,14 @@ test('conversation cancellation and ownership changes during launch checks preve
   assert.equal(fs.existsSync(path.join(process.env.DRAKEN_DATA_DIR,'factory-workspaces')),false);
  }finally{discovery.readProposal=read;discovery.discoveryFromProposal=convert;require('../dist/db/schema').closeDb();for(const key of Object.keys(process.env))if(!(key in prior))delete process.env[key];Object.assign(process.env,prior);f.clean();}
 });
+test('a repository larger than any fixed size is packed to its file: 150 MB of files that do not compress',async()=>{
+ const f=fixture(),packs=fs.mkdtempSync(path.join(os.tmpdir(),'factory-pack-'));try{
+  for(let i=0;i<3;i++)fs.writeFileSync(path.join(f.dir,`model-${i}.bin`),require('node:crypto').randomBytes(50*1024*1024));const commit=f.commit();
+  const result=await snapshot(f.dir,'HEAD',new AbortController().signal,path.join(packs,'source.pack'));
+  assert.equal(result.commit,commit);assert.ok(result.packBytes>150*1024*1024,'larger than the 128 MB that used to be refused');
+  assert.equal(fs.statSync(result.packFile).size,result.packBytes);
+ }finally{f.clean();fs.rmSync(packs,{recursive:true,force:true});}
+});
 test('missing declaration stops before Docker or inference',()=>{
  const f=fixture();try{
   fs.writeFileSync(path.join(f.dir,'package.json'),JSON.stringify({scripts:{test:'node --test'}}));f.commit();
@@ -74,7 +86,7 @@ test('snapshot does not ban committed filenames, submodules or LFS declarations'
   if(kind==='lfs')fs.writeFileSync(path.join(f.dir,'.gitattributes'),'*.bin filter=lfs\n');
   if(kind==='submodule')f.git('update-index','--add','--cacheinfo','160000,'+commit+',dependency');
   if(kind==='submodule')f.git('commit','-qm','submodule');else f.commit();
-  const result=await snapshot(f.dir,'HEAD',new AbortController().signal);assert.equal(result.commit,f.git('rev-parse','HEAD').trim());assert.ok(result.pack.length>0);
+  const result=await snapshot(f.dir,'HEAD',new AbortController().signal,path.join(f.dir,'.git/test-source.pack'));assert.equal(result.commit,f.git('rev-parse','HEAD').trim());assert.ok(result.packBytes>0);
  }finally{f.clean();}}
 });
 // Starts a run of a one-block workflow with a stand-in docker program; every docker call is appended to the returned log.
