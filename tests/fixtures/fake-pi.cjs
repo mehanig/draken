@@ -28,6 +28,9 @@ process.stdin.on('end', () => {
     graph_tasks: value.task === 'group_workflow_blocks' ? value.tasks.length : undefined, commits: value.task === 'read_commit_facts' ? value.commits : undefined, facts: value.task === 'match_repository_fact' ? value.facts : undefined, steps: value.task === 'match_repository_fact' ? value.steps : undefined,
     ...(value.task === 'update_workflow_from_repository' ? { changes: value.changes, problem: value.problem, previous_answer: value.previous_answer } : {}),
     ...(value.task === 'select_workflow_run' ? { workflows: value.workflows } : {}),
+    // The question about where the work was done: the listed repositories and the folder of the session.
+    ...(value.repositories ? { repositories: value.repositories, previous_repository: value.previous_repository } : {}), ...(value.task === 'prepare_workflow_process' ? { workspace: value.workspace } : {}),
+    ...(value.task === 'summarize' && value.stage === 'chunk' ? { chunk_workspace: value.input?.workspace } : {}),
   }) + '\n');
   const taskCall = (control.taskOutputs?.[value.task] || control.failTaskCalls?.[value.task]) && process.env.DRAKEN_TEST_CALL_LOG
     ? fs.readFileSync(process.env.DRAKEN_TEST_CALL_LOG, 'utf8').trim().split('\n').map(JSON.parse).filter(c => c.task === value.task).length : 0;
@@ -119,6 +122,9 @@ process.stdin.on('end', () => {
         const remap = (v, key) => Array.isArray(v) ? v.map(x => typeof x === 'string' && ['refs','triggerRefs','outcomeRefs'].includes(key) ? refs[x] : remap(x, key)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x, k)])) : v;
         process = remap(control.workflowProcess, '');
       }
+      // The synthetic provider names the listed repository whose folder the control file gives.
+      // null unless the control file gives a folder; 'previous' makes it repeat the hint about the work just before.
+      if (value.repositories?.length && process && !control.omitProcessRepository) process = { ...process, repository: control.processRepository === 'previous' ? value.previous_repository : value.repositories.find(r => r.folder === control.processRepository)?.id ?? null };
       if (control.invalidProcess || (control.repairableProcess && !value.repair)) process = { invented: true };
       if (control.repairableProcess && value.repair) observations[0].summary = 'Changed by process repair';
     }
@@ -126,7 +132,8 @@ process.stdin.on('end', () => {
   } else if (value.task === 'prepare_workflow_process') {
     const refs = { U: value.records[0]?.ref, I: value.records[1]?.ref, O: value.records[2]?.ref };
     const remap = (v, key) => Array.isArray(v) ? v.map(x => typeof x === 'string' && ['refs','triggerRefs','outcomeRefs'].includes(key) ? refs[x] : remap(x, key)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x, k)])) : v;
-    emit(control.invalidProcess || (control.repairableCachedProcess && !value.repair) ? { invented: true } : remap(control.workflowProcess, ''));
+    emit(control.invalidProcess || (control.repairableCachedProcess && !value.repair) ? { invented: true } : { ...remap(control.workflowProcess, ''),
+      ...(value.repositories?.length ? { repository: control.processRepository === 'previous' ? value.previous_repository : value.repositories.find(r => r.folder === control.processRepository)?.id ?? null } : {}) });
   } else if (value.task === 'group_topics') {
     const groups = new Map();
     for (const item of value.input.observations) {

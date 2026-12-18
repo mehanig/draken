@@ -1,10 +1,9 @@
 import { saveMissingWorkflowDisplays } from './display-store';
-import { workflowLocation } from './location';
 import { getDb } from '../db/schema';
 import { preparationOperation, preparationRetryRequested, isPreparationLimit, recordPreparationError } from '../sync/preparation-errors';
 import { digest, cleanText } from '../sync/normalize';
 import { CANDIDATE_PROMPT, candidateSelection, CONTRACT_MATCH_PROMPT, validateContractAssessment, decideContractMatch, sameWorkflowDefinition, type WorkflowCandidate } from '../workflow-learning';
-import { COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, savedWorkflowCandidates, workflowTaskFailures } from './learning-store';
+import { COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, savedWorkflowCandidates, workflowTaskFailures, SAVED_LOCATION_COLUMNS, savedLocationKey } from './learning-store';
 import { reconstructPendingTasks, readLearningParent, readLearningParents, independentTasks, type EpisodeParent } from './episode-store';
 import type { WorkStatus } from '../db/statuses';
 
@@ -94,12 +93,11 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
     signal.throwIfAborted();
     const first = await readLearningParent(current, signal);
     if (first.location.kind === 'unavailable') throw Error('Workflow task location is unavailable');
-    const locations = new Map<string, string>();
-    const candidates = db.prepare(`SELECT e.id episode,e.revision,json_extract(p.source_dependencies_json,'$.input.workspace') workspace FROM work_episodes e
+    const candidates = db.prepare(`SELECT e.id episode,e.revision,${SAVED_LOCATION_COLUMNS} FROM work_episodes e
       JOIN episode_extractions l ON l.episode_id=e.id JOIN process_extractions p ON p.id=l.extraction_id
       WHERE e.assembly='reconciled' AND e.superseded_by IS NULL AND e.id<>? AND
       (e.rowid<(SELECT rowid FROM work_episodes WHERE id=?) OR e.learning_status='completed')
-      GROUP BY e.id ORDER BY e.rowid DESC`).all(current.episode, current.episode) as (Episode & { workspace: string })[];
+      GROUP BY e.id ORDER BY e.rowid DESC`).all(current.episode, current.episode) as (Episode & { kind: string | null; path: string | null; workspace: string })[];
     const parents: EpisodeParent[] = [{ episode: current.episode, revision: current.revision }], inputs = [first.input], identities = [first.identity];
     let scanned = 0;
     // Candidates are read in full first: a read cursor kept open across the waits below would make every other query on this
@@ -109,8 +107,8 @@ export async function learnSummaryWorkflows(run: number, model: string, ask: Ask
       if (parents.length === 25) break;
       if (++scanned % 32 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       signal.throwIfAborted();
-      if (!locations.has(candidate.workspace)) locations.set(candidate.workspace, workflowLocation(candidate.workspace).key);
-      if (locations.get(candidate.workspace) !== first.location.key) continue;
+      // A cheap first check on one of the task's parts; the full check of the task's location follows.
+      if (savedLocationKey(candidate) !== first.location.key) continue;
       try { const value = await readLearningParent(candidate, signal); if (value.location.key !== first.location.key || !independentTasks(current, candidate)) continue; parents.push({ episode: candidate.episode, revision: candidate.revision }); inputs.push(value.input); identities.push(value.identity); }
       catch (error) { signal.throwIfAborted(); contextErrors.push({ candidate, error }); }
     }

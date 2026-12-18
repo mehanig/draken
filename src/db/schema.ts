@@ -38,6 +38,7 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   inboxContext,
   factoryRepositories,
   savedEvidenceOnce,
+  repositoryWorktrees,
 ];
 
 /** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
@@ -286,6 +287,12 @@ function factoryRepositories(database: Database.Database): void {
   const before = config.retiredWorkspace, location = before.repository ? workflowLocation(before.repository) : null;
   if (location?.kind === 'repository') database.prepare('INSERT INTO factory_repositories(path,remote,env_file,script_env_file) VALUES (?,?,?,?)')
     .run(location.path, before.remote, before.envFile && path.resolve(before.envFile), before.scriptEnvFile && path.resolve(before.scriptEnvFile));
+}
+
+/** 5: the worktree folders that saved repositories had. A worktree is often removed after its change is merged, and
+ * history that names its folder is read later. */
+function repositoryWorktrees(database: Database.Database): void {
+  database.exec('CREATE TABLE repository_worktrees (folder TEXT PRIMARY KEY, repository TEXT NOT NULL)');
 }
 
 /** 4: a sync's saved item is kept once, however many syncs include it. Until now every sync saved its own copy of each
