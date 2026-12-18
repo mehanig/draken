@@ -1,4 +1,4 @@
-export { SUMMARY_PROCESS_PROMPT, preparedProcess, calledSkills, CANDIDATE_PROMPT, candidateSelection } from './preparation';
+export { SUMMARY_PROCESS_PROMPT, preparedProcess, repositoryChoices, calledSkills, CANDIDATE_PROMPT, candidateSelection } from './preparation';
 export { MATCHING_RECIPE, CONTRACT_MATCH_PROMPT, contractMatchInput, validateContractAssessment, decideContractMatch, sameWorkflowDefinition } from './matching';
 export type { ContractMatchInput, ContractAssessment, ContractDecision, WorkflowCandidate } from './matching';
 export { PROCESS_RECIPE, PROCESS_PROMPT, MATCH_PROMPT, validateProcess, validateProcessEvidence, validateProcessMatch, processMatchInput } from './process';

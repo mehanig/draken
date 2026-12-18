@@ -110,6 +110,84 @@ test('normal background tick saves process records with summaries and detects a 
  for(const row of db.prepare("SELECT source_dependencies_json FROM process_extractions WHERE kind='summary'").all()){assert.ok(row.source_dependencies_json.includes('source_pointer'));assert.doesNotMatch(row.source_dependencies_json,/"text":/);}
  await warm();assert.equal(calls().length,count,'unchanged ticks do not repeat paid work');
 });
+test('work done in another saved repository is filed there, not in the folder where the session started',async()=>{
+ // Two sessions start in one folder. Their work was done in a saved repository in another folder.
+ const repo=root+'/product';fs.mkdirSync(repo+'/.git/objects',{recursive:true});fs.writeFileSync(repo+'/.git/HEAD','ref: refs/heads/main\n');
+ const other=root+'/unrelated';fs.mkdirSync(other+'/.git/objects',{recursive:true});fs.writeFileSync(other+'/.git/HEAD','ref: refs/heads/main\n');
+ const {saveRepository}=require('../dist/factory/repositories');saveRepository({path:repo});saveRepository({path:other});
+ history();await scanSessions();controls({processRepository:repo});await warm();
+ const db=getDb(),chunks=calls().filter(c=>c.task==='summarize'&&c.stage==='chunk');assert.equal(chunks.length,2);
+ // The model gets the saved repositories to choose from, and the folder of the session as the workspace.
+ for(const chunk of chunks){
+  assert.deepEqual(chunk.repositories,[{id:'R1',name:'product',folder:repo},{id:'R2',name:'unrelated',folder:other}]);assert.equal(chunk.previous_repository,null);
+  assert.equal(chunk.chunk_workspace,root+'/work');assert.match(chunk.system,/workspace is only the folder in which the session started/);
+ }
+ for(const row of db.prepare("SELECT source_dependencies_json d,output_json o FROM process_extractions WHERE kind='summary' AND status='completed'").all()){
+  const saved=JSON.parse(row.d);assert.equal(saved.location.kind,'repository');assert.equal(saved.location.path,repo);assert.equal(saved.input.workspace,root+'/work');
+  assert.equal(JSON.parse(row.o).repository,repo);
+ }
+ // The tasks of both sessions join into one workflow of that repository.
+ const page=await factory();assert.equal(page.proposals.length,1);assert.equal(page.proposals[0].location.path,repo);assert.equal(page.proposals[0].location.name,'product');
+ // The list is not part of a saved summary: another saved repository does not make the summaries stale.
+ const third=root+'/third';fs.mkdirSync(third+'/.git/objects',{recursive:true});fs.writeFileSync(third+'/.git/HEAD','ref: refs/heads/main\n');
+ const count=calls().length;saveRepository({path:third});await warm();assert.equal(calls().length,count);
+});
+test('a worktree folder that the history names is given with its repository, also after the worktree is removed',async()=>{
+ const cp=require('node:child_process'),repo=root+'/product',tree=root+'/product-fix',git=(...args)=>cp.execFileSync('git',['-C',repo,...args],{encoding:'utf8'});
+ fs.mkdirSync(repo);git('init','-q','-b','main');fs.writeFileSync(repo+'/a','1\n');git('add','-A');git('-c','user.name=t','-c','user.email=t@t','commit','-qm','initial');
+ git('worktree','add','-q','-b','fix',tree);git('worktree','add','-q','-b','fix-2',tree+'-2');
+ const {saveRepository}=require('../dist/factory/repositories'),{rememberWorktrees,namedWorktrees}=require('../dist/factory/worktrees');saveRepository({path:repo});
+ rememberWorktrees();
+ const db=getDb(),known=()=>db.prepare('SELECT folder,repository FROM repository_worktrees ORDER BY folder').all();
+ assert.deepEqual(known(),[{folder:tree,repository:repo},{folder:tree+'-2',repository:repo}]);
+ // Only a folder that the text names, and not a longer folder name that starts with it.
+ assert.deepEqual(namedWorktrees(`cd ${tree} && npm test`),{[repo]:[tree]});
+ assert.deepEqual(namedWorktrees(`cd ${tree}-2 && npm test`),{[repo]:[tree+'-2']});
+ assert.deepEqual(namedWorktrees(`edit ${tree}/src/a.ts and ${tree}-2/b`),{[repo]:[tree,tree+'-2']});
+ assert.deepEqual(namedWorktrees(`cd ${repo} && git status`),{});assert.deepEqual(namedWorktrees('nothing here'),{});
+ assert.deepEqual(namedWorktrees(`The tests ran in ${tree}. They passed.`),{[repo]:[tree]});assert.deepEqual(namedWorktrees(`see ${tree}.old and ${tree}_copy`),{});
+ // The worktree is removed after its change is merged. Draken still knows whose folder it was.
+ git('worktree','remove','--force',tree);assert.equal(fs.existsSync(tree),false);rememberWorktrees();
+ assert.deepEqual(known().map(row=>row.folder),[tree,tree+'-2']);
+ // Two sessions that started elsewhere name the removed folder in their records.
+ fs.mkdirSync(root+'/work',{recursive:true});
+ for(let s=0;s<2;s++){const session='tree-'+s,rows=[{type:'session',version:3,id:session,cwd:root+'/work',timestamp:'2026-01-01T00:00:00.000Z'}];
+  examples()[0].left.records.forEach((r,i)=>rows.push({type:'message',id:session+'-'+i,parentId:i?session+'-'+(i-1):null,timestamp:new Date(Date.UTC(2026,0,1,s,i)).toISOString(),message:{role:r.role,content:r.text+` Ran in ${tree}. Instance `+session}}));
+  fs.writeFileSync(root+'/sessions/'+session+'.jsonl',rows.map(JSON.stringify).join('\n')+'\n');}
+ await scanSessions();controls({processRepository:repo});await warm();
+ const chunks=calls().filter(c=>c.task==='summarize'&&c.stage==='chunk');assert.equal(chunks.length,2);
+ for(const chunk of chunks)assert.deepEqual(chunk.repositories,[{id:'R1',name:'product',folder:repo,worktrees:[tree]}]);
+ assert.equal((await factory()).proposals[0].location.path,repo);
+ // A repository that is no longer saved gives no worktrees.
+ require('../dist/factory/repositories').deleteRepository(repo);assert.deepEqual(namedWorktrees(`cd ${tree}`),{});
+});
+test('the next chunk of a session gets the repository of the work just before it as a hint',async()=>{
+ const repo=root+'/product';fs.mkdirSync(repo+'/.git/objects',{recursive:true});fs.writeFileSync(repo+'/.git/HEAD','ref: refs/heads/main\n');
+ require('../dist/factory/repositories').saveRepository({path:repo});
+ history(1);await scanSessions();controls({processRepository:repo});await warm();
+ assert.deepEqual(calls().filter(c=>c.task==='summarize'&&c.stage==='chunk').map(c=>c.previous_repository),[null]);
+ // The session continues. Its new records name no folder; the model repeats the hint.
+ const file=root+'/sessions/job-0.jsonl',last=fs.readFileSync(file,'utf8').trim().split('\n').map(JSON.parse).at(-1);
+ fs.appendFileSync(file,examples()[0].left.records.map((r,i)=>JSON.stringify({type:'message',id:'more-'+i,parentId:i?'more-'+(i-1):last.id,timestamp:new Date(Date.UTC(2026,0,2,0,i)).toISOString(),message:{role:r.role,content:r.text+' Later part'}})).join('\n')+'\n');
+ await scanSessions();controls({processRepository:'previous'});await warm();
+ const chunks=calls().filter(c=>c.task==='summarize'&&c.stage==='chunk');assert.equal(chunks.length,2);assert.equal(chunks[1].previous_repository,'R1');
+ for(const row of getDb().prepare("SELECT source_dependencies_json d FROM process_extractions WHERE kind='summary' AND status='completed'").all())assert.equal(JSON.parse(row.d).location.path,repo);
+});
+test('a process answer without the repository is corrected once, like other invalid process output',async()=>{
+ const repo=root+'/product';fs.mkdirSync(repo+'/.git/objects',{recursive:true});fs.writeFileSync(repo+'/.git/HEAD','ref: refs/heads/main\n');
+ require('../dist/factory/repositories').saveRepository({path:repo});
+ history(1);await scanSessions();controls({omitProcessRepository:true});await warm();
+ const chunks=calls().filter(c=>c.task==='summarize'&&c.stage==='chunk');assert.equal(chunks.length,2);
+ assert.match(chunks[1].repair.validation_error,/Missing process repository: give null or one supplied repository id/);
+});
+test('without an answer the work stays with the folder where the session started',async()=>{
+ const repo=root+'/product';fs.mkdirSync(repo+'/.git/objects',{recursive:true});fs.writeFileSync(repo+'/.git/HEAD','ref: refs/heads/main\n');
+ require('../dist/factory/repositories').saveRepository({path:repo});
+ history();await scanSessions();await warm();
+ const rows=getDb().prepare("SELECT source_dependencies_json d,output_json o FROM process_extractions WHERE kind='summary' AND status='completed'").all();assert.equal(rows.length,2);
+ for(const row of rows){assert.equal(JSON.parse(row.d).location.path,root+'/work');assert.equal(JSON.parse(row.o).repository,null);}
+ assert.equal((await factory()).proposals[0].location.path,root+'/work');
+});
 test('changing the workflow model does not automatically replay a paid task failure; explicit retries retain both attempts',async()=>{
  process.env.DRAKEN_PI_FINAL_MODEL='openai/gpt-6-luna';history(3);await scanSessions();controls({failTaskCalls:{select_workflow_candidates:[1]}});await warm();
  const db=getDb(),failure=db.prepare("SELECT * FROM preparation_errors WHERE scope='workflow-task'").get(),receipt=db.prepare("SELECT * FROM process_extractions WHERE kind='comparison' AND status='failed'").get(),before=calls().length;
@@ -373,6 +451,8 @@ test('Retry re-extracts failed steps for saved chunks and keeps the failed attem
  try{controls({repairableCachedProcess:true});await retryWarm();}finally{adapter.readWorkflowOriginals=readOriginals;}
  assert.equal(reads,2);
  assert.equal(calls().filter(c=>c.task==='prepare_workflow_process').length,2);
+ // The separate process call asks the same question as the summary call: the saved repositories and the session's folder.
+ for(const call of calls().filter(c=>c.task==='prepare_workflow_process')){assert.deepEqual(call.repositories,[]);assert.equal(call.workspace,root+'/work');}
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='failed'").get().n,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE kind='summary' AND status='completed'").get().n,1);
  assert.deepEqual(db.prepare('SELECT * FROM summary_cache ORDER BY key').all(),before);

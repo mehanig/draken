@@ -1,7 +1,9 @@
 import { preparationOperation, SkippedPreparationOperation, isPreparationLimit } from './preparation-errors';
-import { SUMMARY_PROCESS_PROMPT, preparedProcess, calledSkills } from '../workflow-learning';
+import { SUMMARY_PROCESS_PROMPT, preparedProcess, repositoryChoices, calledSkills } from '../workflow-learning';
+import { listRepositories } from '../factory/repositories';
+import { namedWorktrees, rememberWorktrees } from '../factory/worktrees';
 import { workflowLocation } from '../factory/location';
-import { saveSummaryProcess } from '../factory/learning-store';
+import { saveSummaryProcess, previousRepository } from '../factory/learning-store';
 import { readWorkflowOriginals } from '../evidence-adapter';
 import { assertRecentSessions } from '../sources/activity-window';
 import { NodeSummary, TopicGroups } from '../types';
@@ -75,6 +77,11 @@ export abstract class NodeRunner extends TreeState {
     if (spec.reuseOnly) throw new HttpError(409, 'A completed leaf changed during planning. No paid replacement was requested; retry after checking the cache.');
     setStatus('running');
     const processLocation = spec.leafInput ? workflowLocation(spec.leafInput.workspace) : undefined;
+    // The saved repositories the model can name as the place of a leaf's work. One list for the question and for its answer.
+    // It is not part of the leaf's payload, so a change of the saved repositories does not make a saved summary stale.
+    const repositories = spec.leafInput ? listRepositories().map(repository => repository.path) : [];
+    if (spec.leafInput) rememberWorktrees();
+    const previousPlace = spec.leafInput?.evidence[0] ? previousRepository(spec.leafInput.session, spec.leafInput.evidence[0].timestamp) : undefined;
     try {
       let output: T;
       if (derived !== undefined) { verify(); output = validate(derived, spec.allowed); }
@@ -91,7 +98,7 @@ export abstract class NodeRunner extends TreeState {
           verify();
           let response: string;
           try { response = await this.call({ task: citationRepair ? 'repair_summary_citations' : spec.kind === 'topics' ? 'group_topics' : 'summarize', stage: spec.kind,
-            input: wire.input,
+            input: wire.input, ...(spec.leafInput && !citationRepair ? (choices => ({ repositories: choices, previous_repository: choices.find(choice => choice.folder === previousPlace)?.id ?? null }))(repositoryChoices(repositories, namedWorktrees(JSON.stringify(wire.input)))) : {}),
             ...(citationRepair ? { ...(Number.isFinite(maxSources) ? { max_distinct_sources: maxSources } : {}), citation_repairs: citationCandidate!.observations.flatMap((item, index) => Number.isFinite(maxSources) || item.evidence.length > MAX_EVIDENCE ? [{ observation: index + 1, topic: item.topic, state: item.state, summary: item.summary, candidate_source_ids: item.evidence, max_references: MAX_EVIDENCE }] : []) } : {}),
             [spec.kind === 'topics' ? 'allowed_observation_ids' : 'allowed_source_ids']: [...wire.allowed],
             ...(validationError ? { repair: { validation_error: validationError, ...(spec.batch && citationRepair ? {} : { previous_output: previousOutput }),
@@ -113,7 +120,7 @@ export abstract class NodeRunner extends TreeState {
             if (spec.leafInput && !citationRepair && attempt === 0) {
               const roles = new Map([...dependencies].map(item => [sourceKey(item), item.role]));
               // Checks the process before saving; which skills were called is decided when it is saved with the originals.
-              try { preparedProcess(processValue, [...spec.allowed], [...spec.allowed].map(ref => roles.get(ref) || 'unknown'), new Set()); }
+              try { preparedProcess(processValue, [...spec.allowed], [...spec.allowed].map(ref => roles.get(ref) || 'unknown'), new Set(), repositories); }
               catch (error) {
                 validationError = `The ordinary summary is valid. Correct the process property: ${error instanceof Error ? error.message : 'Invalid process'}`;
                 previousOutput = response.slice(0, spec.batch ? 8000 : OUTPUT_CHARS);
@@ -150,7 +157,7 @@ export abstract class NodeRunner extends TreeState {
         if (processInput) {
           const references = [...spec.allowed];
           const roles = new Map([...dependencies].map(item => [sourceKey(item), item.role]));
-          saveSummaryProcess(spec.key, this.sync.models.summary, { table: this.runTable, id: this.runId }, processInput, processValue, references, references.map(ref => roles.get(ref) || 'unknown'), called, { sourceError: processSourceError, location: processLocation, rawOutputs: responses });
+          saveSummaryProcess(spec.key, this.sync.models.summary, { table: this.runTable, id: this.runId }, processInput, processValue, references, references.map(ref => roles.get(ref) || 'unknown'), called, { sourceError: processSourceError, location: processLocation, rawOutputs: responses, repositories });
         }
       })();
       return output;

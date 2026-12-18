@@ -7,10 +7,20 @@ export const SUMMARY_PROCESS_PROMPT = '\nAlso include a process property alongsi
 export function calledSkills(texts: readonly string[]): Set<string> {
   return new Set(texts.flatMap(text => [...text.matchAll(/Used skill "([A-Za-z0-9._-]{1,80})"/g)].map(match => match[1])));
 }
-/** Checked process with refs mapped back. Stage skills are kept only when `called` shows an actual call of that skill. */
-export function preparedProcess(value: unknown, references: readonly string[], roles: readonly string[], called: ReadonlySet<string>): ProcessExtraction {
-  const local = references.map((_, i) => `S${i + 1}`);
-  const output = validateProcessEvidence(validateProcess(JSON.stringify(value), local), local.map((ref, i) => ({ ref, role: roles[i] })));
+/** The repositories a process call can choose from, as the model sees them. `folders` are the folders of the saved
+ * repositories. `worktrees` gives, for a repository's folder, other folders that are or were its linked worktrees. */
+export function repositoryChoices(folders: readonly string[], worktrees: Readonly<Record<string, readonly string[]>> = {}) {
+  return folders.map((folder, i) => ({ id: `R${i + 1}`, name: folder.split(/[\\/]/).filter(Boolean).pop() || folder, folder,
+    ...(worktrees[folder]?.length ? { worktrees: [...worktrees[folder]] } : {}) }));
+}
+/** Checked process with refs mapped back. Stage skills are kept only when `called` shows an actual call of that skill.
+ * `repositories` are the folders given to the model with `repositoryChoices`; the chosen id becomes its folder. */
+export function preparedProcess(value: unknown, references: readonly string[], roles: readonly string[], called: ReadonlySet<string>, repositories: readonly string[] = []): ProcessExtraction {
+  const local = references.map((_, i) => `S${i + 1}`), choices = repositoryChoices(repositories);
+  // With repositories to choose from, the answer must be there: a model that leaves it out has not said "none".
+  if (choices.length && !(value && typeof value === 'object' && 'repository' in value)) throw Error('Missing process repository: give null or one supplied repository id');
+  const output = validateProcessEvidence(validateProcess(JSON.stringify(value), local, choices.map(choice => choice.id)), local.map((ref, i) => ({ ref, role: roles[i] })));
+  output.repository = choices.find(choice => choice.id === output.repository)?.folder ?? null;
   const refs = (items: string[]) => items.map(ref => references[local.indexOf(ref)]);
   for (const f of output.fragments) {
     f.refs = refs(f.refs); f.coverage.triggerRefs = refs(f.coverage.triggerRefs); f.coverage.outcomeRefs = refs(f.coverage.outcomeRefs);

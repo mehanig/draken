@@ -19,7 +19,25 @@ export function learningInputKey(deps: unknown, payload: unknown, model: string)
   return digest(JSON.stringify([deps, payload, model]));
 }
 interface ProcessRow { output_json: string; source_dependencies_json: string }
-export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], called: ReadonlySet<string>, options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[] } = {}): boolean {
+/** The hint for a session's next chunk: the repository that the model named for the latest earlier chunk of the session
+ * for which it named one. Chunks without an answer are passed over: they stayed with the session's folder only because
+ * nothing else was known. The records of a chunk often do not name a folder again, and this says where the work was.
+ * Cost: one pass over the saved process results (about 40 ms for 5,200 results), once for each chunk that a model reads. */
+export function previousRepository(session: string, before: string): string | undefined {
+  const at = "json_extract(source_dependencies_json,'$.input.evidence[0].timestamp')";
+  const row = getDb().prepare(`SELECT json_extract(source_dependencies_json,'$.location.kind') kind,json_extract(source_dependencies_json,'$.location.path') path
+    FROM process_extractions WHERE kind='summary' AND status='completed' AND json_extract(source_dependencies_json,'$.input.session')=? AND ${at}<?
+    AND json_extract(output_json,'$.repository') IS NOT NULL ORDER BY ${at} DESC LIMIT 1`).get(session, before) as { kind: string | null; path: string | null } | undefined;
+  return row?.kind === 'repository' && row.path ? row.path : undefined;
+}
+/** SQL columns that `savedLocationKey` reads from a process extraction `p`. */
+export const SAVED_LOCATION_COLUMNS = "json_extract(p.source_dependencies_json,'$.location.kind') kind,json_extract(p.source_dependencies_json,'$.location.path') path,json_extract(p.source_dependencies_json,'$.input.workspace') workspace";
+/** The key of the place a saved process extraction belongs to: the location saved with it, which can be a repository
+ * that the model named. Extractions saved before locations were kept use the folder in which their session started. */
+export function savedLocationKey(row: { kind: string | null; path: string | null; workspace: string }): string {
+  return row.kind && row.path ? digest(JSON.stringify([row.kind, row.path])) : workflowLocation(row.workspace).key;
+}
+export function saveSummaryProcess(leaf: string, model: string, run: { table: 'sync_runs' | 'background_runs'; id: number }, input: string, value: unknown, references: string[], roles: string[], called: ReadonlySet<string>, options: { sourceError?: string; separateCall?: boolean; location?: WorkflowLocation; rawOutputs?: readonly string[]; repositories?: readonly string[] } = {}): boolean {
   const db = getDb(), recipe = digest(options.separateCall ? PROCESS_PROMPT : SUMMARY_PROCESS_PROMPT);
   const base = digest(JSON.stringify([LEARNING_FORMAT, leaf, model, recipe]));
   const previous = db.prepare('SELECT status FROM process_extractions WHERE id=?').get(base) as { status: WorkStatus } | undefined;
@@ -32,11 +50,14 @@ export function saveSummaryProcess(leaf: string, model: string, run: { table: 's
   try {
     if (sourceError) throw Error(sourceError);
     if (value === undefined) throw Error('Summary response did not include process');
-    output = preparedProcess(value, references, roles, called);
+    output = preparedProcess(value, references, roles, called, options.repositories);
   } catch (error) {
     failure = { stage: sourceError ? 'source_verification' : 'process_validation', message: error instanceof Error ? error.message.slice(0, 500) : 'Invalid process result' };
   }
-  const dependencies = JSON.stringify({ format: LEARNING_FORMAT, leaf, input: frozen, location: options.location || location });
+  // The work belongs to the saved repository that the model named, when its folder still is that repository.
+  // Without such an answer it stays with the folder in which the session started.
+  const named = output?.repository ? workflowLocation(output.repository) : undefined;
+  const dependencies = JSON.stringify({ format: LEARNING_FORMAT, leaf, input: frozen, location: named?.kind === 'repository' ? named : options.location || location });
   db.prepare(`INSERT INTO process_extractions(id,kind,input_key,recipe_version,model,status,source_dependencies_json,output_json,usage_json,created_at,completed_at)
     VALUES (?,'summary',?,?,?,?,?,?,?,?,?)`).run(id, digest(dependencies), recipe, model, output ? 'completed' : 'failed', dependencies,
       output ? JSON.stringify(output) : JSON.stringify({ failure, outputHash: digest(JSON.stringify(value) ?? 'missing'), raw_output: options.rawOutputs, process: value }), JSON.stringify({ summaryRun: run, includedInSummaryCall: !options.separateCall }), new Date().toISOString(), new Date().toISOString());

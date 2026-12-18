@@ -4,7 +4,7 @@ import { preparationOperationFailed } from '../sync/preparation-errors';
 import type { WorkflowCandidate } from '../workflow-learning';
 import { LEARNING_FORMAT } from './process-store';
 
-export { LEARNING_FORMAT, COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, readProcessParent, saveSummaryProcess } from './process-store';
+export { LEARNING_FORMAT, COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, readProcessParent, saveSummaryProcess, SAVED_LOCATION_COLUMNS, savedLocationKey, previousRepository } from './process-store';
 
 export function savedWorkflowCandidates(location: string, id: string | null = null): WorkflowCandidate[] {
   const rows = getDb().prepare(`SELECT id,display_json FROM active_workflow_discoveries

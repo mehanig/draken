@@ -139,6 +139,47 @@ test('a completed assembly still checks current permission for uncited sources',
 test('reconstruction does not cross repository or folder identities',async()=>{
  fs.mkdirSync(root+'/other');await fragment('first');await fragment('second',{session:'other',cwd:root+'/other'});await reconstruct();assert.equal(tasks().length,2);assert.ok(calls.every(c=>c.fragments.length===1));
 });
+test('a task belongs to the repository that its parts name, and parts in different places do not join',async()=>{
+ const gitRepo=name=>{const dir=root+'/'+name;fs.mkdirSync(dir+'/.git/objects',{recursive:true});fs.writeFileSync(dir+'/.git/HEAD','ref: refs/heads/main\n');return fs.realpathSync(dir);};
+ const product=gitRepo('product'),library=gitRepo('library'),repositories=[library,product];
+ // Like fragment(), with the model's answer about the repository. Each part is from a session that started in root/repo.
+ let clock=1;
+ const part=async(label,repository,text='Continue the release of 1.2.3.')=>{
+  const primary=frozenEvidence(db,root+'/sessions',text,{session:'one',cwd:root+'/repo',role:'user',timestamp:`2020-01-02T00:00:0${clock++}.000Z`}),records=await readWorkflowOriginals([primary],controller.signal);
+  const process={summary:'Release 1.2.3',fragments:[{key:label,goal:'Release 1.2.3',context:'The requested release',state:'partial',refs:['S1'],coverage:{triggerRefs:[],outcomeRefs:[],gaps:['Partial task history']},
+   stages:[{key:'work',action:text,normalizedAction:'Perform release work',role:'main',condition:null,claims:[{description:text,basis:'requested',refs:['S1']}],refs:['S1'],tools:[],skills:[]}],dependencies:[],decisions:[],exceptions:[],questions:[],matching:{goal:'Publish a release',context:'A release is requested'}}],limitations:[],
+   ...(repository===undefined?{}:{repository})};
+  return saveSummaryProcess(label,'fixture/model',{table:'background_runs',id:1},JSON.stringify({session:'one',workspace:root+'/repo',evidence:[primary],background:[]}),process,records.map(r=>r.ref),records.map(r=>r.role),new Set(),{repositories});
+ };
+ const place=label=>JSON.parse(db.prepare("SELECT source_dependencies_json d FROM process_extractions WHERE json_extract(source_dependencies_json,'$.leaf')=?").get(label).d).location;
+ for(const [label,repository,text] of [['first','R2'],['second','R2','Continue by verifying the published 1.2.3.'],['elsewhere','R1'],['unsaid',null],['also-unsaid',null,'Continue with the notes of 1.2.3.']])assert.equal(await part(label,repository,text),true,label);
+ // With repositories to choose from, a result without the answer is not accepted.
+ assert.equal(await part('silent'),false);assert.match(db.prepare("SELECT output_json o FROM process_extractions WHERE status='failed'").get().o,/Missing process repository: give null or one supplied repository id/);
+ assert.deepEqual(['first','second','elsewhere','unsaid','also-unsaid'].map(label=>[place(label).kind,place(label).path]),
+  [['repository',product],['repository',product],['repository',library],['folder',root+'/repo'],['folder',root+'/repo']]);
+ // The hint for the next chunk of this session: the repository of the latest earlier chunk, when it is a repository.
+ const {previousRepository}=require('../dist/factory/learning-store'),times=label=>JSON.parse(db.prepare("SELECT source_dependencies_json d FROM process_extractions WHERE status='completed' AND json_extract(source_dependencies_json,'$.leaf')=?").get(label).d).input.evidence[0].timestamp;
+ assert.equal(previousRepository('one',times('first')),undefined);assert.equal(previousRepository('one',times('second')),product);assert.equal(previousRepository('one',times('unsaid')),library);
+ assert.equal(previousRepository('one',times('also-unsaid')),library,'a chunk without an answer is passed over');assert.equal(previousRepository('another',times('unsaid')),undefined);
+ await reconstruct();
+ // Three tasks: the two parts in product, the part in library, and the two parts that stay with the session's folder.
+ const sizes=tasks().map(task=>db.prepare('SELECT COUNT(*) n FROM episode_memberships WHERE episode_id=?').get(task.episode).n).sort();assert.deepEqual(sizes,[1,2,2]);
+ const places=[];for(const task of tasks())places.push((await readLearningParent(task,controller.signal)).location.path);
+ assert.deepEqual(places.sort(),[library,product,root+'/repo'].sort());
+ // Each reconstruction call had only parts of one place.
+ for(const call of calls.filter(c=>c.task==='reconstruct_task'))assert.ok(call.fragments.length<=2);
+});
+test('a named repository whose folder is no longer a repository does not move the work',async()=>{
+ const gone=root+'/gone';fs.mkdirSync(gone);
+ const primary=frozenEvidence(db,root+'/sessions','Release 1.2.3.',{session:'one',cwd:root+'/repo',role:'user'}),records=await readWorkflowOriginals([primary],controller.signal);
+ const process={summary:'Release 1.2.3',fragments:[{key:'only',goal:'Release 1.2.3',context:'The requested release',state:'partial',refs:['S1'],coverage:{triggerRefs:[],outcomeRefs:[],gaps:['Partial task history']},
+  stages:[{key:'work',action:'Release',normalizedAction:'Perform release work',role:'main',condition:null,claims:[{description:'Release requested',basis:'requested',refs:['S1']}],refs:['S1'],tools:[],skills:[]}],dependencies:[],decisions:[],exceptions:[],questions:[],matching:{goal:'Publish a release',context:'A release is requested'}}],limitations:[],repository:'R1'};
+ assert.equal(saveSummaryProcess('only','fixture/model',{table:'background_runs',id:1},JSON.stringify({session:'one',workspace:root+'/repo',evidence:[primary],background:[]}),process,records.map(r=>r.ref),records.map(r=>r.role),new Set(),{repositories:[gone]}),true);
+ const saved=db.prepare("SELECT source_dependencies_json d,output_json o FROM process_extractions").get();
+ assert.deepEqual([JSON.parse(saved.d).location.kind,JSON.parse(saved.d).location.path],['folder',root+'/repo']);assert.equal(JSON.parse(saved.o).repository,gone);
+ // An answer that is not one of the supplied repositories fails the result; it is not saved as a completed process.
+ assert.equal(saveSummaryProcess('bad','fixture/model',{table:'background_runs',id:1},JSON.stringify({session:'one',workspace:root+'/repo',evidence:[primary],background:[]}),{...process,repository:'R2'},records.map(r=>r.ref),records.map(r=>r.role),new Set(),{repositories:[gone]}),false);
+});
 test('fragments from sessions outside the activity window are skipped as context without recording errors',async()=>{
  await fragment('old',{session:'old'});await fragment('new',{session:'new'});
  db.prepare("INSERT OR REPLACE INTO sync_settings(key,value) VALUES ('activity_days','7')").run();
