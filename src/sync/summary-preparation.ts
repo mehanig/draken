@@ -1,4 +1,5 @@
 import { getDb } from '../db/schema';
+import { workflowRemoved } from '../factory/remove-workflow';
 import { HttpError } from '../errors';
 import type { SummaryPreparationSettings } from '../types';
 import { activity } from './activity';
@@ -86,6 +87,7 @@ export async function prepareWorkflowEnrichment(id: string, body: unknown, signa
   const input = body as {requestId?: unknown; retry?: unknown} | null;
   if (!/^[a-f0-9]{64}$/.test(id) || !input || typeof input.requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(input.requestId) || typeof input.retry !== 'boolean') throw new HttpError(400, 'Provide a workflow, request ID and explicit retry choice.');
   signal.throwIfAborted();
+  if (workflowRemoved(id)) throw new HttpError(404, 'Workflow not found.');
   if (active || getDb().prepare("SELECT id FROM background_runs WHERE status='running' LIMIT 1").get()) throw new HttpError(409, 'Preparation is busy or needs recovery.');
   const key = `workflow-enrichment:${id}:${input.requestId}`;
   if (getDb().prepare('SELECT id FROM background_runs WHERE input_key=?').get(key)) return requireEnrichment(id, signal);

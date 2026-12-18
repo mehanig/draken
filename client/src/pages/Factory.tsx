@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { addWrittenWorkflow, factory, prepareFactoryWorkflow } from '../api';
+import { addWrittenWorkflow, factory, prepareFactoryWorkflow, removeWorkflow } from '../api';
 import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
 import { WorkflowGraph } from '../components/WorkflowGraph';
@@ -16,6 +16,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
   const [error, setError] = useState(''), [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null), preparation = useRef<AbortController | null>(null);
   const [preparing, setPreparing] = useState<string | null>(null), [preparationError, setPreparationError] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null), [removeError, setRemoveError] = useState<{ id: string; message: string } | null>(null);
   const load = useCallback(async (before?: number) => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
@@ -147,6 +148,14 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
             </section>)}
             <p className="muted small">Model: {proposal.model} · Saved {new Date(proposal.createdAt).toLocaleString()}</p>
           </details>
+          <p className="factory-remove"><button className="btn btn-secondary" type="button" disabled={removing !== null} onClick={async () => {
+            if (!window.confirm(`Remove “${workflow.purpose}” from Factory? It is no longer offered or run. Its past runs stay.`)) return;
+            setRemoving(proposal.id); setRemoveError(null);
+            try { await removeWorkflow(proposal.id); await load(); }
+            catch (cause) { setRemoveError({ id: proposal.id, message: cause instanceof Error ? cause.message : 'The workflow could not be removed.' }); }
+            finally { setRemoving(null); }
+          }}>{removing === proposal.id ? 'Removing…' : 'Remove workflow'}</button></p>
+          {removeError?.id === proposal.id && <p role="alert">{removeError.message}</p>}
           </div>}</details>
         </article>;
       })}</section>)}

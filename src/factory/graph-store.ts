@@ -26,7 +26,7 @@ const stepsOf = (task: { stages: unknown[] }) => task.stages.length;
 
 /** Workflows Factory shows, from saved display records only. A workflow needs at least one recorded step to learn from. */
 function learnable(): Proposal[] {
-  const rows = getDb().prepare('SELECT display_json FROM active_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
+  const rows = getDb().prepare('SELECT display_json FROM listed_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
 }
 /** A saved workflow's purpose, from its display record. */
@@ -41,6 +41,12 @@ const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WH
 function callsOf(id: string): string[] {
   const row = latest(id);
   return row ? graphOf(row).blocks.filter(block => block.call).map(block => block.call!) : [];
+}
+/** The purposes of the listed workflows whose saved graph runs `id` as a block. */
+export function workflowsCalling(id: string): string[] {
+  // Every listed workflow, learned or written by hand: one row for each, and its latest saved graph.
+  const listed = getDb().prepare('SELECT id FROM listed_workflow_discoveries ORDER BY cursor').all() as { id: string }[];
+  return listed.filter(row => row.id !== id && callsOf(row.id).includes(id)).map(row => workflowPurpose(row.id));
 }
 /** The first chain of calls from a workflow that comes back to a workflow already on it, e.g. [A, B, A]; null when there is none. */
 /** Graphs saved by versions before the no-circle rule can still contain a circle; Factory shows it and they cannot run. */
@@ -326,7 +332,7 @@ export async function prepareWorkflowGraph(id: string, owner: Owner, model: stri
 export function saveWrittenGraph(proposal: Proposal, written: { start: string; blocks: WorkflowGraph['blocks']; edges: Omit<WorkflowGraph['edges'][number], 'support'>[]; mainPath: string[] }, scripts: Record<string, string> = {}): string {
   const db = getDb();
   for (const block of written.blocks.filter(b => b.call)) {
-    if (!db.prepare('SELECT 1 FROM active_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
+    if (!db.prepare('SELECT 1 FROM listed_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
   }
   try { checkNoCircle(proposal.id, written); } catch (error) { throw new HttpError(400, (error as Error).message); }
   // No past tasks stand behind a hand-written graph, so every arrow has a count of zero.

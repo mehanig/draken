@@ -188,6 +188,23 @@ test('without an answer the work stays with the folder where the session started
  for(const row of rows){assert.equal(JSON.parse(row.d).location.path,root+'/work');assert.equal(JSON.parse(row.o).repository,null);}
  assert.equal((await factory()).proposals[0].location.path,root+'/work');
 });
+test('a removed learned workflow stays removed when the same work happens again, and gets no more preparation',async()=>{
+ history();await scanSessions();await warm();
+ const db=getDb(),page=await factory();assert.equal(page.proposals.length,1);const proposal=page.proposals[0],id=proposal.id;
+ require('../dist/factory/remove-workflow').removeWorkflow(id);
+ assert.equal((await factory()).proposals.length,0);
+ // A third session does the same work. The model still gets the removed workflow among the saved ones and names it.
+ const before=calls().length,workflows=db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n;
+ controls({workflowAssessment:{...proposal.decision.assessment,reuse:id}});history(3);await scanSessions();await warm();
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='completed' AND json_extract(output_json,'$.assessment.reuse')=?").get(id).n,1,'the new task is recorded as work of the removed workflow');
+ const later=calls().slice(before).map(c=>c.task);
+ assert.ok(later.includes('summarize'),'the new session is read');
+ assert.equal((await factory()).proposals.length,0,'the work is not offered as a workflow again');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,workflows,'and no new workflow is made for it');
+ for(const task of ['enrich_workflow','group_workflow_blocks','draw_workflow_graph','place_workflow_tasks','amend_workflow_graph'])assert.ok(!later.includes(task),`no ${task} call for a removed workflow`);
+ assert.equal(pendingWorkflows(),false);
+ const count=calls().length;await warm();assert.equal(calls().length,count,'unchanged ticks do not repeat paid work');
+});
 test('changing the workflow model does not automatically replay a paid task failure; explicit retries retain both attempts',async()=>{
  process.env.DRAKEN_PI_FINAL_MODEL='openai/gpt-6-luna';history(3);await scanSessions();controls({failTaskCalls:{select_workflow_candidates:[1]}});await warm();
  const db=getDb(),failure=db.prepare("SELECT * FROM preparation_errors WHERE scope='workflow-task'").get(),receipt=db.prepare("SELECT * FROM process_extractions WHERE kind='comparison' AND status='failed'").get(),before=calls().length;

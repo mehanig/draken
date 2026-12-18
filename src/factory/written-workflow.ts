@@ -35,6 +35,8 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
   return db.transaction(() => {
     const existing = db.prepare('SELECT origin,created_at,source_json FROM workflow_discoveries WHERE id=?').get(id) as { origin: string; created_at: string; source_json: string | null } | undefined;
     const createdAt = existing?.created_at || new Date().toISOString();
+    // Adding the file of a removed workflow again brings that workflow back.
+    db.prepare('DELETE FROM removed_workflows WHERE workflow_id=?').run(id);
     if (!existing) {
       db.prepare("INSERT INTO workflow_discoveries(id,origin,model,created_at,source_json) VALUES (?,'requested','written-by-hand',?,?)")
         .run(id, createdAt, JSON.stringify({ written: true, sessions: [], location }));

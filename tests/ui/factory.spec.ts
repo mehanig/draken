@@ -357,3 +357,38 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
   expect(posted).toEqual(['not a graph', 'digraph workflow { }']);
   expect(scripts).toEqual([{}, { 'merge.mjs': 'console.log(1)\n' }]);
 });
+
+test('a workflow can be removed: after a question it leaves the list; a refusal is shown and the workflow stays', async ({ page }) => {
+  const first = { ...proposal, id: 'd'.repeat(64) }, second = { ...proposal, id: 'e'.repeat(64), task: undefined,
+    decision: { ...proposal.decision, assessment: { ...proposal.decision.assessment, workflow: { ...proposal.decision.assessment.workflow, purpose: 'Publish the weekly notes' } } } };
+  const removed = new Set<string>(), asked: string[] = [], posts: string[] = [];
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [first, second].filter(item => !removed.has(item.id)) } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { available: false, agentAvailable: false, repositories: [], maxCalls: null, parallelRuns: 12, runs: [] } }));
+  await page.route('**/api/factory/*/remove', route => {
+    const id = new URL(route.request().url()).pathname.split('/')[3]; posts.push(`${route.request().method()} ${id}`);
+    if (id === second.id) return route.fulfill({ status: 409, json: { error: '“Outer work” runs this workflow as a block. Remove that workflow first, or relearn it without this block.' } });
+    removed.add(id); return route.fulfill({ status: 204, body: '' });
+  });
+  let answer = false;
+  page.on('dialog', dialog => { asked.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()); });
+  await page.goto('/factory');
+  const card = page.locator(`#workflow-${first.id}`), other = page.locator(`#workflow-${second.id}`);
+  // The button is inside the opened workflow, not on the closed row.
+  await expect(card.getByRole('button', { name: 'Remove workflow' })).toHaveCount(0);
+  await card.locator('summary').first().click();
+  const purpose = first.decision.assessment.workflow.purpose;
+  // "Cancel" in the question changes nothing.
+  await card.getByRole('button', { name: 'Remove workflow' }).click();
+  expect(asked).toEqual([`Remove “${purpose}” from Factory? It is no longer offered or run. Its past runs stay.`]);
+  expect(posts).toEqual([]); await expect(card).toBeVisible();
+  answer = true;
+  await card.getByRole('button', { name: 'Remove workflow' }).click();
+  await expect(card).toHaveCount(0); await expect(other).toBeVisible();
+  expect(posts).toEqual([`POST ${first.id}`]);
+  // A refusal is shown in that workflow, and the workflow stays.
+  await other.locator('summary').first().click();
+  await other.getByRole('button', { name: 'Remove workflow' }).click();
+  await expect(other.getByRole('alert')).toHaveText('“Outer work” runs this workflow as a block. Remove that workflow first, or relearn it without this block.');
+  await expect(other.getByRole('button', { name: 'Remove workflow' })).toBeEnabled();
+  expect(posts).toEqual([`POST ${first.id}`, `POST ${second.id}`]);
+});

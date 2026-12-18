@@ -12,7 +12,7 @@ export async function readFactory(cursor: number | undefined, signal: AbortSigna
   const db = getDb();
   const setting = (key: string) => (db.prepare('SELECT value FROM sync_settings WHERE key=?').get(key) as { value: string } | undefined)?.value;
   const enabled = setting('auto_index') === 'true' && setting('auto_summary') !== 'false';
-  const rows = db.prepare('SELECT cursor,id,display_json FROM active_workflow_discoveries WHERE cursor<? ORDER BY cursor DESC LIMIT 21')
+  const rows = db.prepare('SELECT cursor,id,display_json FROM listed_workflow_discoveries WHERE cursor<? ORDER BY cursor DESC LIMIT 21')
     .all(cursor ?? Number.MAX_SAFE_INTEGER) as { id: string; cursor: number; display_json: string | null }[];
   const result: FactoryPage = { proposals: [], nextCursor: rows.length > 20 ? rows[19].cursor : null, unavailable: 0,
     learning: !enabled ? 'paused' : 'enabled', preparationErrors: preparationErrorCount() };

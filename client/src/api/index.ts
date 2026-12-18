@@ -36,6 +36,7 @@ export const runWorkspace = (ref: string, requestId: string, workflow: { workflo
 export const workflowScript = (id: string, name: string) => request<{ text: string }>(`/factory/${id}/scripts/${encodeURIComponent(name)}`);
 export const runScript = (id: string, name: string) => request<{ text: string }>(`/factory/workspaces/${encodeURIComponent(id)}/scripts/${name.split('/').map(encodeURIComponent).join('/')}`);
 export const rebuildWorkflowGraph = (id: string) => request<void>(`/factory/${id}/graph/rebuild`, 'POST');
+export const removeWorkflow = (id: string) => request<void>(`/factory/${id}/remove`, 'POST');
 export const addWrittenWorkflow = (dot: string, scripts: Record<string, string>, repository?: string) => request<{ id: string; created: boolean; file: string }>('/factory/workflows', 'POST', { dot, scripts, repository });
 export const factoryRepositories = (signal?: AbortSignal) => request<FactoryRepository[]>('/factory/repositories', 'GET', undefined, signal);
 export const saveFactoryRepository = (repository: Omit<FactoryRepository, 'name'>) => request<FactoryRepository>('/factory/repositories', 'POST', repository);
