@@ -39,7 +39,7 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   factoryRepositories,
   savedEvidenceOnce,
   repositoryWorktrees,
-  removedWorkflows,
+  workflowStates,
 ];
 
 /** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
@@ -296,13 +296,17 @@ function repositoryWorktrees(database: Database.Database): void {
   database.exec('CREATE TABLE repository_worktrees (folder TEXT PRIMARY KEY, repository TEXT NOT NULL)');
 }
 
-/** 6: a workflow can be removed from Factory. Its records stay; `listed_workflow_discoveries` is what Factory shows,
- * offers and prepares. Learning reads the removed ones as well, so the same work does not make them again. */
-function removedWorkflows(database: Database.Database): void {
+/** 6: a workflow can be disabled or deleted in Factory (`src/factory/workflow-state.ts`). `listed_workflow_discoveries`
+ * are the enabled ones: offered, run and prepared. `known_workflow_discoveries` adds the disabled ones: shown in Factory,
+ * and given to learning with the saved workflows. A deleted workflow is in neither. */
+function workflowStates(database: Database.Database): void {
   database.exec(`
-    CREATE TABLE removed_workflows (workflow_id TEXT PRIMARY KEY REFERENCES workflow_discoveries(id), removed_at TEXT NOT NULL);
+    CREATE TABLE workflow_states (workflow_id TEXT PRIMARY KEY REFERENCES workflow_discoveries(id),
+      state TEXT NOT NULL CHECK(state IN ('disabled','deleted')), changed_at TEXT NOT NULL);
     CREATE VIEW listed_workflow_discoveries AS SELECT d.* FROM active_workflow_discoveries d
-      WHERE NOT EXISTS (SELECT 1 FROM removed_workflows r WHERE r.workflow_id=d.id);
+      WHERE NOT EXISTS (SELECT 1 FROM workflow_states s WHERE s.workflow_id=d.id);
+    CREATE VIEW known_workflow_discoveries AS SELECT d.* FROM active_workflow_discoveries d
+      WHERE NOT EXISTS (SELECT 1 FROM workflow_states s WHERE s.workflow_id=d.id AND s.state='deleted');
   `);
 }
 

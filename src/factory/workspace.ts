@@ -5,7 +5,7 @@ import { getDataDir } from '../data-dir';
 import { HttpError } from '../errors';
 import { workflowLocation } from './location';
 import { readProposal, discoveryFromProposal } from './discovery';
-import { workflowRemoved } from './remove-workflow';
+import { workflowState } from './workflow-state';
 import { savedEnrichment } from './enrichment';
 import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
@@ -176,7 +176,9 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
   if (input.allow !== undefined && (!Array.isArray(input.allow) || input.allow.some(id => typeof id !== 'string') || new Set(input.allow).size !== input.allow.length)) throw new HttpError(400, 'Allowed outside actions must be a list of block IDs.');
   if (starting || stopping) throw new HttpError(409, 'Workspace execution is busy.');
   if (typeof input.workflowId !== 'string' || !/^[a-f0-9]{64}$/.test(input.workflowId)) throw new HttpError(400, 'Select a workflow.');
-  if (workflowRemoved(input.workflowId)) throw new HttpError(409, 'This workflow was removed from Factory.');
+  const state = workflowState(input.workflowId);
+  if (state === 'disabled') throw new HttpError(409, 'This workflow is disabled. Enable it in Factory first.');
+  if (state === 'deleted') throw new HttpError(409, 'This workflow was deleted.');
   starting = true; let release: (() => void) | undefined;
   try {
     const settings = config(); if (!settings.available) throw new HttpError(409, 'Repository workspace is not configured or is unavailable.');

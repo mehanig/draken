@@ -30,7 +30,7 @@ function learnable(): Proposal[] {
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
 }
 /** A saved workflow's purpose, from its display record. */
-function workflowPurpose(workflowId: string): string {
+export function workflowPurpose(workflowId: string): string {
   const saved = getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
   return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
 }
@@ -38,15 +38,9 @@ function workflowPurpose(workflowId: string): string {
 const graphOf = (row: Row): WorkflowGraph => withValidSkills(JSON.parse(row.graph_json!));
 const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
 /** The workflows a saved graph calls. */
-function callsOf(id: string): string[] {
+export function callsOf(id: string): string[] {
   const row = latest(id);
   return row ? graphOf(row).blocks.filter(block => block.call).map(block => block.call!) : [];
-}
-/** The purposes of the listed workflows whose saved graph runs `id` as a block. */
-export function workflowsCalling(id: string): string[] {
-  // Every listed workflow, learned or written by hand: one row for each, and its latest saved graph.
-  const listed = getDb().prepare('SELECT id FROM listed_workflow_discoveries ORDER BY cursor').all() as { id: string }[];
-  return listed.filter(row => row.id !== id && callsOf(row.id).includes(id)).map(row => workflowPurpose(row.id));
 }
 /** The first chain of calls from a workflow that comes back to a workflow already on it, e.g. [A, B, A]; null when there is none. */
 /** Graphs saved by versions before the no-circle rule can still contain a circle; Factory shows it and they cannot run. */

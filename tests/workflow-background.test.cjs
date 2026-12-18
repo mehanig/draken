@@ -188,22 +188,35 @@ test('without an answer the work stays with the folder where the session started
  for(const row of rows){assert.equal(JSON.parse(row.d).location.path,root+'/work');assert.equal(JSON.parse(row.o).repository,null);}
  assert.equal((await factory()).proposals[0].location.path,root+'/work');
 });
-test('a removed learned workflow stays removed when the same work happens again, and gets no more preparation',async()=>{
+test('a disabled learned workflow is still recognised when the same work happens again, and gets no preparation',async()=>{
  history();await scanSessions();await warm();
  const db=getDb(),page=await factory();assert.equal(page.proposals.length,1);const proposal=page.proposals[0],id=proposal.id;
- require('../dist/factory/remove-workflow').removeWorkflow(id);
- assert.equal((await factory()).proposals.length,0);
- // A third session does the same work. The model still gets the removed workflow among the saved ones and names it.
+ require('../dist/factory/workflow-state').disableWorkflow(id);
+ assert.deepEqual((await factory()).proposals.map(p=>[p.id,p.disabled]),[[id,true]]);
+ // A third session does the same work. The model still gets the disabled workflow among the saved ones and names it.
  const before=calls().length,workflows=db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n;
  controls({workflowAssessment:{...proposal.decision.assessment,reuse:id}});history(3);await scanSessions();await warm();
- assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='completed' AND json_extract(output_json,'$.assessment.reuse')=?").get(id).n,1,'the new task is recorded as work of the removed workflow');
- const later=calls().slice(before).map(c=>c.task);
- assert.ok(later.includes('summarize'),'the new session is read');
- assert.equal((await factory()).proposals.length,0,'the work is not offered as a workflow again');
- assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,workflows,'and no new workflow is made for it');
- for(const task of ['enrich_workflow','group_workflow_blocks','draw_workflow_graph','place_workflow_tasks','amend_workflow_graph'])assert.ok(!later.includes(task),`no ${task} call for a removed workflow`);
+ const later=calls().slice(before);
+ assert.ok(later.some(c=>c.task==='summarize'),'the new session is read');
+ assert.equal(db.prepare("SELECT COUNT(*) n FROM process_extractions WHERE status='completed' AND json_extract(output_json,'$.assessment.reuse')=?").get(id).n,1,'the new task is recorded as work of the disabled workflow');
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM workflow_discoveries').get().n,workflows,'no new workflow is made for it');
+ for(const task of ['enrich_workflow','group_workflow_blocks','draw_workflow_graph','place_workflow_tasks','amend_workflow_graph'])assert.ok(!later.some(c=>c.task===task),`no ${task} call for a disabled workflow`);
  assert.equal(pendingWorkflows(),false);
  const count=calls().length;await warm();assert.equal(calls().length,count,'unchanged ticks do not repeat paid work');
+});
+test('a deleted learned workflow is not sent to the model, and the same work can be learned again as a new workflow',async()=>{
+ history();await scanSessions();await warm();
+ const db=getDb(),id=(await factory()).proposals[0].id;
+ require('../dist/factory/workflow-state').deleteWorkflow(id);
+ assert.equal((await factory()).proposals.length,0);
+ const before=calls().length;history(3);await scanSessions();await warm();
+ const later=calls().slice(before),comparisons=later.filter(c=>c.task==='compare_workflow_identity');
+ assert.ok(comparisons.length>0,'the new task is compared with the earlier tasks');
+ // The comparison carries no saved workflow: the deleted one costs no tokens there.
+ for(const row of db.prepare("SELECT source_dependencies_json d FROM process_extractions WHERE kind='comparison' AND json_extract(source_dependencies_json,'$.phase')='match' ORDER BY rowid DESC LIMIT ?").all(comparisons.length))
+  assert.equal(JSON.parse(row.d).savedWorkflows,undefined);
+ const page=await factory();assert.equal(page.proposals.length,1,'the work is learned again');assert.notEqual(page.proposals[0].id,id,'as a new workflow');
+ assert.equal(require('../dist/factory/workflow-state').workflowState(id),'deleted');
 });
 test('changing the workflow model does not automatically replay a paid task failure; explicit retries retain both attempts',async()=>{
  process.env.DRAKEN_PI_FINAL_MODEL='openai/gpt-6-luna';history(3);await scanSessions();controls({failTaskCalls:{select_workflow_candidates:[1]}});await warm();
