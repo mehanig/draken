@@ -7,7 +7,7 @@ import { LEARNING_FORMAT } from './process-store';
 export { LEARNING_FORMAT, COMPARISON_FORMAT, learningInputKey, workflowComparisonPayload, readProcessParent, saveSummaryProcess, SAVED_LOCATION_COLUMNS, savedLocationKey, previousRepository } from './process-store';
 
 export function savedWorkflowCandidates(location: string, id: string | null = null): WorkflowCandidate[] {
-  const rows = getDb().prepare(`SELECT id,display_json FROM active_workflow_discoveries
+  const rows = getDb().prepare(`SELECT id,display_json FROM known_workflow_discoveries
     WHERE json_extract(display_json,'$.location.path')=? AND (? IS NULL OR id=?) ORDER BY cursor DESC LIMIT 24`)
     .all(location, id, id) as { id: string; display_json: string }[];
   return rows.map(row => {

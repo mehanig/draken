@@ -132,3 +132,10 @@
 .factory-written label { display: grid; gap: 6px; font-weight: 800; }
 .factory-written textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .factory-written .btn { justify-self: start; }
+.factory-state-actions { margin: 24px 0 0; display: flex; gap: 8px; }
+.factory-disabled { margin: 16px 0 0; }
+.factory-disabled summary { cursor: pointer; }
+.factory-disabled ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.factory-disabled li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; }
+.factory-disabled li > span { flex: 1 1 16rem; }
+.factory-disabled li > p { flex-basis: 100%; margin: 0; }

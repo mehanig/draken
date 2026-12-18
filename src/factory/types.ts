@@ -30,6 +30,8 @@ interface FactoryProposal {
   createdAt: string;
   decision: ContractDecision | null;
   aliases?: string[];
+  /** Disabled in Factory: shown, but not offered, run or prepared. */
+  disabled?: true;
   task?: { workflow: TaskWorkflow['workflow']; limitations: string[]; reason: string; request: string; exampleCount?: number | null };
   evidence: ContractMatchInput[];
 }

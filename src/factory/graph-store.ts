@@ -26,11 +26,11 @@ const stepsOf = (task: { stages: unknown[] }) => task.stages.length;
 
 /** Workflows Factory shows, from saved display records only. A workflow needs at least one recorded step to learn from. */
 function learnable(): Proposal[] {
-  const rows = getDb().prepare('SELECT display_json FROM active_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
+  const rows = getDb().prepare('SELECT display_json FROM listed_workflow_discoveries WHERE display_json IS NOT NULL ORDER BY cursor').all() as { display_json: string }[];
   return rows.map(row => JSON.parse(row.display_json) as Proposal).filter(p => workflowOf(p) && p.evidence.some(task => task.stages.length));
 }
 /** A saved workflow's purpose, from its display record. */
-function workflowPurpose(workflowId: string): string {
+export function workflowPurpose(workflowId: string): string {
   const saved = getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
   return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
 }
@@ -38,7 +38,7 @@ function workflowPurpose(workflowId: string): string {
 const graphOf = (row: Row): WorkflowGraph => withValidSkills(JSON.parse(row.graph_json!));
 const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
 /** The workflows a saved graph calls. */
-function callsOf(id: string): string[] {
+export function callsOf(id: string): string[] {
   const row = latest(id);
   return row ? graphOf(row).blocks.filter(block => block.call).map(block => block.call!) : [];
 }
@@ -326,7 +326,7 @@ export async function prepareWorkflowGraph(id: string, owner: Owner, model: stri
 export function saveWrittenGraph(proposal: Proposal, written: { start: string; blocks: WorkflowGraph['blocks']; edges: Omit<WorkflowGraph['edges'][number], 'support'>[]; mainPath: string[] }, scripts: Record<string, string> = {}): string {
   const db = getDb();
   for (const block of written.blocks.filter(b => b.call)) {
-    if (!db.prepare('SELECT 1 FROM active_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
+    if (!db.prepare('SELECT 1 FROM listed_workflow_discoveries WHERE id=?').get(block.call)) throw new HttpError(400, `Block "${block.label}" calls a workflow that does not exist.`);
   }
   try { checkNoCircle(proposal.id, written); } catch (error) { throw new HttpError(400, (error as Error).message); }
   // No past tasks stand behind a hand-written graph, so every arrow has a count of zero.

@@ -43,7 +43,8 @@ export async function selectWorkflow(input: { request: string; discussion: { rol
   let cursor: number | undefined;
   do {
     const page = await readFactory(cursor, signal);
-    proposals.push(...page.proposals.filter(p => input.repository ? p.location.path === input.repository && workspace.repositories.includes(input.repository) : workspace.repositories.includes(p.location.path))); cursor = page.nextCursor ?? undefined;
+    // A disabled workflow is not offered.
+    proposals.push(...page.proposals.filter(p => !p.disabled).filter(p => input.repository ? p.location.path === input.repository && workspace.repositories.includes(input.repository) : workspace.repositories.includes(p.location.path))); cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);
   check();
   if (!proposals.length) return { kind: 'no_workflow', message: input.repository ? `There are no saved workflows for ${input.repository} yet.` : 'There are no saved workflows for the repositories Factory runs in yet.', closest: [] };

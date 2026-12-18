@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { addWrittenWorkflow, factory, prepareFactoryWorkflow } from '../api';
+import { addWrittenWorkflow, factory, prepareFactoryWorkflow, setWorkflowState } from '../api';
 import { requestId } from '../request-id';
 import { FactoryWorkspace, FactoryExecutionSettings, useFactoryWorkspaces } from '../components/FactoryWorkspace';
 import { WorkflowGraph } from '../components/WorkflowGraph';
@@ -16,6 +16,15 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
   const [error, setError] = useState(''), [loading, setLoading] = useState(false);
   const request = useRef<AbortController | null>(null), preparation = useRef<AbortController | null>(null);
   const [preparing, setPreparing] = useState<string | null>(null), [preparationError, setPreparationError] = useState('');
+  const [changing, setChanging] = useState<string | null>(null), [changeError, setChangeError] = useState<{ id: string; message: string } | null>(null);
+  // Disable and enable can be undone, so they ask nothing. Delete cannot, so it asks first.
+  const change = async (id: string, action: 'disable' | 'enable' | 'delete', purpose: string) => {
+    if (action === 'delete' && !window.confirm(`Delete “${purpose}”? It leaves Factory for good. The same kind of work can be learned again as a new workflow.`)) return;
+    setChanging(id); setChangeError(null);
+    try { await setWorkflowState(id, action); await load(); }
+    catch (cause) { setChangeError({ id, message: cause instanceof Error ? cause.message : 'The workflow could not be changed.' }); }
+    finally { setChanging(null); }
+  };
   const load = useCallback(async (before?: number) => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
@@ -52,11 +61,13 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
     catch (cause) { if (!controller.signal.aborted) setPreparationError(cause instanceof Error ? cause.message : 'Enrichment did not complete.'); }
     finally { if (!controller.signal.aborted) { setPreparing(null); await load(); } }
   }
-  const groups = new Map<string, { location: FactoryPage['proposals'][number]['location']; proposals: FactoryPage['proposals'] }>();
+  // In each repository: the enabled workflows, then the disabled ones under one closed line.
+  const groups = new Map<string, { location: FactoryPage['proposals'][number]['location']; proposals: FactoryPage['proposals']; disabled: FactoryPage['proposals'] }>();
   for (const proposal of data?.proposals || []) {
-    if (!groups.has(proposal.location.path)) groups.set(proposal.location.path, { location: proposal.location, proposals: [] });
-    groups.get(proposal.location.path)!.proposals.push(proposal);
+    if (!groups.has(proposal.location.path)) groups.set(proposal.location.path, { location: proposal.location, proposals: [], disabled: [] });
+    groups.get(proposal.location.path)![proposal.disabled ? 'disabled' : 'proposals'].push(proposal);
   }
+  const enabledCount = data?.proposals.filter(proposal => !proposal.disabled).length || 0;
   const go = (to: string) => (event: React.MouseEvent) => { if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return; event.preventDefault(); navigate(to); };
   const openWorkflow = (id: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${id}`; }, 0); };
   const running = workspaces.data?.runs.filter(run => run.status === 'running').length || 0;
@@ -64,7 +75,7 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
     <div className="factory-heading"><h1>Factory</h1>
       <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => { void load(); void workspaces.refresh(); }}>Refresh</button></div>
     <nav className="factory-tabs" aria-label="Factory sections">
-      <a href="/factory" onClick={go('/factory')} aria-current={tab === 'workflows' ? 'page' : undefined}>Workflows{data && <span className="factory-tab-count">{data.proposals.length}{data.nextCursor !== null ? '+' : ''}</span>}</a>
+      <a href="/factory" onClick={go('/factory')} aria-current={tab === 'workflows' ? 'page' : undefined}>Workflows{data && <span className="factory-tab-count">{enabledCount}{data.nextCursor !== null ? '+' : ''}</span>}</a>
       <a href="/factory/runs" onClick={go('/factory/runs')} aria-current={tab === 'runs' ? 'page' : undefined}>Runs{!!running && <span className="factory-tab-count is-running">{running} running</span>}</a>
     </nav>
     {tab === 'runs' ? <><FactoryExecutionSettings state={workspaces} /><FactoryRuns openWorkflow={openWorkflow} severalRepositories={(workspaces.data?.repositories.length || 0) > 1} /></> : <>
@@ -147,9 +158,22 @@ export function Factory({ tab, navigate }: { tab: 'workflows' | 'runs'; navigate
             </section>)}
             <p className="muted small">Model: {proposal.model} · Saved {new Date(proposal.createdAt).toLocaleString()}</p>
           </details>
+          <p className="factory-state-actions">
+            <button className="btn btn-secondary" type="button" disabled={changing !== null} onClick={() => void change(proposal.id, 'disable', workflow.purpose)}>Disable</button>
+            <button className="btn btn-secondary" type="button" disabled={changing !== null} onClick={() => void change(proposal.id, 'delete', workflow.purpose)}>Delete</button></p>
+          {changeError?.id === proposal.id && <p role="alert">{changeError.message}</p>}
           </div>}</details>
         </article>;
-      })}</section>)}
+      })}
+      {!!group.disabled.length && <details className="factory-disabled"><summary>Disabled ({group.disabled.length})</summary>
+        <ul>{group.disabled.map(proposal => {
+          const purpose = proposal.task?.workflow.purpose || proposal.decision?.assessment.workflow?.purpose || 'Workflow';
+          return <li key={proposal.id} id={`workflow-${proposal.id}`}><span>{purpose}</span>
+            <button className="btn btn-secondary" type="button" disabled={changing !== null} onClick={() => void change(proposal.id, 'enable', purpose)}>Enable</button>
+            <button className="btn btn-secondary" type="button" disabled={changing !== null} onClick={() => void change(proposal.id, 'delete', purpose)}>Delete</button>
+            {changeError?.id === proposal.id && <p role="alert">{changeError.message}</p>}</li>;
+        })}</ul></details>}
+      </section>)}
       {data.nextCursor !== null && <button className="btn btn-secondary" type="button" disabled={loading} onClick={() => void load(data.nextCursor!)}>Load more</button>}
     </>}
     </>}

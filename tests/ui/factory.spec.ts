@@ -357,3 +357,56 @@ test('a workflow can be added from a file: the form posts it, reports a refusal,
   expect(posted).toEqual(['not a graph', 'digraph workflow { }']);
   expect(scripts).toEqual([{}, { 'merge.mjs': 'console.log(1)\n' }]);
 });
+
+test('a workflow can be disabled, enabled and deleted: Disable moves it under Disabled, Delete asks first, and a refusal is shown', async ({ page }) => {
+  const named = (id: string, purpose: string) => ({ ...proposal, id, decision: { ...proposal.decision, assessment: { ...proposal.decision.assessment, workflow: { ...proposal.decision.assessment.workflow, purpose } } } });
+  const first = named('d'.repeat(64), 'Verify a database backup'), second = named('e'.repeat(64), 'Publish the weekly notes'), third = named('f'.repeat(64), 'Rotate the keys');
+  const state = new Map<string, 'disabled' | 'deleted'>(), asked: string[] = [], posts: string[] = [];
+  await page.route('**/api/factory', route => route.fulfill({ json: { ...empty, proposals: [first, second, third].filter(item => state.get(item.id) !== 'deleted').map(item => state.get(item.id) === 'disabled' ? { ...item, disabled: true } : item) } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { available: false, agentAvailable: false, repositories: [], maxCalls: null, parallelRuns: 12, runs: [] } }));
+  await page.route(/\/api\/factory\/[a-f0-9]{64}\/(disable|enable|delete)$/, route => {
+    const [, , , id, action] = new URL(route.request().url()).pathname.split('/'); posts.push(`${action} ${id[0]}`);
+    if (id === third.id && action === 'disable') return route.fulfill({ status: 409, json: { error: '“Outer work” runs this workflow as a block. Disable that workflow first.' } });
+    if (action === 'enable') state.delete(id); else state.set(id, action === 'disable' ? 'disabled' : 'deleted');
+    return route.fulfill({ status: 204, body: '' });
+  });
+  let answer = false;
+  page.on('dialog', dialog => { asked.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()); });
+  await page.goto('/factory');
+  const card = (id: string) => page.locator(`article#workflow-${id}`), group = page.locator('.factory-disabled'), row = (id: string) => group.locator(`li#workflow-${id}`);
+  const tab = page.getByRole('link', { name: /^Workflows/ });
+  await expect(tab).toContainText('3'); await expect(group).toHaveCount(0);
+  // The buttons are inside the opened workflow, not on the closed row.
+  await expect(card(first.id).getByRole('button', { name: 'Disable' })).toHaveCount(0);
+  await card(first.id).locator('summary').first().click();
+  // Disable asks nothing: it can be undone.
+  await card(first.id).getByRole('button', { name: 'Disable' }).click();
+  await expect(card(first.id)).toHaveCount(0); expect(asked).toEqual([]); expect(posts).toEqual(['disable d']);
+  await expect(tab).toContainText('2'); await expect(page.getByText('2 proposals')).toBeVisible();
+  // The disabled workflow is one line under a closed "Disabled" heading, with its name and two actions.
+  await expect(group.locator('summary')).toHaveText('Disabled (1)'); await expect(row(first.id)).toBeHidden();
+  await group.locator('summary').click();
+  await expect(row(first.id)).toContainText('Verify a database backup');
+  await expect(row(first.id).getByRole('button')).toHaveText(['Enable', 'Delete']);
+  // Enable puts it back among the workflows.
+  await row(first.id).getByRole('button', { name: 'Enable' }).click();
+  await expect(card(first.id)).toBeVisible(); await expect(group).toHaveCount(0); await expect(tab).toContainText('3');
+  // Delete asks first. "Cancel" sends nothing.
+  await card(second.id).locator('summary').first().click();
+  await card(second.id).getByRole('button', { name: 'Delete' }).click();
+  expect(asked).toEqual(['Delete “Publish the weekly notes”? It leaves Factory for good. The same kind of work can be learned again as a new workflow.']);
+  expect(posts).toEqual(['disable d', 'enable d']); await expect(card(second.id)).toBeVisible();
+  answer = true;
+  await card(second.id).getByRole('button', { name: 'Delete' }).click();
+  await expect(card(second.id)).toHaveCount(0); await expect(tab).toContainText('2'); expect(posts.at(-1)).toBe('delete e');
+  // A refusal is shown in that workflow, and the workflow stays.
+  await card(third.id).locator('summary').first().click();
+  await card(third.id).getByRole('button', { name: 'Disable' }).click();
+  await expect(card(third.id).getByRole('alert')).toHaveText('“Outer work” runs this workflow as a block. Disable that workflow first.');
+  await expect(card(third.id).getByRole('button', { name: 'Disable' })).toBeEnabled();
+  // A disabled workflow can be deleted from its line.
+  // The first workflow is still open from before.
+  await card(first.id).getByRole('button', { name: 'Disable' }).click();
+  await group.locator('summary').click(); await row(first.id).getByRole('button', { name: 'Delete' }).click();
+  await expect(group).toHaveCount(0); expect(posts.at(-1)).toBe('delete d');
+});
