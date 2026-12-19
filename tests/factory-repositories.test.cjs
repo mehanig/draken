@@ -143,3 +143,185 @@ test('the answer to a going run’s question is written where the run waits for 
     refused([run.id, 4, true, ''], 409, /no longer waiting/);
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
 });
+
+// One piece of work in two repositories: "Change the app" in the first calls "Release the agent" in the second.
+const release = `digraph workflow {
+  graph [label="Release the agent"]
+  start [shape=Mdiamond]
+  done [shape=Msquare]
+  build [label="Build", prompt="Build the agent."]
+  ship [label="Ship", prompt="Publish the release.", draken_external=true]
+  start -> build
+  build -> ship
+  ship -> done
+}`;
+const change = (callee, ref = '') => `digraph workflow {
+  graph [label="Change the app"]
+  start [shape=Mdiamond]
+  done [shape=Msquare]
+  act [label="Act", prompt="Change the thing and push it."]
+  agent [label="Agent", prompt="Release the agent with the new contract.", type="draken.workflow", draken_call="${callee}"${ref}]
+  pin [label="Pin", prompt="Pin the new release."]
+  start -> act
+  act -> agent
+  agent -> pin
+  pin -> done
+}`;
+const runFolder = id => path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', id);
+const saved = (id, file) => JSON.parse(fs.readFileSync(path.join(runFolder(id), file), 'utf8'));
+const report = (id, number, block, next, status = 'success') => { fs.mkdirSync(path.join(runFolder(id), 'work/agent'), { recursive: true });
+  fs.writeFileSync(path.join(runFolder(id), 'work/agent', `block-${number}-${block}.json`), JSON.stringify({ block, label: block, status, next, why: '', summary: `${block} done` })); };
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+async function twoRepositories() {
+  getDb(); const first = folder('first'), second = folder('second'), credentials = path.join(root, 'agent.env'); fs.writeFileSync(credentials, 'GH_TOKEN=second\n');
+  saveRepository({ path: first }); saveRepository({ path: second, envFile: credentials });
+  const callee = await prepared(saveWrittenWorkflow(release, {}, second).id, [{ name: 'version', label: 'Version', description: 'The version to release.', required: true }]);
+  const caller = await prepared(saveWrittenWorkflow(change(callee), {}, first).id);
+  const spawned = [], spawn = childProcess.spawn, told = [];
+  childProcess.spawn = (command, args, options) => { const child = new EventEmitter(); child.killed = false; child.kill = () => { child.killed = true; child.emit('close', null); }; spawned.push({ args, env: options.env, child }); return child; };
+  const restore = () => { childProcess.spawn = spawn; for (const { child } of spawned) child.emit('close', 0); };
+  return { first, second, credentials, callee, caller, spawned, told, restore };
+}
+
+test('a workflow that calls a workflow of another repository: the call block stays, its outside actions are allowed by the one request, and the drawing has every block', async () => {
+  const { first, second, callee, caller, spawned, restore } = await twoRepositories();
+  try {
+    const { savedGraph, loadRunGraph } = require('../dist/factory/graph-store');
+    assert.deepEqual(savedGraph(caller).outside, [{ id: 'agent__ship', label: 'Agent: Ship' }]); assert.deepEqual(savedGraph(caller).calls, { [callee]: 'Release the agent (in second)' });
+    const loaded = loadRunGraph(caller);
+    assert.deepEqual(loaded.graph.blocks.map(b => [b.id, b.call]), [['act', undefined], ['agent', callee], ['pin', undefined]]);
+    assert.deepEqual(loaded.whole.blocks.map(b => b.id), ['act', 'agent__build', 'agent__ship', 'pin']); assert.deepEqual(loaded.outside, ['agent__ship']);
+    assert.equal(loadRunGraph(callee).whole, undefined, 'a workflow without such a call has one graph');
+    const start = (requestId, allow) => workspace.startWorkspace({ requestId, ref: 'main', workflowId: caller, inputs: {}, allow }, 'token');
+    await assert.rejects(start('11111111-1111-4111-8111-111111111111', ['ship']), /Allowed outside actions must be outside-effect blocks of this workflow/);
+    const run = await start('11111111-1111-4111-8111-111111111111', ['agent__ship']);
+    const brief = saved(run.id, 'brief.json');
+    assert.deepEqual(brief.graph.blocks.map(b => b.id), ['act', 'agent', 'pin']); assert.deepEqual(brief.allow, ['agent__ship']);
+    assert.deepEqual(brief.calls, { agent: { workflowId: callee, name: 'Release the agent', repository: second, inputs: [{ name: 'version', label: 'Version', description: 'The version to release.', required: true }] } });
+    assert.deepEqual(saved(run.id, 'whole-graph.json').blocks.map(b => b.id), ['act', 'agent__build', 'agent__ship', 'pin']);
+    assert.equal(spawned[0].args[1], first);
+    // What the called workflow needs is checked before the first run starts.
+    spawned[0].child.emit('close', 0); await settle();
+    workspace.removeRepository(second);
+    await assert.rejects(start('22222222-2222-4222-8222-222222222222', []), error => error.status === 409 && error.message === `Block "Agent" runs "Release the agent" in ${second}. Add that repository in Settings → Repositories.`);
+    saveRepository({ path: second });
+    const raw = saveWrittenWorkflow(release.replace('Release the agent', 'Release the other'), {}, second).id, calling = await prepared(saveWrittenWorkflow(change(raw).replace('Change the app', 'Change it'), {}, first).id);
+    await assert.rejects(workspace.startWorkspace({ requestId: '33333333-3333-4333-8333-333333333333', ref: 'main', workflowId: calling, inputs: {} }, 'token'),
+      error => error.status === 409 && error.message === 'Block "Agent" runs "Release the other", which is not prepared yet. Prepare it in Factory first.');
+    assert.equal(spawned.length, 1);
+  } finally { restore(); }
+});
+
+test('a call block starts a run in the other repository with that repository’s credentials; its report is written where the first run waits, and both are shown as one', async () => {
+  const { first, second, credentials, callee, caller, spawned, told, restore } = await twoRepositories();
+  try {
+    const parent = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: caller, inputs: {}, allow: ['agent__ship'] }, 'token');
+    const agent = path.join(runFolder(parent.id), 'work/agent'); report(parent.id, 1, 'act', 'agent');
+    const refused = (given, status, text) => assert.throws(() => workspace.startChildRun(...given, 'token', event => told.push(event)), error => error.status === status && text.test(error.message), String(text));
+    refused(['../escape', 'agent', 2, {}, ''], 400, /Invalid run call/); refused([parent.id, 'agent', 0, {}, ''], 400, /Invalid run call/); refused([parent.id, 'agent', 101, {}, ''], 400, /Invalid run call/);
+    refused(['66666666-6666-4666-8666-666666666666', 'agent', 2, {}, ''], 409, /Only a going run can start another run/);
+    refused([parent.id, 'act', 2, {}, ''], 404, /no such call block/); refused([parent.id, 'agent__ship', 2, {}, ''], 404, /no such call block/);
+    workspace.startChildRun(parent.id, 'agent', 2, { version: '1.37.0' }, 'Pushed branch music.', 'token', event => told.push(event)); await settle();
+    assert.equal(spawned.length, 2); assert.deepEqual([spawned[1].args[1], spawned[1].args[2], spawned[1].env.DRAKEN_WORKSPACE_ENV_FILE], [second, 'main', credentials], 'the other repository, its default branch and its credentials file');
+    assert.deepEqual(told.map(event => event.kind), ['started']); const child = told[0].run;
+    assert.deepEqual([child.repository, child.workflowId, child.inputs, child.parent], [second, callee, { version: '1.37.0' }, { run: parent.id, block: 'agent' }]); assert.deepEqual(told[0].inputs, { version: '1.37.0' });
+    const brief = saved(child.id, 'brief.json');
+    assert.deepEqual(brief.allow, ['ship'], 'what the one request allowed under this call block'); assert.deepEqual(brief.parent, { run: parent.id, workflow: 'Change the app', report: 'Pushed branch music.' });
+    assert.deepEqual(saved(child.id, 'request.json').parent, { run: parent.id, block: 'agent', visit: 2 }); assert.equal(workspace.firstRun(child.id), parent.id); assert.equal(workspace.firstRun(parent.id), parent.id);
+    // The same visit starts one run, whoever asks again.
+    workspace.startChildRun(parent.id, 'agent', 2, { version: '9' }, '', 'token', event => told.push(event)); await settle(); assert.equal(spawned.length, 2);
+    const listed = (await workspace.readRuns()).runs; assert.deepEqual(listed.map(r => [r.id, r.parent?.run]).sort(), [[parent.id, undefined], [child.id, parent.id]].sort());
+    // While the other run is going, the first run's drawing shows where that run is.
+    report(child.id, 1, 'build', 'ship'); const going = await workspace.readRun(parent.id);
+    assert.deepEqual(going.graph.blocks.map(b => b.id), ['act', 'agent__build', 'agent__ship', 'pin']);
+    assert.deepEqual(going.blocks.map(b => [b.id, b.nextId]), [['act', 'agent__build']], 'the first run has no report for the call block yet');
+    assert.deepEqual(going.children.map(c => [c.id, c.block, c.workflowName, c.repository, c.status]), [[child.id, 'agent', 'Release the agent', second, 'running']]);
+    assert.deepEqual(going.calls, [{ prefix: 'agent__', name: 'Release the agent (in second)' }]);
+    // The other run ends: its report is the call block's result.
+    report(child.id, 2, 'ship', 'done'); fs.mkdirSync(path.join(runFolder(child.id), 'work'), { recursive: true });
+    fs.writeFileSync(path.join(runFolder(child.id), 'work/result.json'), JSON.stringify({ status: 'completed', detail: 'Released agent 1.37.0.', modelCalls: 4 }));
+    fs.writeFileSync(path.join(runFolder(child.id), 'work/agent/status.json'), JSON.stringify({ modelCalls: 4, costUsd: 0.5 }));
+    spawned[1].child.emit('close', 0); await settle();
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(agent, 'script-2.json'), 'utf8')), { code: 0, output: 'Released agent 1.37.0.' });
+    assert.deepEqual(told.map(event => event.kind), ['started', 'finished']); assert.equal(told[1].run.status, 'completed');
+    report(parent.id, 2, 'agent', 'pin'); report(parent.id, 3, 'pin', 'done'); fs.writeFileSync(path.join(agent, 'status.json'), JSON.stringify({ modelCalls: 6, costUsd: 0.25 }));
+    const shown = await workspace.readRun(parent.id);
+    assert.deepEqual(shown.blocks.map(b => [b.id, b.label, b.nextId, b.next]), [['act', 'act', 'agent__build', 'Agent: Build'], ['agent__build', 'Agent: Build', 'agent__ship', 'Agent: Ship'], ['agent__ship', 'Agent: Ship', 'pin', 'Pin'], ['pin', 'pin', 'done', 'Done']]);
+    assert.deepEqual(shown.children.map(c => [c.status, c.modelCalls, c.costUsd]), [['completed', 4, 0.5]]); assert.equal(shown.costUsd, 0.25, 'each run keeps its own cost');
+    const alone = await workspace.readRun(child.id); assert.deepEqual(alone.blocks.map(b => b.id), ['build', 'ship']); assert.deepEqual(alone.children, []); assert.deepEqual(alone.parent, { run: parent.id, block: 'agent' });
+  } finally { restore(); }
+});
+
+test('a run in the other repository that fails, cannot start or is cancelled fails the call block; cancelling the first run cancels it; it waits for a free run place', async () => {
+  const { second, caller, spawned, told, restore } = await twoRepositories();
+  try {
+    const parent = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: caller, inputs: {}, allow: [] }, 'token');
+    const agent = path.join(runFolder(parent.id), 'work/agent'); fs.mkdirSync(agent, { recursive: true });
+    const call = (visit, inputs) => { workspace.startChildRun(parent.id, 'agent', visit, inputs, '', 'token', event => told.push(event)); return settle(); };
+    const result = visit => JSON.parse(fs.readFileSync(path.join(agent, `script-${visit}.json`), 'utf8'));
+    // A required input without a value: nothing starts.
+    await call(2, {}); assert.equal(spawned.length, 1); assert.deepEqual(result(2), { code: 1, output: 'Provide a valid Version' }); assert.deepEqual(told, [{ kind: 'failed', reason: 'Provide a valid Version' }]);
+    // The other run ends without a result: the call block fails with how it ended.
+    await call(3, { version: '1' }); assert.equal(spawned.length, 2); assert.deepEqual(saved(told[1].run.id, 'brief.json').allow, [], 'nothing was allowed under the call block');
+    spawned[1].child.emit('close', 1); await settle(); assert.equal(result(3).code, 1); assert.match(result(3).output, /Repository checks failed|ended as/);
+    // Cancelled by a person: the same.
+    await call(4, { version: '1' }); workspace.cancelWorkspace(told.at(-1).run.id); await settle(); assert.equal(result(4).code, 1); assert.equal(told.at(-1).kind, 'finished');
+    // The first run ends while the other is going: the other is cancelled, and no result is written for a run that is gone.
+    await call(5, { version: '1' }); assert.equal(spawned.length, 4); spawned[0].child.emit('close', 0); await settle();
+    assert.equal(spawned[3].child.killed, true); assert.equal(fs.existsSync(path.join(agent, 'script-5.json')), false);
+    // One run place: the first run holds it, so the other waits, says so once, and starts nothing.
+    workspace.saveExecutionSettings({ parallelRuns: 1 }); told.length = 0;
+    const single = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'main', workflowId: caller, inputs: {}, allow: [] }, 'token');
+    workspace.startChildRun(single.id, 'agent', 2, { version: '1' }, '', 'token', event => told.push(event)); await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.deepEqual(told, [{ kind: 'waiting' }]); assert.equal(spawned.length, 5); assert.equal(spawned.at(-1).args[1] === second, false);
+    // A place is free again: it starts.
+    workspace.saveExecutionSettings({ parallelRuns: 2 }); await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.deepEqual(told.map(event => event.kind), ['waiting', 'started']); assert.equal(spawned.at(-1).args[1], second);
+  } finally { restore(); }
+});
+
+test('a call block can name the ref the other run starts from; a continued run continues the other repository’s earlier run from its changes', async () => {
+  const { first, second, callee, spawned, told, restore } = await twoRepositories();
+  try {
+    const git = (...args) => childProcess.execFileSync('git', ['-C', second, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', ...args], { encoding: 'utf8' }).trim();
+    git('commit', '-q', '--allow-empty', '-m', 'first'); git('branch', 'next'); const commit = git('rev-parse', 'HEAD');
+    const named = await prepared(saveWrittenWorkflow(change(callee, ', draken_ref="next"').replace('Change the app', 'Change the app on next'), {}, first).id);
+    const one = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: named, inputs: {}, allow: [] }, 'token');
+    fs.mkdirSync(path.join(runFolder(one.id), 'work/agent'), { recursive: true });
+    workspace.startChildRun(one.id, 'agent', 2, { version: '1' }, '', 'token', event => told.push(event)); await settle();
+    assert.equal(spawned[1].args[2], 'next'); const earlier = told[0].run;
+    // The other run ends blocked and leaves changes; so does the first run.
+    for (const [id, folderCommit] of [[earlier.id, commit], [one.id, 'f'.repeat(40)]]) { fs.mkdirSync(path.join(runFolder(id), 'work'), { recursive: true });
+      fs.writeFileSync(path.join(runFolder(id), 'work/changes.patch'), 'diff\n'); fs.writeFileSync(path.join(runFolder(id), 'work/source.json'), JSON.stringify({ commit: folderCommit }));
+      fs.writeFileSync(path.join(runFolder(id), 'work/result.json'), JSON.stringify({ status: 'blocked', detail: 'Needs a person.', modelCalls: 1 })); }
+    spawned[1].child.emit('close', 0); spawned[0].child.emit('close', 0); await settle();
+    // The person replies; the first run continues, reaches the call block again, and the other repository's run goes on from its own changes.
+    const two = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'f'.repeat(40), workflowId: named, inputs: {}, allow: [], continueFrom: one.id }, 'token');
+    fs.mkdirSync(path.join(runFolder(two.id), 'work/agent'), { recursive: true });
+    workspace.startChildRun(two.id, 'agent', 2, { version: '1' }, '', 'token', event => told.push(event)); await settle();
+    const later = told.at(-1).run; assert.equal(told.at(-1).kind, 'started'); assert.deepEqual([later.ref, later.continueFrom], [commit, earlier.id]);
+    assert.equal(fs.readFileSync(path.join(runFolder(later.id), 'continue.patch'), 'utf8'), 'diff\n');
+  } finally { restore(); }
+});
+
+test('the run’s host process asks for the other run over the API; what happens to it is told in the thread of the first run', async () => {
+  const { second, caller, spawned, restore } = await twoRepositories();
+  const server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  const post = async (url, body) => { const response = await fetch(`http://127.0.0.1:${server.address().port}/api/factory${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' }, body: JSON.stringify(body) }); return { status: response.status, data: await response.json().catch(() => null) }; };
+  try {
+    const parent = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: caller, inputs: {}, allow: [] }, 'token');
+    fs.mkdirSync(path.join(runFolder(parent.id), 'work/agent'), { recursive: true });
+    const db = getDb(), at = new Date().toISOString();
+    const thread = Number(db.prepare("INSERT INTO inbox_messages(connector,source_ref,sender,request,status,run_id,created_at,updated_at) VALUES ('manual','m1','admin','Add music.','running',?,?,?)").run(parent.id, at, at).lastInsertRowid);
+    for (const body of [{ visit: 2 }, { block: 'agent' }, { block: 'agent', visit: 'two' }]) assert.equal((await post(`/workspaces/${parent.id}/calls`, body)).status, 400);
+    assert.equal((await post(`/workspaces/${parent.id}/calls`, { block: 'missing', visit: 2, inputs: {} })).status, 404);
+    assert.equal((await post(`/workspaces/${parent.id}/calls`, { block: 'agent', visit: 2, inputs: { version: '1.37.0' }, report: 'Pushed.' })).status, 202); await settle();
+    assert.equal(spawned.length, 2); assert.equal(spawned[1].args[1], second); assert.equal(spawned[1].env.DRAKEN_FACTORY_TOKEN, 'token');
+    const events = () => db.prepare('SELECT kind,text,data_json FROM inbox_events WHERE message_id=? ORDER BY id').all(thread).map(e => [e.kind, e.text, JSON.parse(e.data_json)]);
+    const child = events()[0][2].runId;
+    assert.deepEqual(events(), [['started', `Started run ${child.slice(0, 8)} in second on main.`, { runId: child, firstRun: parent.id, inputs: { version: '1.37.0' } }]]);
+    assert.equal(saved(child, 'brief.json').parent.report, 'Pushed.');
+    spawned[1].child.emit('close', 1); await settle();
+    assert.equal(events()[1][0], 'finished'); assert.match(events()[1][1], new RegExp(`^Ended run ${child.slice(0, 8)} in second: failed\\.`)); assert.equal(db.prepare('SELECT status FROM inbox_messages WHERE id=?').get(thread).status, 'running');
+  } finally { restore(); await new Promise(resolve => server.close(resolve)); }
+});

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { getDataDir } from '../data-dir';
@@ -9,15 +10,28 @@ import { workflowState } from './workflow-state';
 import { savedEnrichment } from './enrichment';
 import { getDb } from '../db/schema';
 import { sessionPlan, workflowRequest } from '../factory-enrichment';
-import { claimFactoryExecution } from './execution-owner';
-import { loadRunGraph, recordRunRevision } from './graph-store';
+import { claimFactoryExecution, NO_FREE_PLACE } from './execution-owner';
+import { loadRunGraph, recordRunRevision, workflowRepository } from './graph-store';
+import { defaultBranch } from './git';
+import { withChildRuns } from './child-runs';
+import type { WorkflowGraph } from '../workflow-learning';
 import { parseGraphDot } from '../workflow-learning';
 import { deleteRepository, listRepositories } from './repositories';
 
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 import { config as env } from '../config';
 import { logFailure } from '../log';
-interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[]; continueFrom?: string }
+interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[]; continueFrom?: string;
+  /** Set on a run that another run started at a call block: that run, the call block and which visit of it. */
+  parent?: { run: string; block: string; visit: number } }
+/** What a run tells its starter about the run it started in another repository. */
+export type ChildEvent = { kind: 'waiting' } | { kind: 'started' | 'finished'; run: WorkspaceRun; inputs: Record<string, string> } | { kind: 'failed'; reason: string };
+/** One line per run that this run started at a call block, in the run's own folder. */
+interface ChildRecord { id: string; block: string; visit: number }
+const childRecords = (id: string): ChildRecord[] => {
+  const file = path.join(root(), id, 'children.jsonl');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as ChildRecord) : [];
+};
 const jobs = new Map<string, { cancel(): void; stopped: Promise<void> }>();
 const stopListeners = new Set<() => void>();
 /** Called after any run ends (after its own onFinished), so waiting work can start. */
@@ -72,7 +86,7 @@ function view(request: Request): WorkspaceRun {
   const accounting = read<{modelCalls: number}>(path.join(work, 'agent/status.json'));
   const session = read<{id: string}>(path.join(work, 'agent/session.json'));
   return { id: request.id, repository: repositoryOf(request), ref: request.ref, workflowId: request.workflowId, task: request.task, inputs: request.inputs, sessionId: session?.id || result?.sessionId, commit: source?.commit || '', status, detail: result?.detail || (status === 'interrupted' ? 'Cleanup is not confirmed. Inspect the workspace before another run.' : status === 'failed' ? 'Repository checks failed. See the private run log.' : ''),
-    modelCalls: result ? result.modelCalls ?? null : accounting ? accounting.modelCalls ?? null : request.workflowId || request.propose ? null : 0, createdAt: request.createdAt, stages, patchBytes: fs.existsSync(patch) ? fs.statSync(patch).size : 0, ...(request.continueFrom ? { continueFrom: request.continueFrom } : {}) };
+    modelCalls: result ? result.modelCalls ?? null : accounting ? accounting.modelCalls ?? null : request.workflowId || request.propose ? null : 0, createdAt: request.createdAt, stages, patchBytes: fs.existsSync(patch) ? fs.statSync(patch).size : 0, ...(request.continueFrom ? { continueFrom: request.continueFrom } : {}), ...(request.parent ? { parent: { run: request.parent.run, block: request.parent.block } } : {}) };
 }
 /** The folder of the repository a run was in; '' when its record does not say. */
 function repositoryOf(request: Request): string {
@@ -126,18 +140,31 @@ export async function readRun(id: string): Promise<RunDetail> {
   const cost = read<{ costUsd?: number }>(path.join(agent, 'status.json'))?.costUsd;
   // The run keeps the workflow files it used; their call blocks name the workflows whose blocks were put in their place.
   const calls: RunDetail['calls'] = [];
-  const callsIn = (file: string, prefix: string, depth: number) => {
+  const callsIn = (file: string, prefix: string, depth: number, home: string) => {
     if (depth > 8 || !fs.existsSync(file)) return;
     let parsed; try { parsed = parseGraphDot(fs.readFileSync(file, 'utf8')); } catch { return; }
     for (const block of parsed.blocks.filter(b => b.call)) {
-      calls.push({ prefix: `${prefix}${block.id}__`, name: workflowName(block.call) });
-      callsIn(path.join(root(), id, `workflow-${block.call!.slice(0, 8)}.dot`), `${prefix}${block.id}__`, depth + 1);
+      // A called workflow of another repository ran there, as a run of its own; its frame says where.
+      const folder = workflowRepository(block.call!) || home;
+      calls.push({ prefix: `${prefix}${block.id}__`, name: workflowName(block.call) + (folder !== home ? ` (in ${path.basename(folder)})` : '') });
+      callsIn(path.join(root(), id, `workflow-${block.call!.slice(0, 8)}.dot`), `${prefix}${block.id}__`, depth + 1, folder);
     }
   };
-  if (graph) callsIn(path.join(root(), id, 'workflow.dot'), '', 0);
+  if (graph) callsIn(path.join(root(), id, 'workflow.dot'), '', 0, repositoryOf(request));
   const run = view(request), progress = path.join(root(), id, 'work/progress.jsonl');
   const current = run.status === 'running' && fs.existsSync(progress) ? currentBlock(fs.readFileSync(progress, 'utf8')) : null;
-  return { ...run, workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks, current };
+  const own = { ...run, workflowName: workflowName(request.workflowId), allow: request.allow || [], costUsd: typeof cost === 'number' ? cost : null, graph, calls, blocks, current, children: [] };
+  const records = childRecords(id);
+  if (!graph || !records.length) return own;
+  // Each run this one started at a call block, read like any run (with the runs it started in turn).
+  const started: { record: ChildRecord; run: RunDetail }[] = [];
+  for (const record of records) { const child = await readRun(record.id).catch(() => null); if (child) started.push({ record, run: child }); }
+  const whole = read<WorkflowGraph>(path.join(root(), id, 'whole-graph.json'));
+  const numbers = files.map(f => Number(f.split('-')[1]));
+  return { ...own, ...withChildRuns({ graph, blocks, current, numbers }, whole, started),
+    children: started.map(({ record, run: child }) => ({ id: child.id, block: record.block, workflowName: child.workflowName, repository: child.repository, status: child.status,
+      modelCalls: child.modelCalls === null ? null : child.modelCalls + child.children.reduce((sum, c) => sum + (c.modelCalls || 0), 0),
+      costUsd: child.costUsd === null ? null : child.costUsd + child.children.reduce((sum, c) => sum + (c.costUsd || 0), 0) })) };
 }
 /** The text of a script a run's block ran: the copy the run kept, whatever the workflow's script is now. */
 export function runScript(id: string, name: string): { text: string } {
@@ -168,7 +195,9 @@ export function recordPastRunRevisions(): void {
   for (const run of requests().filter(r => r.workflowId && r.graphRevision && runsIn(r, settings.paths)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
     recordRunRevision(run.workflowId!, run.graphRevision!, run.createdAt, true);
 }
-export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void } = {}): Promise<WorkspaceRun> {
+export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void;
+  /** Set by Draken when a going run starts this one at a call block; never taken from a request body. `report` is that run's previous block's report. */
+  parent?: { run: string; block: string; visit: number; workflowName: string; report: string } } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown; allow?: unknown; continueFrom?: unknown } | null;
   if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs', 'allow', 'continueFrom'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
@@ -195,8 +224,18 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     try { execution = workflowRequest(enrichment, input.inputs); } catch (error) { throw new HttpError(400, (error as Error).message); }
     const plan = sessionPlan(discovery, execution.task, discovery.locationKey, enrichment, settings.maxCalls);
     const runGraph = loadRunGraph(proposal.id), allow = [...(input.allow as string[] | undefined) || []].sort();
-    const outside = new Set(runGraph.graph.blocks.filter(block => block.external).map(block => block.id));
+    const outside = new Set(runGraph.outside);
     if (allow.some(id => !outside.has(id))) throw new HttpError(400, 'Allowed outside actions must be outside-effect blocks of this workflow.');
+    // Call blocks left in the graph run their workflow in another repository. What the run's model is given at such a block: the workflow's inputs.
+    const calls: Record<string, { workflowId: string; name: string; repository: string; inputs: unknown }> = {};
+    for (const block of runGraph.graph.blocks.filter(b => b.call)) {
+      const folder = workflowRepository(block.call!), name = workflowName(block.call);
+      if (!settings.paths.includes(folder)) throw new HttpError(409, `Block "${block.label}" runs "${name}" in ${folder || 'a repository that is not known'}. Add that repository in Settings → Repositories.`);
+      const prepared = savedEnrichment(discoveryFromProposal(await readProposal(block.call!, options.signal || new AbortController().signal))).value;
+      if (!prepared) throw new HttpError(409, `Block "${block.label}" runs "${name}", which is not prepared yet. Prepare it in Factory first.`);
+      calls[block.id] = { workflowId: block.call!, name, repository: folder, inputs: prepared.guidance.inputs };
+    }
+    check();
     // A run that continues an earlier one starts on that run's commit with its uncommitted changes applied.
     let continued: { run: string; summary: string; patch: string } | undefined; // patch: the file with the earlier run's changes
     if (input.continueFrom) {
@@ -214,7 +253,9 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     check();
     release = claimFactoryExecution(input.requestId, settings.parallelRuns);
     fs.mkdirSync(root(), { recursive: true, mode: 0o700 }); const dir = path.join(root(), input.requestId); fs.mkdirSync(dir, { mode: 0o700 });
-    const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}) }; save(path.join(dir, 'request.json'), request);
+    const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}),
+      ...(options.parent ? { parent: { run: options.parent.run, block: options.parent.block, visit: options.parent.visit } } : {}) }; save(path.join(dir, 'request.json'), request);
+    if (runGraph.whole) save(path.join(dir, 'whole-graph.json'), runGraph.whole);
     // Copied as a file, byte for byte and whatever its size; it is never read into memory here.
     if (continued) { fs.copyFileSync(continued.patch, path.join(dir, 'continue.patch'), fs.constants.COPYFILE_EXCL); fs.chmodSync(path.join(dir, 'continue.patch'), 0o600); }
     recordRunRevision(proposal.id, runGraph.revision);
@@ -222,7 +263,8 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
     for (const script of runGraph.scripts) { const file = path.join(dir, 'scripts', script.name); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, script.text, { mode: 0o600, flag: 'wx' }); }
     const host = env.host, address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
-    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
+    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, calls, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}),
+      ...(options.parent ? { parent: { run: options.parent.run, workflow: options.parent.workflowName, report: options.parent.report } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const log = fs.openSync(path.join(dir, 'run.log'), 'wx', 0o600);
     const child = spawn(process.execPath, [entry, repository.path, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
       // The run's process gets this repository's address and credentials files; they are saved settings, not the server's environment.
@@ -235,9 +277,63 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     });
     jobs.set(request.id, { stopped, cancel: () => { cancelled = true; child.kill('SIGTERM'); } });
     if (options.onFinished) void stopped.then(() => options.onFinished!(view(request))).catch(error => logFailure('Workspace result could not be reported', { factory_run: request.id }, error));
+    // A run that ends takes the runs it started at call blocks with it.
+    void stopped.then(() => { for (const child of childRecords(request.id)) jobs.get(child.id)?.cancel(); });
     void stopped.then(() => { if (!stopping) for (const listener of stopListeners) listener(); });
     return view(request);
   } finally { release?.(); starting = false; }
+}
+/** A going run reached a call block whose workflow belongs to another repository. That workflow runs there as a run of its own:
+ * its repository's image, copy and credentials. What it may do comes from the first run's request (the allowed outside actions
+ * under this call block); `inputs` are what the first run's model wrote for it, and they allow nothing. This returns once the
+ * call is accepted; the result is written where the first run's runner waits for it, as a script's result is. */
+export function startChildRun(parentId: string, blockId: string, visit: number, inputs: unknown, report: string, token: string, tell: (event: ChildEvent) => void): void {
+  if (!validId(parentId) || !Number.isInteger(visit) || visit < 1 || visit > 100) throw new HttpError(400, 'Invalid run call.');
+  if (!jobs.has(parentId)) throw new HttpError(409, 'Only a going run can start another run.');
+  const dir = path.join(root(), parentId), parent = read<Request>(path.join(dir, 'request.json'))!;
+  const block = read<{ graph?: WorkflowGraph }>(path.join(dir, 'brief.json'))?.graph?.blocks.find(b => b.id === blockId && b.call);
+  if (!block) throw new HttpError(404, 'This run has no such call block.');
+  const file = path.join(dir, 'work/agent', `script-${visit}.json`);
+  // The same visit starts one run.
+  if (fs.existsSync(file) || childRecords(parentId).some(child => child.visit === visit)) return;
+  const answer = (code: number, output: string) => {
+    if (!jobs.has(parentId) || fs.existsSync(file)) return;
+    fs.writeFileSync(file + '.tmp', JSON.stringify({ code, output: output.slice(0, 8000) })); fs.renameSync(file + '.tmp', file);
+  };
+  const fail = (reason: string) => { answer(1, reason); tell({ kind: 'failed', reason }); };
+  // The run of this call block in the run this one continues, if it left changes: the work goes on from them.
+  let earlier: Request | undefined;
+  for (let from = parent.continueFrom, hops = 0; from && !earlier && hops < 50; hops++) {
+    const before = childRecords(from).filter(child => child.block === blockId).map(child => read<Request>(path.join(root(), child.id, 'request.json'))).filter((r): r is Request => !!r).at(-1);
+    if (before && fs.existsSync(path.join(root(), before.id, 'work/changes.patch')) && view(before).commit) earlier = before;
+    else from = read<Request>(path.join(root(), from, 'request.json'))?.continueFrom;
+  }
+  const prefix = `${blockId}__`, id = randomUUID();
+  const body = { requestId: id, workflowId: block.call, inputs, allow: (parent.allow || []).filter(allowed => allowed.startsWith(prefix)).map(allowed => allowed.slice(prefix.length)),
+    ...(earlier ? { ref: view(earlier).commit, continueFrom: earlier.id } : {}) };
+  fs.appendFileSync(path.join(dir, 'children.jsonl'), JSON.stringify({ id, block: blockId, visit } satisfies ChildRecord) + '\n', { mode: 0o600 });
+  void (async () => {
+    let waiting = false;
+    while (jobs.has(parentId) && !stopping) {
+      try {
+        const ref = body.ref || block.ref || defaultBranch(workflowRepository(block.call!));
+        const run = await startWorkspace({ ...body, ref }, token, { parent: { run: parentId, block: blockId, visit, workflowName: workflowName(parent.workflowId), report },
+          onFinished: child => { answer(child.status === 'completed' ? 0 : 1, child.detail || `The run ended as ${child.status}.`); tell({ kind: 'finished', run: child, inputs: child.inputs || {} }); } });
+        tell({ kind: 'started', run, inputs: run.inputs || {} }); return;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        if (!(error instanceof HttpError) || !['Workspace execution is busy.', NO_FREE_PLACE].includes(reason)) { fail(reason); return; }
+        // No free run place: wait for a run to end. Another start in progress ends on its own, so that is tried again after a second.
+        if (reason === NO_FREE_PLACE && !waiting) { waiting = true; tell({ kind: 'waiting' }); }
+        await new Promise<void>(resolve => { const stop = onRunStopped(() => { clearTimeout(timer); stop(); resolve(); }), timer = setTimeout(() => { stop(); resolve(); }, 1000); });
+      }
+    }
+  })().catch(error => logFailure('A run in another repository could not be started', { factory_run: parentId }, error));
+}
+/** The run a person's request started: this run, or the one that started it at a call block, and so on up. */
+export function firstRun(id: string): string {
+  for (let hops = 0; hops < 50; hops++) { const parent = validId(id) ? read<Request>(path.join(root(), id, 'request.json'))?.parent?.run : undefined; if (!parent) break; id = parent; }
+  return id;
 }
 /** Factory stops running in a repository. Refused while one of its runs is going: that run's result could no longer be read. */
 export function removeRepository(folder: unknown): void {

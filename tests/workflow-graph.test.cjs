@@ -124,6 +124,35 @@ test('a call block runs the called workflow inline and continues along its own a
  const self={...callee,blocks:[...callee.blocks.slice(0,1),{...block('audit'),call:'v'}]};
  assert.throws(()=>inlineCalls(caller,()=>self),/calls itself/);
 });
+test('a call block that is named as separate stays a call block, also inside a called workflow; the others are resolved',()=>{
+ const none={tasks:0,transitions:[],starts:{complete:{},incomplete:{}},ends:{complete:{},incomplete:{}}};
+ // "inner" is called in place; it calls "far", which is separate. "top" also calls "far" directly.
+ const far=withSupport({start:'ship',mainPath:['ship'],blocks:[block('ship',true)],edges:[edge('ship','done')]},none);
+ const inner=withSupport({start:'verify',mainPath:['verify','release'],blocks:[block('verify'),{...block('release'),call:'far'}],edges:[edge('verify','release'),edge('release','done'),edge('release','verify','optional','The release failed')]},none);
+ const top=withSupport({start:'change',mainPath:['change','check','agent','report'],blocks:[block('change'),{...block('check'),call:'inner'},{...block('agent'),call:'far',ref:'next'},block('report')],
+  edges:[edge('change','check'),edge('check','agent'),edge('agent','report'),edge('report','done')]},none);
+ const graphs={inner,far},asked=[];
+ const kept=inlineCalls(top,id=>{asked.push(id);return graphs[id];},[],call=>call.call==='far');
+ assert.deepEqual(asked,['inner'],'a separate workflow is not read');
+ assert.deepEqual(kept.blocks.map(b=>[b.id,b.call,b.ref]),[['change',undefined,undefined],['check__verify',undefined,undefined],['check__release','far',undefined],['agent','far','next'],['report',undefined,undefined]]);
+ assert.deepEqual(kept.mainPath,['change','check__verify','check__release','agent','report']);
+ assert.ok(kept.edges.some(e=>e.from==='check__release'&&e.to==='check__verify'&&e.kind==='optional'),'the kept call block keeps its arrow for a run that did not succeed');
+ // Nothing is separate: every call is resolved, and the same blocks get the names the kept call blocks lead to.
+ const whole=inlineCalls(top,id=>graphs[id]);
+ assert.deepEqual(whole.blocks.map(b=>b.id),['change','check__verify','check__release__ship','agent__ship','report']);
+ assert.equal(whole.blocks.some(b=>b.call),false);
+ const only=withSupport({start:'agent',mainPath:['agent'],blocks:[{...block('agent'),call:'far'}],edges:[edge('agent','done')]},none);
+ assert.equal(inlineCalls(only,()=>{throw Error('not read');},[],()=>true),only,'a graph with only separate calls is returned as it is');
+});
+test('a call block can name the branch or commit its workflow starts from; only a call block can',()=>{
+ const id='a'.repeat(64),dot=ref=>`digraph workflow {\n  graph [label="Release", draken_workflow="w1"]\n  start [shape=Mdiamond]\n  done [shape=Msquare]\n  agent [label="Agent", prompt="Release the agent.", type="draken.workflow", draken_call="${id}"${ref}]\n  start -> agent\n  agent -> done\n}`;
+ assert.equal(parseGraphDot(dot('')).blocks[0].ref,undefined);
+ const read=parseGraphDot(dot(', draken_ref="release/1.x"'));assert.deepEqual(read.blocks[0],{id:'agent',label:'Agent',instruction:'Release the agent.',external:false,call:id,ref:'release/1.x'});
+ const written=renderGraphDot({start:read.start,blocks:read.blocks,edges:read.edges},{label:'Release',workflowId:'w1'});
+ assert.match(written,/draken_call="a{64}", draken_ref="release\/1\.x"\]/);assert.deepEqual(parseGraphDot(written).blocks,read.blocks,'the saved file keeps it');
+ for(const bad of ['draken_ref=""','draken_ref="-x"',`draken_ref="${'r'.repeat(201)}"`])assert.throws(()=>parseGraphDot(dot(', '+bad)),/draken_ref must name a branch or commit, on a call block/,bad);
+ assert.throws(()=>parseGraphDot(dot('').replace(`, type="draken.workflow", draken_call="${id}"`,', draken_ref="main"')),/draken_ref must name a branch or commit, on a call block/);
+});
 test('calls that lead back are found: a workflow may not call one that already leads to it, and a circle is named',()=>{
  // Implement calls PR and Deploy; PR calls Advance; Advance calls Implement. Release calls PR. Deploy calls nothing.
  const calls={implement:['pr','deploy'],pr:['advance'],advance:['implement'],release:['pr'],deploy:[]},of=id=>calls[id]||[];

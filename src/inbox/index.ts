@@ -1,5 +1,6 @@
 import { HttpError } from '../errors';
-import { answerRunQuestion, readRun, readWorkspaces } from '../factory/workspace';
+import path from 'node:path';
+import { answerRunQuestion, firstRun, readRun, readWorkspaces, startChildRun } from '../factory/workspace';
 import type { RunDetail } from '../factory/workspace-types';
 import { getDb } from '../db/schema';
 import { cleanText } from '../sync/normalize';
@@ -29,21 +30,39 @@ export function reply(id: number, text: string): void {
   if (pendingAsk(message)) throw new HttpError(409, 'A run is waiting for your answer here. Approve or reject it.');
   addEvent(id, 'user', 'reply', text); pickUp(id);
 }
+const threadOf = (runId: string) => getDb().prepare('SELECT * FROM inbox_messages WHERE run_id=?').get(runId) as MessageRow | undefined;
 /** A going run reached a question block. The question goes into the run's thread, which then needs the person; a run started
  * outside the Inbox gets a thread for it. The question is the one written in the run's workflow, never the caller's: the caller
- * supplies only which block was reached and the previous block's report, shown as information. The same visit asks once. */
-export function askFromRun(run: RunDetail, blockId: string, visit: number, report: string, sender: string): number {
+ * supplies only which block was reached and the previous block's report, shown as information. The same visit asks once.
+ * A run that another run started at a call block asks in that run's thread: `first` is the run the person's request started. */
+export function askFromRun(run: RunDetail, first: RunDetail, blockId: string, visit: number, report: string, sender: string): number {
   const block = run.graph?.blocks.find(b => b.id === blockId && b.ask);
   if (!block) throw new HttpError(404, 'This run has no such question block.');
   if (run.status !== 'running') throw new HttpError(409, 'Only a running run can ask.');
-  const thread = getDb().prepare('SELECT * FROM inbox_messages WHERE run_id=?').get(run.id) as MessageRow | undefined;
-  const id = thread?.id ?? insertMessage({ connector: RUN_CONNECTOR, sourceRef: run.id, sender, title: run.workflowName, ...(run.repository ? { repository: run.repository } : {}),
-    request: `Run ${run.id.slice(0, 8)} of "${run.workflowName}" was started outside the Inbox. Its questions are answered here.` }, { id: run.id, workflowId: run.workflowId, workflowName: run.workflowName }).id;
+  const id = threadOf(first.id)?.id ?? insertMessage({ connector: RUN_CONNECTOR, sourceRef: first.id, sender, title: first.workflowName, ...(first.repository ? { repository: first.repository } : {}),
+    request: `Run ${first.id.slice(0, 8)} of "${first.workflowName}" was started outside the Inbox. Its questions are answered here.` }, { id: first.id, workflowId: first.workflowId, workflowName: first.workflowName }).id;
   if (readEvents(id).some(event => event.kind === 'question' && event.data.runId === run.id && event.data.ask?.visit === visit)) return id;
-  const text = cleanText(report, 4000);
-  addEvent(id, 'factory', 'question', `${block.ask}${text ? `\n\nThe report of the step before, as information:\n${text}` : ''}`, { runId: run.id, ask: { block: block.id, label: block.label, visit } });
+  const text = cleanText(report, 4000), other = run.id !== first.id;
+  addEvent(id, 'factory', 'question', `${other ? `From "${run.workflowName}" in ${path.basename(run.repository)}: ` : ''}${block.ask}${text ? `\n\nThe report of the step before, as information:\n${text}` : ''}`,
+    { runId: run.id, ask: { block: block.id, label: block.label, visit }, ...(other ? { firstRun: first.id } : {}) });
   setStatus(id, 'needs_reply');
   return id;
+}
+/** A going run reached a call block whose workflow belongs to another repository. Draken runs that workflow there and the first
+ * run waits for its report. What happens to that run is told in the thread of the run the person's request started. */
+export function callFromRun(runId: string, blockId: string, visit: number, inputs: unknown, report: string, token: string): void {
+  const first = firstRun(runId);
+  startChildRun(runId, blockId, visit, inputs, report, token, event => {
+    const thread = threadOf(first); if (!thread) return;
+    if (event.kind === 'waiting') addEvent(thread.id, 'factory', 'queued', 'The run in the other repository waits for a free run place. Starts automatically.', { firstRun: first });
+    else if (event.kind === 'failed') addEvent(thread.id, 'factory', 'failed', `The run in the other repository could not start: ${cleanText(event.reason, 2000)}`, { firstRun: first });
+    else {
+      const run = event.run, where = `run ${run.id.slice(0, 8)} in ${path.basename(run.repository)}`;
+      addEvent(thread.id, 'factory', event.kind, // A completed run's report is the call block's result, shown in the first run; only a run that did not complete says why here.
+        event.kind === 'started' ? `Started ${where} on ${run.ref}.` : `Ended ${where}: ${run.status}.${run.status !== 'completed' && run.detail ? ` ${cleanText(run.detail, 4000)}` : ''}`,
+        { runId: run.id, firstRun: first, ...(event.kind === 'started' ? { inputs: event.inputs } : { status: run.status }) });
+    }
+  });
 }
 /** The person's answer to the question a run waits at: approved lets the run go on and gives it the note; rejected stops it. */
 export function answer(id: number, approved: boolean, note: string): void {

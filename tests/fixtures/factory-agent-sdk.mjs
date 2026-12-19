@@ -28,7 +28,9 @@ export async function createAgentSession(options){
  const bash=command=>execFileSync('bash',['-c',command],{cwd:options.cwd,stdio:'pipe'});
  const session={messages:[],providerCalls:0,agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
  prompt:async text=>{
-  const first=++prompts===1,current=JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
+  // At a call block that runs in another repository the runner asks for that workflow's inputs, not for work on a block.
+  const asked=text.includes('\nIts inputs:\n')?JSON.parse(text.slice(text.indexOf('\nIts inputs:\n')+13)):null;
+  const first=++prompts===1,current=asked?null:JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
   if(process.env.FIXTURE_PROMPT_LOG)fs.appendFileSync(process.env.FIXTURE_PROMPT_LOG,JSON.stringify(text)+'\n');
   if(!options.resourceLoader.getSystemPrompt().includes('normal Docker bridge network access'))throw Error('Agent was not told normal networking is available');
   if(active.join(',')!=='read,write,edit,bash'||first!==text.includes('factory-workflow-enrichment-v4'))throw Error('Only the first block carries the saved enrichment');
@@ -61,8 +63,8 @@ export async function createAgentSession(options){
     await new Promise((_resolve,reject)=>{const timer=setTimeout(()=>reject(Error('The long command was never cancelled')),240000);controller.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(Error('Aborted'));},{once:true});});
    }
    // Answers like a model following the main way on, without a reason.
-   const next=current.next.find(o=>o.kind==='main').block;
-   answer=JSON.stringify(blocked?{status:'fail',next,summary:'Missing workflow credential'}:{status:'success',next,summary:`Fixture finished ${current.block.label}`});
+   const next=asked?'':(current.next.find(o=>o.kind==='main')||current.next[0]).block;
+   answer=asked?JSON.stringify({inputs:Object.fromEntries(asked.map(input=>[input.name,`fixture ${input.name}`]))}):JSON.stringify(blocked?{status:'fail',next,summary:'Missing workflow credential'}:{status:'success',next,summary:`Fixture finished ${current.block.label}`});
    const scripted=process.env.FIXTURE_BLOCK_ANSWERS&&JSON.parse(process.env.FIXTURE_BLOCK_ANSWERS)[prompts-1];if(scripted!==undefined)answer=typeof scripted==='string'?scripted:JSON.stringify(scripted);
   const message={role:'assistant',stopReason:'stop',usage:{input:10,output:2,cacheRead:0,cacheWrite:0,cost:{total:0.001}}};session.messages.push(message);
   for(const listener of listeners)listener({type:'message_end',message});

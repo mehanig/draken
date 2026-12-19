@@ -147,7 +147,8 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
   };
   const openWorkflow = (workflow: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${workflow}`; }, 0); };
   if (!thread) return error ? <p role="alert">{error}</p> : <p role="status" className="muted">Loading…</p>;
-  const lastStartedIndex = thread.events.map(event => event.kind).lastIndexOf('started');
+  // A run that the message's run started in another repository is shown inside that run, not as a run of its own here.
+  const lastStartedIndex = thread.events.map(event => event.kind === 'started' && !event.data.firstRun).lastIndexOf(true);
   return <article className="inbox-thread">
     <header className="inbox-thread-head">
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
@@ -189,9 +190,10 @@ function Entry({ event, showOutsideActions, openWorkflow }: { event: InboxEvent;
         {showOutsideActions && <p className="muted small">{data.allow?.length ? `Allowed: ${data.allow.join(', ')}` : 'No outside actions allowed'}</p>}
         {data.inputs && !!Object.keys(data.inputs).length && <dl className="factory-run-inputs">{Object.entries(data.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
       </>}
+      {event.kind === 'started' && data.firstRun && data.inputs && !!Object.keys(data.inputs).length && <dl className="factory-run-inputs">{Object.entries(data.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
       {event.kind === 'no_workflow' && (data.closest?.length || data.workflowId) && <p className="small">{data.workflowId ? <button className="text-button" type="button" onClick={() => openWorkflow(data.workflowId!)}>Open workflow</button>
         : <>Closest: {data.closest!.map((workflow, i) => <span key={workflow.id}>{i ? '; ' : ''}<button className="text-button" type="button" onClick={() => openWorkflow(workflow.id)}>{workflow.name}</button></span>)}</>}</p>}
-      {event.kind === 'started' && data.runId && <RunView id={data.runId} openWorkflow={openWorkflow} />}
+      {event.kind === 'started' && data.runId && !data.firstRun && <RunView id={data.runId} openWorkflow={openWorkflow} />}
       <p className="inbox-event-time">{when(event.createdAt)}{event.costUsd !== null ? ` · $${event.costUsd.toFixed(2)}` : ''}</p>
     </div>
   </li>;

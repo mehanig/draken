@@ -34,6 +34,11 @@ export function workflowPurpose(workflowId: string): string {
   const saved = getDb().prepare('SELECT display_json FROM workflow_discoveries WHERE id=?').get(workflowId) as { display_json: string | null } | undefined;
   return (saved?.display_json && workflowOf(JSON.parse(saved.display_json))?.purpose) || 'Saved workflow';
 }
+/** The folder of the repository a saved workflow belongs to; '' when its record does not say. */
+export function workflowRepository(workflowId: string): string {
+  const saved = getDb().prepare("SELECT json_extract(display_json,'$.location.path') path FROM workflow_discoveries WHERE id=?").get(workflowId) as { path: string | null } | undefined;
+  return saved?.path || '';
+}
 /** A saved row's graph, as every reader uses it. */
 const graphOf = (row: Row): WorkflowGraph => withValidSkills(JSON.parse(row.graph_json!));
 const latest = (id: string) => getDb().prepare("SELECT * FROM workflow_graphs WHERE workflow_id=? AND status='completed' ORDER BY id DESC LIMIT 1").get(id) as Row | undefined;
@@ -372,7 +377,9 @@ export function savedGraph(id: string): SavedGraph | undefined {
   const loop = callLoop(id);
   try { if (loop) throw Error(); outside = inlineCalls(value, callee => graphOf(latest(callee)!)).blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
   catch { outside = value.blocks.filter(b => b.external).map(b => ({ id: b.id, label: b.label })); }
-  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, workflowPurpose(b.call!)]));
+  // A called workflow of another repository is named with that repository: it runs there, as a run of its own.
+  const home = workflowRepository(id), elsewhere = (callee: string) => { const folder = workflowRepository(callee); return folder && folder !== home ? ` (in ${path.basename(folder)})` : ''; };
+  const calls = Object.fromEntries(value.blocks.filter(b => b.call).map(b => [b.call!, workflowPurpose(b.call!) + elsewhere(b.call!)]));
   return { status: 'ready', value, path: row.path!, revision: row.revision!, outside, calls, change: row.reason || '', updating: busy || rebuilding,
     ...(loop ? { loop: loop.map(workflowPurpose) } : {}),
     ...(() => {
@@ -385,10 +392,14 @@ export function savedGraph(id: string): SavedGraph | undefined {
 }
 
 /** Run start: the current file (hand edits checked and saved as a revision) with called workflows resolved, plus the file texts to keep with the run.
- * Script blocks then name their script as <first 8 of the workflow ID>/<file>, which is where the run keeps its text. */
-export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: string; files: { workflowId: string; text: string }[]; scripts: { name: string; text: string }[] } {
+ * Script blocks then name their script as <first 8 of the workflow ID>/<file>, which is where the run keeps its text.
+ * A called workflow of another repository is not resolved: its call block stays in `graph`, and the run starts a run of its own for it there.
+ * `outside` names every outside action the request can allow, those of such runs included (as <call block>__<block>).
+ * `whole` is the graph with every call resolved, for the drawing; it is set only when a call block stayed. */
+export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: string; files: { workflowId: string; text: string }[]; scripts: { name: string; text: string }[]; outside: string[]; whole?: WorkflowGraph } {
   const files: { workflowId: string; text: string }[] = [], scripts: { name: string; text: string }[] = [];
-  const load = (workflowId: string): WorkflowGraph => {
+  const home = workflowRepository(id);
+  const load = (workflowId: string, keepScripts = true): WorkflowGraph => {
     const saved = latest(workflowId);
     if (!saved) throw new HttpError(409, workflowId === id ? 'Workflow blocks are not learned yet. Wait for preparation, or use Retry if it failed.' : 'A workflow this one calls has no learned blocks yet.');
     const row = reconcile(saved);
@@ -397,7 +408,7 @@ export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: stri
     return { ...graph, blocks: graph.blocks.map(block => {
       if (!block.script) return block;
       const name = `${workflowId.slice(0, 8)}/${block.script}`, file = path.join(scriptFolder(row.path!), block.script);
-      if (!scripts.some(s => s.name === name)) {
+      if (keepScripts && !scripts.some(s => s.name === name)) {
         try { scripts.push({ name, text: fs.readFileSync(file, 'utf8') }); } catch { throw new HttpError(409, `Block "${block.label}" runs a script that is missing: ${file}`); }
       }
       return { ...block, script: name };
@@ -405,6 +416,11 @@ export function loadRunGraph(id: string): { graph: WorkflowGraph; revision: stri
   };
   const own = load(id);
   let graph: WorkflowGraph;
-  try { graph = inlineCalls(own, load, [id]); } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(409, (error as Error).message); }
-  return { graph, revision: latest(id)!.revision!, files, scripts };
+  let whole: WorkflowGraph | undefined;
+  try {
+    graph = inlineCalls(own, load, [id], call => workflowRepository(call.call!) !== home);
+    // The scripts of a run in another repository are kept by that run, not by this one.
+    if (graph.blocks.some(block => block.call)) whole = inlineCalls(own, callee => load(callee, false), [id]);
+  } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(409, (error as Error).message); }
+  return { graph, revision: latest(id)!.revision!, files, scripts, outside: (whole || graph).blocks.filter(block => block.external).map(block => block.id), ...(whole ? { whole } : {}) };
 }

@@ -39,7 +39,10 @@ export interface InboxEvent {
     /** The earlier run of this message whose changes the next run starts from. */
     continueFrom?: string;
     /** On a question from a run (`runId`): the question block that waits for an answer, and which visit of it. On the reply to it: what was decided. */
-    ask?: { block: string; label: string; visit: number }; approved?: boolean };
+    ask?: { block: string; label: string; visit: number }; approved?: boolean;
+    /** On an entry about a run that the message's run started in another repository at a call block (`runId`): the message's run.
+     * Such a run's `queued`, `started`, `finished` and `failed` entries say what happened to it; the thread's state follows the message's run. */
+    firstRun?: string };
 }
 export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   /** What the connector knew that the work may need; shown with the request, never treated as the request. */

@@ -29,7 +29,7 @@ async function fakeInbox(page: Page) {
     return route.fulfill({ status: 201, json: { id: 1 } });
   });
   await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId,
-    workflowName: 'Implement a change', modelCalls: 4, stages: [], patchBytes: 0, allow: [], costUsd: 0.4, graph, calls: [],
+    workflowName: 'Implement a change', modelCalls: 4, stages: [], patchBytes: 0, allow: [], costUsd: 0.4, graph, children: [], calls: [],
     blocks: [{ id: 'change', label: 'Make the change', status: 'success', nextId: 'check', next: 'Run checks', why: '', summary: 'Export added.' }] } }));
   return state;
 }
@@ -154,7 +154,7 @@ for (const width of [1600, 390]) for (const allow of [[], ['push', 'create PR']]
     state.items = [message]; state.threads.set(1, threadData);
     await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: {
       id: runId, status: 'running', detail: '', workflowId, modelCalls: 0, costUsd: 0, allow,
-      stages: [], blocks: [], patchBytes: 0, graph, calls: [],
+      stages: [], blocks: [], patchBytes: 0, graph, children: [], calls: [],
     } }));
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/inbox/1');
@@ -231,7 +231,7 @@ test('a run that waits at a question block shows the question under its graph; A
   const state = await fakeInbox(page), answers: unknown[] = [];
   const asking = { ...graph, mainPath: ['change', 'confirm', 'check'], blocks: [graph.blocks[0], { id: 'confirm', label: 'Confirm the merge', instruction: 'Asks whether it may be merged.', external: false, ask: 'May it be merged?' }, graph.blocks[1]],
     edges: [{ from: 'change', to: 'confirm', kind: 'main', when: '', support: 0 }, { from: 'confirm', to: 'check', kind: 'main', when: '', support: 0 }, graph.edges[1]] };
-  const run = { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId, workflowName: 'Implement a change', modelCalls: 2, stages: [], patchBytes: 0, allow: [], costUsd: 0.2, graph: asking, calls: [],
+  const run = { id: runId, ref: 'master', commit: 'c'.repeat(40), status: 'running', detail: '', createdAt: at(5), workflowId, workflowName: 'Implement a change', modelCalls: 2, stages: [], patchBytes: 0, allow: [], costUsd: 0.2, graph: asking, children: [], calls: [],
     blocks: [{ id: 'change', label: 'Make the change', status: 'success', nextId: 'confirm', next: 'Confirm the merge', why: '', summary: 'Export added.' }],
     current: { id: 'confirm', label: 'Confirm the merge', startedAt: at(2), tool: null, action: null, actionAt: null, asking: true } as any };
   await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: run }));

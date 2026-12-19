@@ -15,4 +15,7 @@ module.exports={
   edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
  withAsk:()=>({start:'look',tasks:0,mainPath:['look','follow_up','report'],blocks:[block('look','Look'),{...block('follow_up','Confirm the release'),ask:'May the new version be released?'},block('report','Report')],
   edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
+ // look (model) > release (a run of another workflow in another repository) > report (model); `retry` adds an arrow for a run that did not succeed
+ withCall:(retry=false)=>({start:'look',tasks:0,mainPath:['look','release','report'],blocks:[block('look','Look'),{...block('release','Release the agent'),call:'c'.repeat(64)},block('report','Report')],
+  edges:[edge('look','release'),edge('release','report'),edge('report','done'),...(retry?[edge('release','look','optional','The release failed for a reason this repository can repair')]:[])]}),
 };
