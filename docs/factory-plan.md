@@ -189,3 +189,84 @@ If the answer reveals a design change, ask before implementing it. Do not write 
 Unit tests, simulated SDK tests and Docker smoke tests establish their specific mechanics, not model-driven task completion. Before calling an endpoint supported end to end, demonstrate it with a real agent run against an explicitly authorized test target. Use disposable/test repositories or publication targets where appropriate; do not publish a real package just to satisfy a test without authorization. Report what was actually tested and what remains untested. Check callers and unused code, and remove obsolete paths rather than keeping parallel implementations.
 
 **Success criterion:** a newly learned workflow can include ordinary engineering actions without Factory needing new action-specific code, and execution either reaches its authorized endpoint with evidence or reports the actual blocker.
+
+## 10. Proposal: one piece of work in several repositories
+
+**Status: proposed, not built.** Sections 1 to 9 describe Draken as it is. Nothing in them changes until this proposal is accepted, and each rule below can still change.
+
+### The problem
+
+A piece of work can need more than one repository. The Music layer of GifGun Online is the example: the change was made in `gifgun-online`, then the native Agent was released from `gifgun-online-agent` with two files that the first change had generated, then `gifgun-online` pinned that release and merged. One request, two repositories, a fixed order.
+
+Draken cannot express this today. A run belongs to one repository. A call block runs another workflow in the same session, so in the same container and repository. A start block sends an Inbox message and does not wait; the work it starts is a separate thread. Three repositories would be three threads that look unrelated.
+
+### The two things to keep apart
+
+- **How the work runs.** For each repository on its own: its container from its own `.draken/environment.json`, its copy, its credentials file, its identity. One container for two repositories would need both toolchains and both sets of credentials, and tools that read one token would use the wrong one.
+- **How the work is grouped and shown.** As one thing: one request, one thread, one graph, one result.
+
+### The proposal: a call block that runs in another repository
+
+A call block names another saved workflow (`type="draken.workflow"`, `draken_call="<workflow id>"`). No new syntax is needed. What changes is what happens when the called workflow belongs to another repository:
+
+- **Same repository (as today):** the called workflow's blocks take the call block's place in the same session.
+- **Another repository (new):** the called workflow runs as a **child run** in its own repository. The run that reached the call block is its **parent**.
+
+The mechanism is the one that script, start and question blocks already use: the runner in the container writes a request and waits for a result file, and the host does the work. For a call into another repository the host starts the child run and writes the child's report when the child ends. No model is asked for the call block itself.
+
+### Rules
+
+1. **One thread.** The child's start, its questions and its end are entries of the parent's thread. No Inbox message is sent and no workflow is chosen for the child: the call block names it.
+2. **One graph.** Factory draws the call block with the name of the called workflow and of its repository. A run's drawing shows the child's blocks under the call block, as it frames the blocks of a call today.
+3. **The parent waits.** It keeps its container, its session and one run place, as a run does at a question block, and nothing times out. The child takes a run place of its own. When no place is free the child waits for one.
+4. **What the child gets.** The call block's instruction as its task, the parent's run inputs, and the report of the parent's previous block. It starts from the default branch of its repository unless the call block names a ref.
+5. **What comes back.** The child's final report becomes the result of the call block. The parent's next block gets it as it gets a script's output today.
+6. **No shared files.** The child sees its own repository and the network, not the parent's container. Work passes between repositories the way it passed by hand: a pushed branch, a pull request, a release. A parent whose child needs its changes must push them before the call block.
+7. **Permissions come from the one request.** The outside actions of the child's workflow are listed with the parent's, under the call block, as the outside actions of a call are today. The request that started the parent allows or does not allow each one. The child cannot do more than that request allows, and nothing the parent's model writes can widen it.
+8. **Inputs are asked once.** The inputs of the child's workflow are part of the inputs of the parent, so the one request supplies them before anything starts.
+9. **Each repository uses its own credentials.** The child runs with the credentials files of its repository, not the parent's.
+10. **A child can ask a person.** A question block in the child is an entry of the same thread. The parent goes on waiting.
+11. **When the child does not succeed.** A child that ends blocked, failed or cancelled makes the call block fail. The parent then ends as blocked, with the child's reason, and both keep their changes. A reply in the thread continues the parent as today; when it reaches the same call block again, the child continues its own earlier run.
+12. **Cancel.** Cancelling the parent cancels its children. Cancelling a child makes the call block fail (rule 11).
+13. **Restart.** Waiting does not survive a server restart, as with question blocks. Parent and child end and the thread records it.
+14. **No circles.** The check that calls never go in a circle covers calls between repositories. A child can call again, in the same repository or another.
+15. **Accounting.** Each run records its own model calls and cost. The thread and the Runs page show the parent with its children and their totals.
+16. **Runs page.** A child is shown under its parent, with its repository's name, and opens like any run.
+
+Start blocks do not change. They remain the way to begin work that is separate: work that should not be waited for, or that should not stop this run when it fails.
+
+### Where such a workflow lives
+
+A workflow still belongs to one repository: the one where the work begins and ends. For the Music layer that is `gifgun-online`, with one call into `gifgun-online-agent`.
+
+Work that has no such repository (for example "update the same dependency in three repositories") needs a home in one of them. A workflow that belongs to no repository is not proposed.
+
+### Not in the first version
+
+- **Several children at the same time.** A workflow graph follows one path, one block after the other. Running three children at once needs arrows that split and join, which the graph format, the runner, the drawing and the block reports do not have. The first version runs children one after the other. Children at the same time are a second proposal.
+- **Learning the call.** Learning builds each task inside one repository and does not see that work in one repository led to work in another. To learn a call into another repository it must notice that hand-off: in one session, a task in the first repository stops, a task in the second starts from its result, and the first then continues. The proposal for learning is to add the call block only when the same hand-off is seen in at least two tasks, the rule that already applies to workflows. Until then a person writes the call block, in a hand-written workflow or in a learned workflow's file.
+- **A parent without a container while it waits.** The parent's session is in its container, so the container stays. Its memory limit is a limit, not a reservation, and a waiting container uses little.
+
+### Open questions
+
+1. **Inputs (rule 8).** Is it right that the one request must supply the child's inputs at the start? The other choice is that the parent's model fills them when it reaches the call block; then a model writes the child's task, which rule 7 avoids.
+2. **Failure (rule 11).** Should a failed child always stop the parent, or may the call block have an optional arrow for "the child did not succeed", as a call block can have today for a retry?
+3. **The ref of the child (rule 4).** Is the default branch the right start, or should the call block have to name the ref?
+4. **A home for work without one.** Is "choose one of the repositories" acceptable, or is a workflow without a repository needed?
+5. **Run places (rule 3).** A parent and one child use two places. Is that acceptable, or should a waiting parent not count?
+
+### What has to exist before the first real use
+
+- `gifgun-online-agent` saved in Settings → Repositories, with a `.draken/environment.json` (a Rust image and its checks) and a credentials file with its own GitHub identity.
+- A workflow in that repository for "apply a generated contract and release the Agent".
+- The call block in the `gifgun-online` workflow, written by hand.
+
+### Evidence that would show it works
+
+| Case | Required result |
+|---|---|
+| A change in one repository that needs a release from another | One thread. The parent opens its pull request and pushes; the child runs in the second repository with that repository's image and identity, and its report names the release; the parent continues with that report and reaches its endpoint |
+| The child asks a person | The question is in the parent's thread; the answer continues the child, and then the parent |
+| The child is blocked | The parent ends as blocked with the child's reason; both keep their changes; a reply continues both |
+| The request does not allow an outside action of the child | The child stops at that block and says which action was not allowed; nothing was published |
+| Cancel in the thread | Parent and child stop; no container is left |
