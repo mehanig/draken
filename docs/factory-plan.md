@@ -212,21 +212,21 @@ A call block names another saved workflow (`type="draken.workflow"`, `draken_cal
 - **Same repository (as today):** the called workflow's blocks take the call block's place in the same session.
 - **Another repository (new):** the called workflow runs as a **child run** in its own repository. The run that reached the call block is its **parent**.
 
-The mechanism is the one that script, start and question blocks already use: the runner in the container writes a request and waits for a result file, and the host does the work. For a call into another repository the host starts the child run and writes the child's report when the child ends. No model is asked for the call block itself.
+The mechanism is the one that script, start and question blocks already use: the runner in the container writes a request and waits for a result file, and the host does the work. For a call into another repository the host starts the child run and writes the child's report when the child ends. The parent's model is asked one thing at the call block: the values of the child's inputs (rule 8).
 
 ### Rules
 
 1. **One thread.** The child's start, its questions and its end are entries of the parent's thread. No Inbox message is sent and no workflow is chosen for the child: the call block names it.
 2. **One graph.** Factory draws the call block with the name of the called workflow and of its repository. A run's drawing shows the child's blocks under the call block, as it frames the blocks of a call today.
 3. **The parent waits.** It keeps its container, its session and one run place, as a run does at a question block, and nothing times out. The child takes a run place of its own. When no place is free the child waits for one.
-4. **What the child gets.** The call block's instruction as its task, the parent's run inputs, and the report of the parent's previous block. It starts from the default branch of its repository unless the call block names a ref.
+4. **What the child gets.** The values of its workflow's inputs (rule 8) and the report of the parent's previous block. It starts from the default branch of its repository. A call block can name another ref.
 5. **What comes back.** The child's final report becomes the result of the call block. The parent's next block gets it as it gets a script's output today.
 6. **No shared files.** The child sees its own repository and the network, not the parent's container. Work passes between repositories the way it passed by hand: a pushed branch, a pull request, a release. A parent whose child needs its changes must push them before the call block.
-7. **Permissions come from the one request.** The outside actions of the child's workflow are listed with the parent's, under the call block, as the outside actions of a call are today. The request that started the parent allows or does not allow each one. The child cannot do more than that request allows, and nothing the parent's model writes can widen it.
-8. **Inputs are asked once.** The inputs of the child's workflow are part of the inputs of the parent, so the one request supplies them before anything starts.
+7. **Permissions come from the one request.** The outside actions of the child's workflow are listed with the parent's, under the call block, as the outside actions of a call are today. The request that started the parent allows or does not allow each one, before anything runs. The child cannot do more than that request allows. The inputs that the parent's model writes for the child (rule 8) say what to do, never what is allowed: no text in them allows an outside action.
+8. **The parent's model writes the child's inputs.** What a child needs is often not known when the request is made: a branch name, a version, the files that the parent's work produced. When the parent reaches the call block, its model gets the child workflow's inputs, each with its name and description, and answers with their values, from the request and from the work done so far. Draken checks that each required input has a value and starts the child with them. A model that cannot give a required input says why, and the call block fails (rule 11). The values are shown in the thread with the child's start.
 9. **Each repository uses its own credentials.** The child runs with the credentials files of its repository, not the parent's.
 10. **A child can ask a person.** A question block in the child is an entry of the same thread. The parent goes on waiting.
-11. **When the child does not succeed.** A child that ends blocked, failed or cancelled makes the call block fail. The parent then ends as blocked, with the child's reason, and both keep their changes. A reply in the thread continues the parent as today; when it reaches the same call block again, the child continues its own earlier run.
+11. **When the child does not succeed.** A child that ends blocked, failed or cancelled makes the call block fail. A call block can have an optional arrow for that case, with its condition written in the workflow (for example back to an earlier block, or to a block that reports the state); the parent's model gets the child's reason and chooses it as it chooses any optional arrow. Without such an arrow the parent ends as blocked with the child's reason. Both keep their changes. A reply in the thread continues the parent as today; when it reaches the same call block again, the child continues its own earlier run.
 12. **Cancel.** Cancelling the parent cancels its children. Cancelling a child makes the call block fail (rule 11).
 13. **Restart.** Waiting does not survive a server restart, as with question blocks. Parent and child end and the thread records it.
 14. **No circles.** The check that calls never go in a circle covers calls between repositories. A child can call again, in the same repository or another.
@@ -247,13 +247,13 @@ Work that has no such repository (for example "update the same dependency in thr
 - **Learning the call.** Learning builds each task inside one repository and does not see that work in one repository led to work in another. To learn a call into another repository it must notice that hand-off: in one session, a task in the first repository stops, a task in the second starts from its result, and the first then continues. The proposal for learning is to add the call block only when the same hand-off is seen in at least two tasks, the rule that already applies to workflows. Until then a person writes the call block, in a hand-written workflow or in a learned workflow's file.
 - **A parent without a container while it waits.** The parent's session is in its container, so the container stays. Its memory limit is a limit, not a reservation, and a waiting container uses little.
 
-### Open questions
+### Decisions of the owner
 
-1. **Inputs (rule 8).** Is it right that the one request must supply the child's inputs at the start? The other choice is that the parent's model fills them when it reaches the call block; then a model writes the child's task, which rule 7 avoids.
-2. **Failure (rule 11).** Should a failed child always stop the parent, or may the call block have an optional arrow for "the child did not succeed", as a call block can have today for a retry?
-3. **The ref of the child (rule 4).** Is the default branch the right start, or should the call block have to name the ref?
-4. **A home for work without one.** Is "choose one of the repositories" acceptable, or is a workflow without a repository needed?
-5. **Run places (rule 3).** A parent and one child use two places. Is that acceptable, or should a waiting parent not count?
+1. **Inputs.** The parent's model writes the child's inputs at the call block (rule 8). Setting them correctly in the first request is too hard. Permissions stay with the request (rule 7).
+2. **Failure.** A call block can have an optional arrow for a child that did not succeed (rule 11).
+3. **The ref of the child.** The default branch, unless the call block names another (rule 4).
+4. **A home for work without one.** One of the repositories is chosen. No workflow without a repository.
+5. **Run places.** A waiting parent and its child each use one (rule 3).
 
 ### What has to exist before the first real use
 
@@ -268,5 +268,6 @@ Work that has no such repository (for example "update the same dependency in thr
 | A change in one repository that needs a release from another | One thread. The parent opens its pull request and pushes; the child runs in the second repository with that repository's image and identity, and its report names the release; the parent continues with that report and reaches its endpoint |
 | The child asks a person | The question is in the parent's thread; the answer continues the child, and then the parent |
 | The child is blocked | The parent ends as blocked with the child's reason; both keep their changes; a reply continues both |
+| The parent's model cannot give a required input of the child | The call block fails with the model's reason; no child starts |
 | The request does not allow an outside action of the child | The child stops at that block and says which action was not allowed; nothing was published |
 | Cancel in the thread | Parent and child stop; no container is left |
