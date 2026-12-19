@@ -197,7 +197,9 @@ export function recordPastRunRevisions(): void {
 }
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void;
   /** Set by Draken when a going run starts this one at a call block; never taken from a request body. `report` is that run's previous block's report. */
-  parent?: { run: string; block: string; visit: number; workflowName: string; report: string } } = {}): Promise<WorkspaceRun> {
+  parent?: { run: string; block: string; visit: number; workflowName: string; report: string;
+    /** The Docker volume with that run's files; this run gets it as a folder it can read and cannot change. */
+    volume: string } } = {}): Promise<WorkspaceRun> {
   const check = () => { options.signal?.throwIfAborted(); options.checkCurrent?.(); };
   const input = body as { requestId?: unknown; ref?: unknown; workflowId?: unknown; inputs?: unknown; allow?: unknown; continueFrom?: unknown } | null;
   if (!input || !validId(input.requestId) || typeof input.ref !== 'string' || !input.ref || input.ref.startsWith('-') || input.ref.length > 200 || /[\0\r\n]/.test(input.ref) || Object.keys(input).some(key => !['requestId', 'ref', 'workflowId', 'inputs', 'allow', 'continueFrom'].includes(key))) throw new HttpError(400, 'Provide a commit or branch and a run request ID.');
@@ -269,7 +271,8 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const child = spawn(process.execPath, [entry, repository.path, input.ref, path.join(dir, 'work'), path.join(dir, 'brief.json')], { cwd: path.resolve(__dirname, '../..'),
       // The run's process gets this repository's address and credentials files; they are saved settings, not the server's environment.
       env: { ...process.env, DRAKEN_WORKSPACE_LOCATION_KEY: request.location, DRAKEN_FACTORY_TOKEN: token,
-        DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile }, stdio: ['ignore', log, log] }); fs.closeSync(log);
+        DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,
+        DRAKEN_WORKSPACE_CALLER_VOLUME: options.parent?.volume || '' }, stdio: ['ignore', log, log] }); fs.closeSync(log);
     let cancelled = false; const releaseRun = release; release = undefined;
     const stopped = new Promise<void>(resolve => {
       const done = (code: number | null) => { try { if (!fs.existsSync(path.join(dir, 'exit.json'))) save(path.join(dir, 'exit.json'), { code, cancelled }); } catch (error) { logFailure('Workspace exit could not be recorded', { factory_run: request.id }, error); } jobs.delete(request.id); releaseRun?.(); resolve(); };
@@ -308,6 +311,9 @@ export function startChildRun(parentId: string, blockId: string, visit: number, 
     if (before && fs.existsSync(path.join(root(), before.id, 'work/changes.patch')) && view(before).commit) earlier = before;
     else from = read<Request>(path.join(root(), from, 'request.json'))?.continueFrom;
   }
+  // The files of the run that calls: its container's volume. The other run reads them; credentials are not in it (they are the container's environment).
+  const volume = read<{ volume: string }>(path.join(dir, 'work/resources.json'))?.volume;
+  if (!volume) throw new HttpError(409, 'The run has no files yet.');
   const prefix = `${blockId}__`, id = randomUUID();
   const body = { requestId: id, workflowId: block.call, inputs, allow: (parent.allow || []).filter(allowed => allowed.startsWith(prefix)).map(allowed => allowed.slice(prefix.length)),
     ...(earlier ? { ref: view(earlier).commit, continueFrom: earlier.id } : {}) };
@@ -317,7 +323,7 @@ export function startChildRun(parentId: string, blockId: string, visit: number, 
     while (jobs.has(parentId) && !stopping) {
       try {
         const ref = body.ref || block.ref || defaultBranch(workflowRepository(block.call!));
-        const run = await startWorkspace({ ...body, ref }, token, { parent: { run: parentId, block: blockId, visit, workflowName: workflowName(parent.workflowId), report },
+        const run = await startWorkspace({ ...body, ref }, token, { parent: { run: parentId, block: blockId, visit, workflowName: workflowName(parent.workflowId), report, volume },
           onFinished: child => { answer(child.status === 'completed' ? 0 : 1, child.detail || `The run ended as ${child.status}.`); tell({ kind: 'finished', run: child, inputs: child.inputs || {} }); } });
         tell({ kind: 'started', run, inputs: run.inputs || {} }); return;
       } catch (error) {

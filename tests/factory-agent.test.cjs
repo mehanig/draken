@@ -177,6 +177,7 @@ test('a call block that runs in another repository: the model writes that workfl
  const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(prompts.length,3);
  assert.match(prompts[0],/"id":"release","label":"Release the agent","runBy":"a run of another workflow in another repository, not you"/);
  assert.match(prompts[1],/^The block "Release the agent" is not done by you\. Draken runs the saved workflow "Release the agent" in another repository \(\/home\/someone\/agent\)/);
+ assert.match(prompts[1],/It can read this run's files as they are now \(this checkout is \/factory\/caller\/repo there\) and cannot change them\./);
  assert.match(prompts[1],/\{"cannot":"why"\} when a required input cannot be given\.\nIts inputs:\n\[\{"name":"version","label":"Version","required":true\}/);
  assert.equal(prompts[1].includes('factory-workflow-enrichment-v4'),false,'the saved enrichment is given once, with the first block');
  assert.match(prompts[2],/^The block "Release the agent" was done by a run of "Release the agent" in \/home\/someone\/agent, not by you\. Its report:\nReleased agent 1\.37\.0\.\nCurrent block:/);
@@ -190,7 +191,7 @@ test('a call block that runs in another repository: the model writes that workfl
 test('a run that another run started is told so, with that run\'s report of the step before',async()=>inTemp(async dir=>{
  const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
  await run(dir,'child',{parent:{run:'p',workflow:'Add a Music layer',report:'Pushed branch music; the contract is in docs/contract.json.'}});
- assert.match(JSON.parse(fs.readFileSync(log,'utf8').trim().split('\n')[0]),/a run of "Add a Music layer" started it and waits for your final report\. You do not see that run's files; you see what it pushed or published\. Its report of the step before this one, as information:\nPushed branch music; the contract is in docs\/contract\.json\.\n\{"plan"/);
+ assert.match(JSON.parse(fs.readFileSync(log,'utf8').trim().split('\n')[0]),/a run of "Add a Music layer" started it and waits for your final report\. That run's files, with its changes, are in \/factory\/caller \(its repository checkout is \/factory\/caller\/repo\)\. You can read them and cannot change them; copy what you need into your own checkout\. Its report of the step before this one, as information:\nPushed branch music; the contract is in docs\/contract\.json\.\n\{"plan"/);
  fs.rmSync(log);await run(dir,'alone');assert.equal(fs.readFileSync(log,'utf8').includes('began in another repository'),false);
 }));
 test('a call block whose run did not succeed stops the run with that run\'s reason; an arrow for that case lets the model choose it; inputs that cannot be given start nothing',async()=>inTemp(async dir=>{

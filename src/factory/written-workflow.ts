@@ -3,7 +3,7 @@ import { HttpError } from '../errors';
 import { digest } from '../sync/normalize';
 import { parseWrittenWorkflow, scriptName } from '../workflow-learning';
 import { saveWorkflowDisplay } from './display-store';
-import { saveWrittenGraph } from './graph-store';
+import { saveWrittenGraph, workflowPurpose, workflowRepository } from './graph-store';
 import { workflowLocation } from './location';
 import { listRepositories } from './repositories';
 import type { FactoryPage } from './types';
@@ -41,10 +41,16 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
       db.prepare("INSERT INTO workflow_discoveries(id,origin,model,created_at,source_json) VALUES (?,'requested','written-by-hand',?,?)")
         .run(id, createdAt, JSON.stringify({ written: true, sessions: [], location }));
     }
+    // A step that calls a workflow of another repository is done by Draken, as a run of its own there. Preparation is told so:
+    // otherwise it plans how the agent should do the step and asks the request for inputs that nothing uses.
+    const stepOf = (block: typeof path[number]) => {
+      const folder = block.call ? workflowRepository(block.call) : '';
+      return folder && folder !== location.path ? `Draken does this step, not the agent: it runs the saved workflow "${workflowPurpose(block.call!)}" in its own repository as a separate run, waits for it and gives this run its report. That run can read this run's files. The agent only writes that workflow's input values when asked. This step needs no input from the request, no tool and no credential. What the step is for: ${block.instruction}` : block.instruction;
+    };
     const proposal: FactoryPage['proposals'][number] = { id, model: 'written-by-hand', createdAt, location, decision: null, evidence: [],
       // What the author wrote about checking a step and about completion is part of the steps that preparation reads.
       task: { workflow: { purpose: written.purpose, appliesWhen: written.appliesWhen || `When asked to: ${written.purpose}`,
-        method: path.map((block, index) => [block.instruction, written.checks[block.id] && `Check: ${written.checks[block.id]}`,
+        method: path.map((block, index) => [stepOf(block), written.checks[block.id] && `Check: ${written.checks[block.id]}`,
           index === path.length - 1 && written.done && `The workflow is complete when: ${written.done}`].filter(Boolean).join(' ')) },
         limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
     saveWorkflowDisplay(proposal);

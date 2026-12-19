@@ -172,21 +172,30 @@ const saved = (id, file) => JSON.parse(fs.readFileSync(path.join(runFolder(id), 
 const report = (id, number, block, next, status = 'success') => { fs.mkdirSync(path.join(runFolder(id), 'work/agent'), { recursive: true });
   fs.writeFileSync(path.join(runFolder(id), 'work/agent', `block-${number}-${block}.json`), JSON.stringify({ block, label: block, status, next, why: '', summary: `${block} done` })); };
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+const noFiles = { on: false };
 async function twoRepositories() {
   getDb(); const first = folder('first'), second = folder('second'), credentials = path.join(root, 'agent.env'); fs.writeFileSync(credentials, 'GH_TOKEN=second\n');
   saveRepository({ path: first }); saveRepository({ path: second, envFile: credentials });
   const callee = await prepared(saveWrittenWorkflow(release, {}, second).id, [{ name: 'version', label: 'Version', description: 'The version to release.', required: true }]);
   const caller = await prepared(saveWrittenWorkflow(change(callee), {}, first).id);
   const spawned = [], spawn = childProcess.spawn, told = [];
-  childProcess.spawn = (command, args, options) => { const child = new EventEmitter(); child.killed = false; child.kill = () => { child.killed = true; child.emit('close', null); }; spawned.push({ args, env: options.env, child }); return child; };
+  // Like the real run process: it names the Docker volume of its files as soon as it starts, and removes that record when it has cleaned up.
+  const volumeOf = number => `draken-workspace-${String(number).repeat(8)}-0000-4000-8000-000000000000-files`;
+  childProcess.spawn = (command, args, options) => { const child = new EventEmitter(); child.killed = false; child.kill = () => { child.killed = true; child.emit('close', null); }; spawned.push({ args, env: options.env, child });
+    if (!noFiles.on) { fs.mkdirSync(args[3], { recursive: true }); fs.writeFileSync(path.join(args[3], 'resources.json'), JSON.stringify({ volume: volumeOf(spawned.length) })); }
+    child.prependListener('close', () => fs.rmSync(path.join(args[3], 'resources.json'), { force: true })); return child; };
   const restore = () => { childProcess.spawn = spawn; for (const { child } of spawned) child.emit('close', 0); };
-  return { first, second, credentials, callee, caller, spawned, told, restore };
+  return { first, second, credentials, callee, caller, spawned, told, restore, volumeOf };
 }
 
 test('a workflow that calls a workflow of another repository: the call block stays, its outside actions are allowed by the one request, and the drawing has every block', async () => {
   const { first, second, callee, caller, spawned, restore } = await twoRepositories();
   try {
-    const { savedGraph, loadRunGraph } = require('../dist/factory/graph-store');
+    const { savedGraph, loadRunGraph } = require('../dist/factory/graph-store'), { readDiscovery } = require('../dist/factory/discovery');
+    // Preparation reads the steps: the call step says Draken does it, so no guidance or input is made up for it.
+    const method = (await readDiscovery(caller, new AbortController().signal)).method;
+    assert.equal(method[1], 'Draken does this step, not the agent: it runs the saved workflow "Release the agent" in its own repository as a separate run, waits for it and gives this run its report. That run can read this run\'s files. The agent only writes that workflow\'s input values when asked. This step needs no input from the request, no tool and no credential. What the step is for: Release the agent with the new contract.');
+    assert.equal(method[0], 'Change the thing and push it.');
     assert.deepEqual(savedGraph(caller).outside, [{ id: 'agent__ship', label: 'Agent: Ship' }]); assert.deepEqual(savedGraph(caller).calls, { [callee]: 'Release the agent (in second)' });
     const loaded = loadRunGraph(caller);
     assert.deepEqual(loaded.graph.blocks.map(b => [b.id, b.call]), [['act', undefined], ['agent', callee], ['pin', undefined]]);
@@ -213,7 +222,7 @@ test('a workflow that calls a workflow of another repository: the call block sta
 });
 
 test('a call block starts a run in the other repository with that repository’s credentials; its report is written where the first run waits, and both are shown as one', async () => {
-  const { first, second, credentials, callee, caller, spawned, told, restore } = await twoRepositories();
+  const { first, second, credentials, callee, caller, spawned, told, restore, volumeOf } = await twoRepositories();
   try {
     const parent = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: caller, inputs: {}, allow: ['agent__ship'] }, 'token');
     const agent = path.join(runFolder(parent.id), 'work/agent'); report(parent.id, 1, 'act', 'agent');
@@ -223,6 +232,7 @@ test('a call block starts a run in the other repository with that repository’s
     refused([parent.id, 'act', 2, {}, ''], 404, /no such call block/); refused([parent.id, 'agent__ship', 2, {}, ''], 404, /no such call block/);
     workspace.startChildRun(parent.id, 'agent', 2, { version: '1.37.0' }, 'Pushed branch music.', 'token', event => told.push(event)); await settle();
     assert.equal(spawned.length, 2); assert.deepEqual([spawned[1].args[1], spawned[1].args[2], spawned[1].env.DRAKEN_WORKSPACE_ENV_FILE], [second, 'main', credentials], 'the other repository, its default branch and its credentials file');
+    assert.deepEqual([spawned[0].env.DRAKEN_WORKSPACE_CALLER_VOLUME, spawned[1].env.DRAKEN_WORKSPACE_CALLER_VOLUME], ['', volumeOf(1)], 'the other run is given the volume with the first run’s files; a run nobody called is given none');
     assert.deepEqual(told.map(event => event.kind), ['started']); const child = told[0].run;
     assert.deepEqual([child.repository, child.workflowId, child.inputs, child.parent], [second, callee, { version: '1.37.0' }, { run: parent.id, block: 'agent' }]); assert.deepEqual(told[0].inputs, { version: '1.37.0' });
     const brief = saved(child.id, 'brief.json');
@@ -263,17 +273,21 @@ test('a run in the other repository that fails, cannot start or is cancelled fai
     await call(2, {}); assert.equal(spawned.length, 1); assert.deepEqual(result(2), { code: 1, output: 'Provide a valid Version' }); assert.deepEqual(told, [{ kind: 'failed', reason: 'Provide a valid Version' }]);
     // The other run ends without a result: the call block fails with how it ended.
     await call(3, { version: '1' }); assert.equal(spawned.length, 2); assert.deepEqual(saved(told[1].run.id, 'brief.json').allow, [], 'nothing was allowed under the call block');
-    spawned[1].child.emit('close', 1); await settle(); assert.equal(result(3).code, 1); assert.match(result(3).output, /Repository checks failed|ended as/);
+    spawned[1].child.emit('close', 1); await settle(); assert.equal(result(3).code, 1); assert.equal(result(3).output, 'Repository checks failed. See the private run log.');
     // Cancelled by a person: the same.
     await call(4, { version: '1' }); workspace.cancelWorkspace(told.at(-1).run.id); await settle(); assert.equal(result(4).code, 1); assert.equal(told.at(-1).kind, 'finished');
     // The first run ends while the other is going: the other is cancelled, and no result is written for a run that is gone.
     await call(5, { version: '1' }); assert.equal(spawned.length, 4); spawned[0].child.emit('close', 0); await settle();
     assert.equal(spawned[3].child.killed, true); assert.equal(fs.existsSync(path.join(agent, 'script-5.json')), false);
+    // A run that has not made its files yet cannot hand them over.
+    noFiles.on = true; const early = await workspace.startWorkspace({ requestId: '33333333-3333-4333-8333-333333333333', ref: 'main', workflowId: caller, inputs: {}, allow: [] }, 'token'); noFiles.on = false;
+    assert.throws(() => workspace.startChildRun(early.id, 'agent', 2, { version: '1' }, '', 'token', () => {}), error => error.status === 409 && error.message === 'The run has no files yet.');
+    spawned.at(-1).child.emit('close', 0); await settle();
     // One run place: the first run holds it, so the other waits, says so once, and starts nothing.
     workspace.saveExecutionSettings({ parallelRuns: 1 }); told.length = 0;
     const single = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'main', workflowId: caller, inputs: {}, allow: [] }, 'token');
     workspace.startChildRun(single.id, 'agent', 2, { version: '1' }, '', 'token', event => told.push(event)); await new Promise(resolve => setTimeout(resolve, 1200));
-    assert.deepEqual(told, [{ kind: 'waiting' }]); assert.equal(spawned.length, 5); assert.equal(spawned.at(-1).args[1] === second, false);
+    assert.deepEqual(told, [{ kind: 'waiting' }]); assert.equal(spawned.length, 6); assert.equal(spawned.at(-1).args[1] === second, false);
     // A place is free again: it starts.
     workspace.saveExecutionSettings({ parallelRuns: 2 }); await new Promise(resolve => setTimeout(resolve, 1200));
     assert.deepEqual(told.map(event => event.kind), ['waiting', 'started']); assert.equal(spawned.at(-1).args[1], second);
