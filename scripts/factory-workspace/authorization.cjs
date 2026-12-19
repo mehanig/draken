@@ -25,6 +25,6 @@ function loadBrief(file,repository,commit){
   }
   signal?.throwIfAborted();
  };
- return {origin:source.kind==='discovery'?source.origin:undefined,sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,plan:p,brief:{...p,graph,allow,calls:request.calls||{},repository,locationKey:location.key,commit,...(request.continued?{continued:request.continued}:{}),...(request.parent?{parent:request.parent}:{})},authorize};
+ return {origin:source.kind==='discovery'?source.origin:undefined,sessionDirectory:source.kind==='discovery'?require('node:path').join(require('../../dist/sources/registry').getSourceRoots().pi[0],'draken-factory'):undefined,plan:p,brief:{...p,graph,allow,calls:request.calls||{},repository,locationKey:location.key,commit,...(request.continued?{continued:request.continued}:{}),...(request.parent?{parent:request.parent}:{}),...(typeof request.preface==='string'?{preface:request.preface}:{})},authorize};
 }
 module.exports={loadBrief};

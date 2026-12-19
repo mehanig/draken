@@ -1,3 +1,4 @@
+import type { PlanSummary, PlanView } from '../../../src/plans/types';
 import type { ConnectorSettings } from '../../../src/connectors/types';
 import type { ActivityWindowSettings } from '../../../src/types';
 import type { Evidence, ConversationState, PreparationUsage, UsageRange, UsageBucket, CallReadiness, PiSetupStatus, AutoIndexSettings, Overview, HomeOverview, ScanResult, SyncDetail, TreeProgress } from '../types';
@@ -99,3 +100,10 @@ export const resumePeriodic = (id: number) => request<void>(`/connectors/inbox-p
 
 export const setConnectorEnabled = (id: string, enabled: boolean) => request<void>(`/connectors/${id}`, 'POST', { enabled });
 export const connectors = (signal?: AbortSignal) => request<ConnectorSettings[]>('/connectors', 'GET', undefined, signal);
+
+export const plans = (signal?: AbortSignal) => request<PlanSummary[]>('/plans', 'GET', undefined, signal);
+export const plan = (id: number, signal?: AbortSignal) => request<PlanView>(`/plans/${id}`, 'GET', undefined, signal);
+export const requestPlan = (text: string, repository?: string) => request<{ id: number }>('/plans', 'POST', { request: text, repository });
+/** An action on a plan (approve, stop, resume) or on one of its items (approve, remove, edit, move, note). */
+export const planAction = (id: number, action: string, item?: string, body?: unknown) =>
+  request<void>(`/plans/${id}${item ? `/items/${encodeURIComponent(item)}` : ''}/${action}`, 'POST', body);

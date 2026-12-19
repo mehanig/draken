@@ -4,6 +4,7 @@ import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, answerIn
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
 import { when } from '../when';
+import { linkClick } from '../navigation';
 import { INBOX_FILTERS, PERIODIC_INTERVALS, type InboxFilter } from '../../../src/inbox/types';
 import type { InboxEvent, InboxItem, InboxStatus, InboxThread, Periodic, PeriodicSchedule } from '../../../src/inbox/types';
 import '../styles/factory.css';
@@ -155,6 +156,7 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
       <p className="inbox-thread-meta">{thread.repository && <><span className="inbox-repository">{thread.repository}</span>{' '}</>}
         <span className="inbox-source"><ConnectorIcon id={thread.connector.id} />{thread.connector.name}</span>{' '}<span>{thread.sender}</span>{' '}<time dateTime={thread.createdAt}>{when(thread.createdAt)}</time></p>
     </header>
+    {thread.plan && <p className="small"><a href={`/plans/${thread.plan.id}`} onClick={event => linkClick(event, navigate, `/plans/${thread.plan!.id}`)}>An item of plan {thread.plan.id}</a></p>}
     {thread.periodic && <Repeating periodic={thread.periodic} onChange={() => { void refresh(); onChange(); }} />}
     <p className="inbox-request">{thread.request}</p>
     {thread.context && <p className="inbox-context muted small">{thread.context}</p>}

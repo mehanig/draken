@@ -339,3 +339,52 @@ test('the run’s host process asks for the other run over the API; what happens
     assert.equal(events()[1][0], 'finished'); assert.match(events()[1][1], new RegExp(`^Ended run ${child.slice(0, 8)} in second: failed\\.`)); assert.equal(db.prepare('SELECT status FROM inbox_messages WHERE id=?').get(thread).status, 'running');
   } finally { restore(); await new Promise(resolve => server.close(resolve)); }
 });
+
+test('the research run of a plan: one block, no outside action, no credentials file, the files it was given, and a name of its own in the list', async () => {
+  getDb(); const first = folder('first'), credentials = path.join(root, 'agent.env'); fs.writeFileSync(credentials, 'GH_TOKEN=secret\n');
+  saveRepository({ path: first, remote: 'https://github.com/someone/first.git', envFile: credentials, scriptEnvFile: credentials });
+  const spawned = [], spawn = childProcess.spawn, ended = [];
+  childProcess.spawn = (command, args, options) => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push({ args, env: options.env, child }); return child; };
+  try {
+    const input = { id: '11111111-1111-4111-8111-111111111111', plan: 7, repository: first, ref: 'main', instruction: 'Research and write the plan.', preface: 'You are asked for a PLAN.', given: { 'workflows.json': '[]', 'check-plan.cjs': '// check' } };
+    await assert.rejects(workspace.startResearchRun({ ...input, id: 'nope' }, () => {}), /Invalid run request ID/);
+    await assert.rejects(workspace.startResearchRun({ ...input, repository: path.join(root, 'elsewhere') }, () => {}), error => error.status === 409 && /Factory does not run in/.test(error.message));
+    const run = await workspace.startResearchRun(input, finished => ended.push(finished));
+    assert.deepEqual([run.id, run.repository, run.ref, run.status, run.plan, run.workflowId], [input.id, first, 'main', 'running', 7, undefined]);
+    assert.deepEqual([spawned[0].args[1], spawned[0].args[2]], [first, 'main']);
+    assert.deepEqual([spawned[0].env.DRAKEN_WORKSPACE_REMOTE, spawned[0].env.DRAKEN_WORKSPACE_ENV_FILE, spawned[0].env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE, spawned[0].env.DRAKEN_FACTORY_TOKEN], ['https://github.com/someone/first.git', '', '', ''], 'it reads the repository and gets nothing to push or publish with');
+    const brief = saved(run.id, 'brief.json');
+    assert.deepEqual(brief.graph.blocks, [{ id: 'research', label: 'Research and write the plan', instruction: 'Research and write the plan.', external: false }]); assert.deepEqual(brief.graph.edges.map(e => [e.from, e.to, e.kind]), [['research', 'done', 'main']]);
+    assert.deepEqual([brief.allow, brief.calls, brief.preface, brief.authorization], [[], {}, 'You are asked for a PLAN.', { kind: 'operator' }]);
+    // The brief is one the run's host process accepts.
+    const { loadBrief } = require('../scripts/factory-workspace/authorization.cjs'), loaded = loadBrief(path.join(runFolder(run.id), 'brief.json'), first, 'c'.repeat(40));
+    assert.equal(loaded.brief.preface, 'You are asked for a PLAN.'); assert.equal(loaded.origin, undefined);
+    const given = path.join(runFolder(run.id), 'given');
+    assert.deepEqual(fs.readdirSync(given).sort(), ['check-plan.cjs', 'workflows.json']); assert.equal(fs.readFileSync(path.join(given, 'workflows.json'), 'utf8'), '[]');
+    assert.equal(fs.statSync(given).mode & 0o055, 0o055, 'the container’s user can read the given files'); assert.equal(fs.statSync(path.join(given, 'workflows.json')).mode & 0o044, 0o044);
+    assert.equal(workspace.researchFolder(run.id), path.join(runFolder(run.id), 'work/agent/plan'));
+    assert.deepEqual((await workspace.readRuns()).runs.map(r => [r.workflowName, r.plan]), [['Research for plan 7', 7]]); assert.equal((await workspace.readRun(run.id)).workflowName, 'Research for plan 7');
+    await assert.rejects(workspace.startResearchRun(input, () => {}), /EEXIST|already/, 'a run ID is used once');
+    spawned[0].child.emit('close', 0); await settle(); assert.deepEqual(ended.map(r => r.id), [run.id]);
+  } finally { childProcess.spawn = spawn; for (const { child } of spawned) child.emit('close', 0); }
+});
+
+test('work starts from what is published: a branch is fetched from the repository’s address with its credentials file; without an address the folder’s branch is used', async () => {
+  const { publishedBranch } = require('../dist/factory/git');
+  const local = folder('local'), remote = path.join(root, 'remote.git'), other = path.join(root, 'other');
+  const git = (where, ...args) => childProcess.execFileSync('git', ['-C', where, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@localhost', ...args], { encoding: 'utf8' }).trim();
+  git(local, 'commit', '-q', '--allow-empty', '-m', 'first'); childProcess.execFileSync('git', ['clone', '-q', '--bare', local, remote]);
+  // Someone else publishes a commit on main and a new branch; this machine's folder has not seen them.
+  childProcess.execFileSync('git', ['clone', '-q', remote, other]); git(other, 'commit', '-q', '--allow-empty', '-m', 'second'); git(other, 'push', '-q', 'origin', 'main'); git(other, 'checkout', '-q', '-b', 'feat/layer'); git(other, 'commit', '-q', '--allow-empty', '-m', 'third'); git(other, 'push', '-q', 'origin', 'feat/layer');
+  const repository = { path: local, remote, envFile: path.join(root, 'none.env') };
+  assert.equal(publishedBranch({ ...repository, remote: '' }, 'main'), 'main');
+  assert.equal(publishedBranch(repository, 'main'), 'origin/main'); assert.equal(git(local, 'rev-parse', 'origin/main'), git(other, 'rev-parse', 'origin/main')); assert.notEqual(git(local, 'rev-parse', 'main'), git(local, 'rev-parse', 'origin/main'));
+  assert.equal(publishedBranch(repository, 'feat/layer'), 'origin/feat/layer'); assert.equal(git(local, 'rev-parse', 'origin/feat/layer'), git(other, 'rev-parse', 'HEAD'));
+  // The credentials file's values are given to this one command.
+  // Git writes a trace file when GIT_TRACE names one: the file shows that the value reached the command, whole, with the = in it.
+  const seen = path.join(root, 'trace=file'), env = path.join(root, 'repo.env'); fs.writeFileSync(env, `# a comment\nnot a setting\nGIT_TRACE=${seen}\n`);
+  publishedBranch({ ...repository, envFile: env }, 'main'); assert.equal(fs.existsSync(seen), true);
+  // The address cannot be reached: the folder's own branch when it has one, else what was last seen of the published one.
+  const gone = { ...repository, remote: path.join(root, 'gone.git') };
+  assert.equal(publishedBranch(gone, 'main'), 'main'); assert.equal(publishedBranch(gone, 'feat/layer'), 'origin/feat/layer');
+});

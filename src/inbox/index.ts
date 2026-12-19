@@ -9,6 +9,7 @@ import type { IncomingMessage } from '../connectors/types';
 import { ACTIVE, addEvent, insertMessage, item, listMessages, pendingAsk, readEvents, readMessage, setStatus, summary, type MessageRow } from './store';
 import { cancel, pickUp, startInbox, stopInbox } from './pickup';
 import type { InboxThread } from './types';
+import { planOfMessage } from '../plans/store';
 
 export { listMessages, summary, cancel, startInbox, stopInbox };
 const RETRY = ['needs_workflow', 'cannot_start', 'interrupted', 'failed'];
@@ -83,5 +84,6 @@ export async function readThread(id: number): Promise<InboxThread> {
   const page = message.status === 'queued' ? await readWorkspaces() : null, active = page ? page.runs.filter(r => ['running', 'interrupted'].includes(r.status)) : [];
   const waitingFor = page ? { places: page.parallelRuns, runs: await Promise.all(active.map(async r => ({ id: r.id, workflowName: (await readRun(r.id).catch(() => null))?.workflowName || 'another workflow' }))) } : null;
   const ask = pendingAsk(message);
-  return { ...item(message), request: message.request, context: message.context, events: readEvents(id), runId: message.run_id, waitingFor, ask: ask && { label: ask.label } };
+  const plan = planOfMessage(id);
+  return { ...item(message), request: message.request, context: message.context, events: readEvents(id), runId: message.run_id, waitingFor, plan: plan ? { id: plan.plan, key: plan.key } : null, ask: ask && { label: ask.label } };
 }

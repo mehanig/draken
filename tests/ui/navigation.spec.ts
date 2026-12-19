@@ -7,7 +7,7 @@ test('desktop navigation includes Inbox and Factory and marks the current page',
   await page.goto('/settings');
   const nav = page.getByRole('navigation', { name: 'Main' });
   await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeHidden();
-  await expect(nav.getByRole('link')).toHaveText(['Inbox', 'Search history', 'Factory', 'Settings']);
+  await expect(nav.getByRole('link')).toHaveText(['Inbox', 'Plans', 'Search history', 'Factory', 'Settings']);
   await nav.getByRole('link', { name: 'Factory', exact: true }).click();
   await expect(page).toHaveURL(/\/factory$/);
   await expect(nav.getByRole('link', { name: 'Factory', exact: true })).toHaveAttribute('aria-current', 'page');

@@ -9,6 +9,7 @@ import { History } from './pages/History';
 import { Settings } from './pages/Settings';
 import { Factory } from './pages/Factory';
 import { Inbox } from './pages/Inbox';
+import { Plans } from './pages/Plans';
 import { inboxSummary } from './api';
 import type { InboxSummary } from '../../src/inbox/types';
 
@@ -60,6 +61,7 @@ function AppContent() {
         <a href="/inbox" onClick={event => linkClick(event, navigate, '/inbox')} aria-current={/^\/inbox(?:\/|$)/.test(path) ? 'page' : undefined}
           aria-label={`Inbox${summary?.attention ? `, ${summary.attention} need you` : ''}${summary?.active ? ', Factory is working' : ''}`}>Inbox
           {summary?.active && <span className="spinner header-inbox-spinner" aria-hidden="true" />}{!!summary?.attention && <span className="header-inbox-count" aria-hidden="true">{summary.attention}</span>}</a>
+        <a href="/plans" onClick={event => linkClick(event, navigate, '/plans')} aria-current={/^\/plans(?:\/|$)/.test(path) ? 'page' : undefined}>Plans</a>
         <a href="/history" onClick={event => linkClick(event, navigate, '/history')} aria-current={/^\/history(?:\/|$)/.test(path) ? 'page' : undefined}>Search history</a>
         <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory(?:\/runs)?\/?$/.test(path) ? 'page' : undefined}>Factory</a>
         <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? 'page' : undefined}>Settings</a>
@@ -70,6 +72,7 @@ function AppContent() {
       : /^\/history(?:\/H[a-f0-9]{24})?\/?$/.test(path) ? <History key={path} navigate={navigate} reference={path.split('/')[2]} />
       : /^\/factory(?:\/runs)?\/?$/.test(path) ? <Factory tab={/^\/factory\/runs/.test(path) ? 'runs' : 'workflows'} navigate={navigate} />
       : /^\/inbox(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Inbox selected={inboxSelection(path)} navigate={navigate} />
+      : /^\/plans(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Plans selected={path.split('/')[2] === 'new' ? 'new' : Number(path.split('/')[2]) || null} navigate={navigate} />
       : /^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? <Settings tab={/^\/settings\/connectors/.test(path) ? 'connectors' : /^\/settings\/repositories/.test(path) ? 'repositories' : 'general'} navigate={navigate} />
       : path === '/' ? <Home navigate={navigate} /> : <main className="sync-home"><h1>Page not found</h1><a href="/" onClick={event => linkClick(event, navigate, '/')}>All syncs</a></main>}
   </div>;

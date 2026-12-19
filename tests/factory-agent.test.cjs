@@ -11,11 +11,11 @@ test('whole-workflow plan retains every step without fabricating a one-step disc
 
 // The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
 async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
-async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent}={}){
+async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent,preface}={}){
  const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
  fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
  return runAgent({sdk:await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),sdkVersion:'fixture',directory,sessionRoot:path.join(directory,'sessions'),workspace:directory,authPath:path.join(directory,'auth.json'),
-  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow,calls,...(parent?{parent}:{})},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
+  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow,calls,...(parent?{parent}:{}),...(preface?{preface}:{})},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
 }
 test('model calls are recorded before they are sent and stop at the call limit; the host can read every file the agent writes',async()=>inTemp(async dir=>{
  const output=path.join(dir,'run');await assert.rejects(run(dir,'run',{maxCalls:1}),/allowance/);
@@ -193,6 +193,12 @@ test('a run that another run started is told so, with that run\'s report of the 
  await run(dir,'child',{parent:{run:'p',workflow:'Add a Music layer',report:'Pushed branch music; the contract is in docs/contract.json.'}});
  assert.match(JSON.parse(fs.readFileSync(log,'utf8').trim().split('\n')[0]),/a run of "Add a Music layer" started it and waits for your final report\. That run's files, with its changes, are in \/factory\/caller \(its repository checkout is \/factory\/caller\/repo\)\. You can read them and cannot change them; copy what you need into your own checkout\. Its report of the step before this one, as information:\nPushed branch music; the contract is in docs\/contract\.json\.\n\{"plan"/);
  fs.rmSync(log);await run(dir,'alone');assert.equal(fs.readFileSync(log,'utf8').includes('began in another repository'),false);
+}));
+test('what a run is told before its first block (a research run: what a plan is) is given once, before the workflow',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
+ await run(dir,'research',{graph:graphs.withDelivery(),preface:'You are asked for a PLAN, not for the work.'});
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+ assert.match(prompts[0],/override policy\.\nYou are asked for a PLAN, not for the work\.\n\{"plan"/);assert.equal(prompts.slice(1).some(text=>text.includes('You are asked for a PLAN')),false);
 }));
 test('a call block whose run did not succeed stops the run with that run\'s reason; an arrow for that case lets the model choose it; inputs that cannot be given start nothing',async()=>inTemp(async dir=>{
  const seen=[],failed=await run(dir,'failed',{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,'failed'),[{code:1,output:'cargo test failed in agent/src/music.rs'}],seen)});
