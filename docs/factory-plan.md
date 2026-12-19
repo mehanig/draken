@@ -274,3 +274,129 @@ Unit tests cover each rule's mechanics with stand-ins for Docker and the model. 
 | The parent's model cannot give a required input of the child | The call block fails with the model's reason; no child starts | Not yet (unit tests only) |
 | The request does not allow an outside action of the child | The child stops at that block and says which action was not allowed; nothing was published | Not yet (unit tests only) |
 | A release from another repository on GitHub | The parent pushes, the child releases with its own GitHub identity, the parent pins that release | Not yet: waits for the first GifGun change that alters the editor contract |
+
+## 11. Proposal: plans
+
+**Status: proposed, not built.** Sections 1 to 10 describe Draken as it is. Nothing in them changes until this proposal is accepted, and each rule below can still change.
+
+### The problem
+
+Draken can do a piece of work: choose a workflow, run it, across repositories when needed, and report. For a large feature that is not enough. The decisions (how to split the work, in what order, which approach, what is left out) are made inside runs, and the person sees them afterwards. To see them before, the person must talk it through in chat or in Inbox threads for a long time, and nothing holds the result.
+
+A software factory needs three parts: (1) research, (2) a proposal in small parts that a person reviews and approves, (3) execution. Draken has part 3, and the Inbox as the place to talk. Parts 1 and 2 have no home.
+
+### Words
+
+- A **plan** is Draken's proposal for one large request: what will be done, in which parts, in which order, and why.
+- An **item** is one part of a plan. It is small enough to read and judge in a minute or two. One item is done by one saved workflow. (A "block" stays what it is: a step inside a workflow.)
+
+A plan has 1 to 20 items. Different items can use different workflows in different repositories.
+
+```
+Plan "Add feature X"
+ ├─ Item 1 → Inbox message → workflow A (repository 1) → runs
+ ├─ Item 2 → Inbox message → workflow B (repository 2) → runs
+ ├─ Item 3 → Inbox message → workflow A again, other inputs → runs
+ └─ Item 4 → Inbox message → workflow C (merge and verify) → runs
+```
+
+### What is new and what is reused
+
+New: the plan itself (its record, its page, its link), the research that writes it, and approval before anything runs.
+
+Reused, unchanged:
+
+- **An item that runs is an Inbox message.** A message already has what an item needs while it runs: a thread, one workflow with its inputs and allowed outside actions, runs, questions, continuing after a reply, cancel.
+- **The research is a Factory run** in the repository's container, with the tools every run has and no outside action allowed. Its cost and its record are kept like any run's.
+- **Earlier evidence** comes from the history search that chat uses (`src/evidence/`).
+- **Work in several repositories** inside one item is a call block (section 10).
+
+### The life of a plan
+
+1. **Ask.** In chat or in the Inbox the person asks for a plan: "Plan the feature …". They can name the repository; otherwise Draken chooses it as it does for any request, and asks when it is unclear.
+2. **Research.** Draken searches the history for what was decided and done before on this subject, and starts a research run in the repository. The run reads the code and gets: the request, the evidence found, and the saved workflows of every repository with their purpose, inputs and outside actions. It changes nothing and publishes nothing. Its result is the plan.
+3. **Propose.** Draken checks the plan's form (below) and saves it. Chat or the thread answers with the plan's address.
+4. **Review.** On the plan's page the person reads each item and approves it, changes its text, removes it, moves it, or writes a note for Draken to revise it. Nothing runs before an item is approved.
+5. **Execute.** Approved items become Inbox messages, one at a time, in the plan's order. Each has its workflow, inputs and allowed outside actions fixed by the approved item; no workflow is chosen again.
+6. **Track.** The plan's page shows every item's state from its thread: proposed, approved, waiting, running, needs you, done, blocked, removed. Questions and replies stay in each item's thread, and the page links to it.
+7. **End.** A plan is done when every item that was not removed is done. A person can stop a plan at any time; items that did not start then do not start.
+
+### What an item says
+
+| Field | Content |
+|---|---|
+| Title | A few words |
+| What and why | What this part does and why it is needed, in plain sentences |
+| Decisions | Each choice Draken made for this part, the other choice it did not take, and the reason. This is what a person cannot see today |
+| Repository and workflow | Where it runs and which saved workflow does it |
+| Inputs | The values that workflow gets |
+| Outside actions | Which of the workflow's outside actions this item would allow (for example: open a pull request, merge, release) |
+| Starts from | The default branch, or the result of an earlier item (rule 7) |
+| Depends on | The earlier items that must be done first |
+| Done when | How a person can tell that it worked |
+| Evidence | Links to the earlier sessions and the code places the item relies on |
+
+The plan also has, once for all items: the request as understood, what is not in the plan and why, and what the research could not find out.
+
+### Rules
+
+1. **Nothing runs before approval.** The research run has no outside action. An item starts only after a person approved that item.
+2. **Approval is per item.** One button approves all proposed items. Approving an item also allows the outside actions that the item lists, and no others.
+3. **One item, one workflow.** Work that needs two workflows is two items. A workflow can call others, as today.
+4. **Only saved workflows.** The research gets the saved workflows and uses them. A part of the work that no saved workflow can do is an item marked "no workflow for this"; it says what is missing and cannot be approved until a workflow exists. Draken does not make up a procedure.
+5. **In order, one at a time.** An item starts when the items it depends on are done and no other item of the plan is running.
+6. **The plan is checked against what happened.** Before an item starts, Draken compares it with the reports of the items that are done (one model call, no run). When the item still holds, it starts. When it does not, Draken proposes the changed item, says what changed and why, and waits for approval. Draken never changes an approved item without asking.
+7. **Where an item starts.** An item that builds on an earlier item needs that item's result. The plan says for each item whether it starts from the default branch (the earlier work must be merged by then, so a merge is an item of its own or part of the earlier item's workflow) or from the branch that the earlier item pushed.
+8. **A blocked item stops the plan there.** The person replies in the item's thread as today, or removes the item, or asks for a revised item. Later items wait.
+9. **Revising.** A note on a proposed item asks Draken to revise that item. A revision that needs to read code again is a new research run that starts from the saved plan and the note. Items that were approved and did not change stay approved.
+10. **A plan is a saved result.** The page shows it from the database. Opening it starts no work, asks no model and reads no session file. The plan holds text that Draken wrote and pointers to sessions, never copies of session content.
+11. **Cost is shown.** The research run, each revision and each check before an item have their cost on the page, with the cost of each item's runs and the total.
+12. **Plans are listed.** A Plans page lists them with their state; the Inbox shows on a message which plan and item it belongs to.
+
+### The form of a plan that Draken checks
+
+The research run returns the plan as data. Draken refuses a plan when: it has no item or more than 20; an item names a workflow that is not saved, or is disabled, or belongs to another repository than the item says; an item gives inputs the workflow does not declare, or leaves a required one empty; an item allows an outside action the workflow does not have; an item depends on a later item or on itself; a decision has no reason. A refused plan goes back to the research session once with the reasons, as a workflow graph does today.
+
+### How this differs from a foreman
+
+A foreman that directs several workers was considered before and not adopted. A plan is not that:
+
+- It proposes; a person approves each item before it runs.
+- It makes no decision while work is going. When what happened differs from the plan, it proposes a change and waits (rule 6).
+- Every item is one ordinary workflow run, with the permissions the person approved.
+
+If a later change lets the plan start or change work without a person, it has become the foreman, and that needs its own decision.
+
+### Not in the first version
+
+- **Several items at the same time.**
+- **Research in several repositories.** The research run reads one repository. For a feature in two, the plan is made from one of them; for the other it uses its saved workflows and the history, and says what it could not read. Reading the other repository can later be a call block from the research run.
+- **Plans that write workflows.** Missing workflows are named (rule 4), not created.
+- **Voice.** A plan can be asked for in a voice conversation as any request can, and the answer names the page; reviewing is on the page.
+
+### Open questions for the owner
+
+The rules above hold my proposed answer to each. Each can change.
+
+1. **Approval (rule 2).** Per item, with one button for all? Or must the whole plan be approved as one?
+2. **When what happened differs from the plan (rule 6).** Check before each item and ask when it changed? Or run the plan exactly as approved and stop only at a failure?
+3. **Order (rule 5).** One item at a time in the first version?
+4. **No workflow for a part (rule 4).** Mark it and wait, or let Draken propose a new hand-written workflow as part of the plan?
+5. **Several repositories.** Research from one repository in the first version?
+6. **Where an item starts (rule 7).** Should a plan prefer "each item ends merged" (more, smaller pull requests; each item is checked on its own) or "later items start from the earlier item's branch" (one larger pull request at the end)? This changes how many merges and deployments a plan causes.
+7. **Revising (rule 9).** Is a new research run for a revision acceptable (it costs like the first one, less the reading already done), or should a note change only the item's text without reading code again?
+8. **Who writes the research instruction.** It can be fixed in Draken (the same for every repository), or a hand-written workflow of the repository ("research and plan") that the owner can change. The second is the same mechanism as everything else; the first works with no setup.
+
+### Evidence that would show it works
+
+Tests can show the form checks, the order, approval and the page. They cannot show that a plan is good. That needs a real feature of the owner's:
+
+| Case | Required result |
+|---|---|
+| A real feature in one repository | The plan's items are small and in a sensible order; each names its workflow, inputs and outside actions; its decisions name the other choice and the reason; the owner can judge each item without opening the code |
+| Evidence from history | At least one item relies on something decided earlier and links to that session |
+| Approve some, revise one | The revised item changes; approved items stay approved; nothing ran before approval |
+| Execute | Each approved item becomes one Inbox message with the fixed workflow, inputs and permissions; items run in order; the page shows each state and the total cost |
+| What happened differs from the plan | Before the next item starts, Draken proposes the changed item with its reason and waits |
+| A part with no saved workflow | The item says what is missing and cannot be approved |
+| A blocked item | Later items wait; a reply in the thread continues it; the page shows it |
