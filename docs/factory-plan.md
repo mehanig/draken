@@ -290,7 +290,7 @@ A software factory needs three parts: (1) research, (2) a proposal in small part
 - A **plan** is Draken's proposal for one large request: what will be done, in which parts, in which order, and why.
 - An **item** is one part of a plan. It is small enough to read and judge in a minute or two. One item is done by one saved workflow. (A "block" stays what it is: a step inside a workflow.)
 
-A plan has 1 to 20 items. Different items can use different workflows in different repositories.
+A plan has as many items as the work needs; there is no fixed number. The research is told the aim: each item must be easy for a person to review on its own, so a large feature has many small items and a small one has few. Different items can use different workflows in different repositories.
 
 ```
 Plan "Add feature X"
@@ -355,7 +355,7 @@ The plan also has, once for all items: the request as understood, what is not in
 
 ### The form of a plan that Draken checks
 
-The research run returns the plan as data. Draken refuses a plan when: it has no item or more than 20; an item names a workflow that is not saved, or is disabled, or belongs to another repository than the item says; an item gives inputs the workflow does not declare, or leaves a required one empty; an item allows an outside action the workflow does not have; an item depends on a later item or on itself; a decision has no reason. A refused plan goes back to the research session once with the reasons, as a workflow graph does today.
+The research run returns the plan as data. Draken refuses a plan when: it has no item; an item names a workflow that is not saved, or is disabled, or belongs to another repository than the item says; an item gives inputs the workflow does not declare, or leaves a required one empty; an item allows an outside action the workflow does not have; an item depends on a later item or on itself; a decision has no reason. A refused plan goes back to the research session once with the reasons, as a workflow graph does today.
 
 ### How this differs from a foreman
 
