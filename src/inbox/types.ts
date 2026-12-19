@@ -51,5 +51,7 @@ export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   runId: string | null;
   /** Set while a going run waits at a question block: the thread is answered with Approve or Reject, not with a reply. */
   ask: { label: string } | null;
+  /** Set when the message does an item of a plan. */
+  plan: { id: number; key: string } | null;
   /** While queued: the run it waits for. */
   waitingFor: { runs: { id: string; workflowName: string }[]; places: number } | null };

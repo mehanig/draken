@@ -40,6 +40,7 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   savedEvidenceOnce,
   repositoryWorktrees,
   workflowStates,
+  plans,
 ];
 
 /** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
@@ -307,6 +308,26 @@ function workflowStates(database: Database.Database): void {
       WHERE NOT EXISTS (SELECT 1 FROM workflow_states s WHERE s.workflow_id=d.id);
     CREATE VIEW known_workflow_discoveries AS SELECT d.* FROM active_workflow_discoveries d
       WHERE NOT EXISTS (SELECT 1 FROM workflow_states s WHERE s.workflow_id=d.id AND s.state='deleted');
+  `);
+}
+
+/** 7: plans (`src/plans/`). A plan is Draken's proposal for one large request; its items are the parts a person approves.
+ * An item that was started names its Inbox message; that message's thread and runs are the item's work. `plan_work` lists what
+ * making and checking the plan cost: research runs by their run, model calls by their usage. A plan holds text that Draken wrote
+ * and history references, never session content. */
+function plans(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE plans (id INTEGER PRIMARY KEY, request TEXT NOT NULL, repository TEXT NOT NULL, sender TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('researching','ready','failed','stopped')),
+      understood TEXT NOT NULL DEFAULT '', not_in_plan_json TEXT NOT NULL DEFAULT '[]', unknown_json TEXT NOT NULL DEFAULT '[]',
+      history_json TEXT NOT NULL DEFAULT '[]', agents_file INTEGER NOT NULL DEFAULT 0, problem TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE plan_items (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id), key TEXT NOT NULL, position INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('proposed','approved','removed')), body_json TEXT NOT NULL, change TEXT,
+      message_id INTEGER REFERENCES inbox_messages(id), UNIQUE(plan_id,key));
+    CREATE TABLE plan_work (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id),
+      kind TEXT NOT NULL CHECK(kind IN ('search','research','check')), item_key TEXT, run_id TEXT, usage_json TEXT, note TEXT, created_at TEXT NOT NULL);
+    CREATE INDEX plan_work_plan ON plan_work(plan_id,id);
   `);
 }
 

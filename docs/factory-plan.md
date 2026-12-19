@@ -275,9 +275,9 @@ Unit tests cover each rule's mechanics with stand-ins for Docker and the model. 
 | The request does not allow an outside action of the child | The child stops at that block and says which action was not allowed; nothing was published | Not yet (unit tests only) |
 | A release from another repository on GitHub | The parent pushes, the child releases with its own GitHub identity, the parent pins that release | Not yet: waits for the first GifGun change that alters the editor contract |
 
-## 11. Proposal: plans
+## 11. Plans
 
-**Status: proposed, not built.** Sections 1 to 10 describe Draken as it is. Nothing in them changes until this proposal is accepted, and each rule below can still change.
+**Status: the first version is built** (`src/plans/`, the Plans page). A plan is asked for on the Plans page. Asking for one in chat or in an Inbox message is not built yet, and neither are the other parts under "Not in the first version". The evidence table at the end says what a real run has shown.
 
 ### The problem
 
@@ -313,11 +313,14 @@ Reused, unchanged:
 
 ### The life of a plan
 
-1. **Ask.** In chat or in the Inbox the person asks for a plan: "Plan the feature …". They can name the repository; otherwise Draken chooses it as it does for any request, and asks when it is unclear.
-2. **Research.** Draken searches the history for what was decided and done before on this subject, and starts a research run in the repository. The run reads the code and gets: the research instruction, the repository's `AGENTS.md`, the request, the evidence found, and the saved workflows of every repository with their purpose, inputs and outside actions. It changes nothing and publishes nothing. Its result is the plan.
+1. **Ask.** On the Plans page the person writes what should be planned (New plan) and, when Draken works in several repositories, chooses the one the plan is for. (Asking in chat or in the Inbox, with Draken choosing the repository, is not built yet.)
+2. **Research.** Draken searches the history for what was decided and done before on this subject, and starts a research run in the repository. The run reads the code and gets: the research instruction, the repository's `AGENTS.md`, the request, the evidence found, and the saved workflows of every repository with their purpose, inputs and outside actions. It changes nothing and publishes nothing: it has no outside action, and it is not given the repository's credentials file. Its result is the plan.
+   - **What the run is given to read**, as files in a folder of its container: the history that was found, the saved workflows under short names (W1, W2, …; it never sees their IDs), and the plan check.
+   - **The run writes the plan as files**, one for each item, and runs the plan check on them until it reports no problem. The check in the container is the same code that Draken runs afterwards.
+   - **It reads what is published.** The research, and later each item, start from the branch as it is at the repository's address (fetched with the repository's credentials file), not as this machine's folder last saw it.
    - **The research instruction is Draken's own**, the same for every repository, so a plan can be asked for with no setup. It says what a plan is, what an item must contain, and the aim that each item is easy to review.
    - **`AGENTS.md` is given to the research run by Draken**, from the root of the commit it reads, in its first prompt. An ordinary run gets no instruction file on its own (a workflow tells it to read one); research must not depend on that, because the repository's rules decide how work is split, checked and released. A repository without `AGENTS.md` is researched without it, and the plan says so. The instruction also tells the run to read the documents that `AGENTS.md` points to when they matter for the request.
-3. **Propose.** Draken checks the plan's form (below) and saves it. Chat or the thread answers with the plan's address.
+3. **Propose.** When the run ends, Draken checks the plan's form (below) and saves it. The plan's page shows it. A plan that fails the check is not saved; the page says why, and research can be started again.
 4. **Review.** On the plan's page the person reads each item and approves it, changes its text, removes it, moves it, or writes a note for Draken to revise it. Nothing runs before an item is approved.
 5. **Execute.** Approved items become Inbox messages, one at a time, in the plan's order. Each has its workflow, inputs and allowed outside actions fixed by the approved item; no workflow is chosen again.
 6. **Track.** The plan's page shows every item's state from its thread: proposed, approved, waiting, running, needs you, done, blocked, removed. Questions and replies stay in each item's thread, and the page links to it.
@@ -350,14 +353,14 @@ The plan also has, once for all items: the request as understood, what is not in
 6. **The plan is checked against what happened.** Before an item starts, Draken compares it with the reports of the items that are done (one model call, no run). When the item still holds, it starts. When it does not, Draken proposes the changed item, says what changed and why, and waits for approval. Draken never changes an approved item without asking.
 7. **Where an item starts.** Every run starts from a new copy of the repository, so an item that builds on an earlier item must get that item's work. There are two ways, and the plan says for each item which one it uses: it starts from the default branch, so the earlier item's work is merged before this item starts (small pull requests, one merge for each; where a merge deploys, a feature can be live before it is complete); or it starts from the branch that the earlier item pushed, so the items stack and one pull request at the end holds them all (nothing is live before the end; the last pull request is large). The research chooses for each item from the repository's rules, for example whether a merge deploys. The person sees the choice on the item and can change it before approving.
 8. **A blocked item stops the plan there.** The person replies in the item's thread as today, or removes the item, or asks for a revised item. Later items wait.
-9. **Revising.** A note on a proposed item asks Draken to revise that item. A revision that needs to read code again is a new research run that starts from the saved plan and the note. Items that were approved and did not change stay approved.
+9. **Revising.** A note on an item asks Draken to revise it: a new research run that starts from the saved plan and the note. An item keeps its short name (key) through revisions. One that did not change keeps its approval; a changed or new one waits for approval; one that is no longer in the plan is removed; one whose work started is left as it is. An item whose work ended without success can be revised too: it is taken back and proposed again, and its earlier thread stays in the Inbox. The person can also change an item themselves (its text, its inputs, what it allows, where it starts) or move it; a change that would make the plan wrong is refused with its reason.
 10. **A plan is a saved result.** The page shows it from the database. Opening it starts no work, asks no model and reads no session file. The plan holds text that Draken wrote and pointers to sessions, never copies of session content.
 11. **Cost is shown.** The research run, each revision and each check before an item have their cost on the page, with the cost of each item's runs and the total.
 12. **Plans are listed.** A Plans page lists them with their state; the Inbox shows on a message which plan and item it belongs to.
 
 ### The form of a plan that Draken checks
 
-The research run returns the plan as data. Draken refuses a plan when: it has no item; an item names a workflow that is not saved, or is disabled, or belongs to another repository than the item says; an item gives inputs the workflow does not declare, or leaves a required one empty; an item allows an outside action the workflow does not have; an item depends on a later item or on itself; a decision has no reason. A refused plan goes back to the research session once with the reasons, as a workflow graph does today.
+The research run returns the plan as data. Draken refuses a plan when: it has no item; an item names a workflow that is not saved, or is disabled, or belongs to another repository than the item says; an item gives inputs the workflow does not declare, or leaves a required one empty; an item allows an outside action the workflow does not have; an item depends on a later item or on itself; a decision has no reason. The research run has this check itself and repairs its plan until the check passes; Draken checks once more when the run ends and saves nothing that fails.
 
 ### How this differs from a foreman
 
@@ -375,7 +378,8 @@ If a later change lets the plan start or change work without a person, it has be
 - **Research in several repositories.** The research run reads one repository. For a feature in two, the plan is made from one of them; for the other it uses its saved workflows and the history, and says what it could not read. Reading the other repository can later be a call block from the research run.
 - **Plans that write workflows.** Missing workflows are named (rule 4), not created.
 - **A research instruction of the repository's own.** The instruction is Draken's. A repository shapes its plans through its `AGENTS.md` and its saved workflows.
-- **Voice.** A plan can be asked for in a voice conversation as any request can, and the answer names the page; reviewing is on the page.
+- **Asking in chat, voice or the Inbox.** A plan is asked for on the Plans page. Recognising "plan this" in a conversation or a message, and answering with the plan's address, comes next; it changes the prompts that decide what a message asks for, so it is tested against a real model on its own.
+- **Searching the history again for a revision.** The history is searched once, for the first research. A revision starts from the saved plan.
 
 ### Decisions of the owner
 
@@ -389,16 +393,18 @@ If a later change lets the plan start or change work without a person, it has be
 8. **The research instruction.** Draken provides it. The repository's `AGENTS.md` is given to the research run with it.
 9. **Number of items.** Not fixed. The research is told that each item must be easy for a person to review.
 
-### Evidence that would show it works
+### Evidence from a real run
 
-Tests can show the form checks, the order, approval and the page. They cannot show that a plan is good. That needs a real feature of the owner's:
+Tests show the form checks, the order, approval, revision and the page. They cannot show that a plan is good. Real runs so far (a second Draken instance from the branch, real Docker, a real model) used a small trial repository with its own `AGENTS.md`, two saved workflows and an address to push to. A real feature of the owner's, in the owner's repository, has not been planned and carried out yet.
 
-| Case | Required result |
-|---|---|
-| A real feature in one repository | The plan follows the repository's `AGENTS.md` (for example its rules on checks, versions and releases show in the items). The plan's items are small and in a sensible order; each names its workflow, inputs and outside actions; its decisions name the other choice and the reason; the owner can judge each item without opening the code |
-| Evidence from history | At least one item relies on something decided earlier and links to that session |
-| Approve some, revise one | The revised item changes; approved items stay approved; nothing ran before approval |
-| Execute | Each approved item becomes one Inbox message with the fixed workflow, inputs and permissions; items run in order; the page shows each state and the total cost |
-| What happened differs from the plan | Before the next item starts, Draken proposes the changed item with its reason and waits |
-| A part with no saved workflow | The item says what is missing and cannot be approved |
-| A blocked item | Later items wait; a reply in the thread continues it; the page shows it |
+| Case | Required result | Shown by a real run |
+|---|---|---|
+| A feature in one repository | The plan follows the repository's `AGENTS.md`. Its items are small and in a sensible order; each names its workflow, inputs and outside actions; its decisions name the other choice and the reason | Yes, on the trial repository: "two new options, then into main" became three items (first option, second option stacked on the first one's branch, one merge), following the repository's rule of one behaviour for each branch. It named a choice the request had left open (what the two options do together) as a decision |
+| Research is honest about what it cannot see | It says so instead of guessing | Yes: asked to change a feature that was not in the commit it read, the plan said that the feature was absent and that the item could not be done until it exists |
+| Approve some, revise one | The revised item changes; approved items stay approved; nothing ran before approval | Yes: a note changed one item's decision; the other item kept its approval |
+| Execute | Each approved item becomes one Inbox message with the fixed workflow, inputs and permissions; items run in order; the page shows each state and the total cost | Yes: three items ran in order, the second from the branch the first pushed, the third merged into main; two checks before items found that they still held |
+| Evidence from history | At least one item relies on something decided earlier and links to that session | Partly: an item linked to earlier work found in the history. Not yet with the owner's real history |
+| What happened differs from the plan | Before the next item starts, Draken proposes the changed item with its reason and waits | Not yet (unit tests only) |
+| A part with no saved workflow | The item says what is missing and cannot be approved | Not yet (unit tests only) |
+| A blocked item | Later items wait; a reply in the thread continues it; the page shows it | Not yet (unit tests only) |
+| A real feature of the owner's | The owner can judge each item without opening the code, and the result is what was approved | Not yet |

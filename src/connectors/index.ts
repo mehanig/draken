@@ -6,6 +6,9 @@ export const WORKFLOW_CONNECTOR = 'inboxWorkflow';
 /** The thread of a run that was started outside the Inbox and has a question for a person. */
 export const RUN_CONNECTOR = 'factoryRun';
 
+/** An approved item of a plan: its workflow, inputs and allowed outside actions were decided on the plan's page. */
+export const PLAN_CONNECTOR = 'plan';
+
 /** Every connector that can send messages to the Inbox, including its public settings. */
 const CONNECTORS: ConnectorSettings[] = [{
   id: 'inboxManual',
@@ -26,6 +29,11 @@ const CONNECTORS: ConnectorSettings[] = [{
   id: RUN_CONNECTOR,
   name: 'Run',
   description: 'A run started outside the Inbox asks its questions here.',
+  settings: [],
+}, {
+  id: PLAN_CONNECTOR,
+  name: 'Plan',
+  description: 'An approved item of a plan becomes a message; its thread is where the item’s work is discussed.',
   settings: [],
 }, {
   id: GITHUB_CONNECTOR,

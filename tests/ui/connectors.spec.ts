@@ -13,7 +13,8 @@ test('Settings connector navigation preserves URLs and displays actual manual se
   const manual = page.getByRole('region', { name: 'Manual', exact: true });
   await expect(manual).toContainText('No settings.');
   await expect(page.getByRole('region', { name: 'Periodic', exact: true })).toContainText('Repeating now');
-  await expect(page.locator('.connector-card')).toHaveCount(5);
+  await expect(page.locator('.connector-card')).toHaveCount(6);
+  await expect(page.getByRole('region', { name: 'Plan', exact: true })).toContainText('An approved item of a plan becomes a message');
   // GitHub is off until turned on here; looking at the page changes nothing.
   const github = page.getByRole('region', { name: 'GitHub', exact: true });
   await expect(github).toContainText('Off'); await expect(github.getByRole('button', { name: 'Turn on' })).toBeVisible();

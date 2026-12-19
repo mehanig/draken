@@ -28,6 +28,7 @@ process.stdin.on('end', () => {
     graph_tasks: value.task === 'group_workflow_blocks' ? value.tasks.length : undefined, commits: value.task === 'read_commit_facts' ? value.commits : undefined, facts: value.task === 'match_repository_fact' ? value.facts : undefined, steps: value.task === 'match_repository_fact' ? value.steps : undefined,
     ...(value.task === 'update_workflow_from_repository' ? { changes: value.changes, problem: value.problem, previous_answer: value.previous_answer } : {}),
     ...(value.task === 'select_workflow_run' ? { workflows: value.workflows } : {}),
+    ...(value.task === 'check_plan_item' ? { item: value.item, workflow: value.workflow, finished: value.finished, needs_branch: value.needs_branch, starts_from: value.starts_from } : {}),
     // The question about where the work was done: the listed repositories and the folder of the session.
     ...(value.repositories ? { repositories: value.repositories, previous_repository: value.previous_repository } : {}), ...(value.task === 'prepare_workflow_process' ? { workspace: value.workspace } : {}),
     ...(value.task === 'summarize' && value.stage === 'chunk' ? { chunk_workspace: value.input?.workspace } : {}),

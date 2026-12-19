@@ -79,10 +79,14 @@ export function pickUp(id: number): void {
   }).finally(() => selecting.delete(id));
 }
 
+const endListeners = new Set<() => void>();
+/** Called after the end of a message's run is recorded in its thread. */
+export function onThreadEnded(listener: () => void): () => void { endListeners.add(listener); return () => { endListeners.delete(listener); }; }
 function finished(id: number, run: WorkspaceRun): void {
   if (readMessage(id)?.run_id !== run.id) return;
   addEvent(id, 'factory', 'finished', `Run ${run.status}.${run.detail ? ` ${cleanText(run.detail, 4000)}` : ''}`, { runId: run.id, status: run.status });
   setStatus(id, RESULT[run.status] || 'failed');
+  for (const listener of endListeners) listener();
 }
 
 /** Record the result of every message whose run has ended. This runs whenever any run ends and at startup, so a result
@@ -129,6 +133,13 @@ async function startNext(): Promise<void> {
   }
 }
 
+/** Queue a message whose workflow, ref, inputs and allowed outside actions are already decided (an approved plan item), as if
+ * selection had chosen them. No model is asked. It starts like any queued message, when a run place is free. */
+export function queueDecided(id: number, decided: { workflowId: string; workflowName: string; repository: string; ref: string; inputs: Record<string, string>; allow: string[] }, text: string): void {
+  addEvent(id, 'factory', 'selected', text, { ...decided, runId: randomUUID() });
+  setStatus(id, 'queued', { workflow_id: decided.workflowId, workflow_name: decided.workflowName });
+  void drain();
+}
 /** Cancel whatever Factory is doing for the message: choosing, waiting in the queue or running. */
 export function cancel(id: number): void {
   const message = readMessage(id);

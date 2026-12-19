@@ -10,6 +10,8 @@ export interface WorkspaceRun {
   continueFrom?: string;
   /** Set on a run that another run started at a call block (the block's id in that run's graph): its workflow belongs to this run's repository. */
   parent?: { run: string; block: string };
+  /** Set on the research run of a plan: the plan. */
+  plan?: number;
 }
 /** A run as listed on the Runs tab: named by its workflow. */
 export type ListedRun = WorkspaceRun & { workflowName: string };
