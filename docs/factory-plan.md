@@ -212,7 +212,7 @@ A call block names another saved workflow (`type="draken.workflow"`, `draken_cal
 - **Same repository:** the called workflow's blocks take the call block's place in the same session.
 - **Another repository:** the called workflow runs as a **child run** in its own repository. The run that reached the call block is its **parent**.
 
-The mechanism is the one that script, start and question blocks already use: the runner in the container writes a request and waits for a result file, and the host does the work. For a call into another repository the host starts the child run and writes the child's report when the child ends. The parent's model is asked one thing at the call block: the values of the child's inputs (rule 8).
+The mechanism is the one that script, start and question blocks already use: the runner in the container writes a request and waits for a result file, and the host does the work. For a call into another repository the host starts the child run and writes the child's report when the child ends. The parent's model is asked one thing at the call block: the values of the child's inputs (rule 8). Preparation of the parent workflow is told that Draken does this step, so it writes no guidance for doing it and asks the request for no input for it.
 
 ### Rules
 
@@ -221,7 +221,7 @@ The mechanism is the one that script, start and question blocks already use: the
 3. **The parent waits.** It keeps its container, its session and one run place, as a run does at a question block, and nothing times out. The child takes a run place of its own. When no place is free the child waits for one.
 4. **What the child gets.** The values of its workflow's inputs (rule 8) and the report of the parent's previous block. It starts from the default branch of its repository. A call block can name another branch or commit (`draken_ref="release/1.x"`).
 5. **What comes back.** The child's final report becomes the result of the call block. The parent's next block gets it as it gets a script's output today.
-6. **No shared files.** The child sees its own repository and the network, not the parent's container. Work passes between repositories the way it passed by hand: a pushed branch, a pull request, a release. A parent whose child needs its changes must push them before the call block.
+6. **The child can read the parent's files and cannot change them.** The parent's files, with its changes so far, are a folder in the child's container (`/factory/caller`; the parent's checkout is `/factory/caller/repo`). It is the parent's own Docker volume, mounted read-only, so nothing is copied and no model chooses what to pass. The parent waits at the call block, so the files do not change while the child works. Credentials are not in that folder: each run's tokens are its container's environment, and its home folder and model login are outside the volume. So two repositories can use two GitHub accounts that have no access to each other's repository: the first run's generated files reach the second run without either account reading the other repository. The child sees only the run that called it, not runs further up. What the child produces comes back as its report, and as what it published. This means the child's model can read all of the parent repository's code, private code included; the workflow's text says what to take.
 7. **Permissions come from the one request.** The outside actions of the child's workflow are listed with the parent's, under the call block, as the outside actions of a call are today. The request that started the parent allows or does not allow each one, before anything runs. The child cannot do more than that request allows. The inputs that the parent's model writes for the child (rule 8) say what to do, never what is allowed: no text in them allows an outside action.
 8. **The parent's model writes the child's inputs.** What a child needs is often not known when the request is made: a branch name, a version, the files that the parent's work produced. When the parent reaches the call block, its model gets the child workflow's inputs, each with its name and description, and answers with their values, from the request and from the work done so far. Draken checks that each required input has a value and starts the child with them. A model that cannot give a required input says why, and the call block fails (rule 11). The values are shown in the thread with the child's start.
 9. **Each repository uses its own credentials.** The child runs with the credentials files of its repository, not the parent's.
@@ -256,22 +256,21 @@ Work that has no such repository (for example "update the same dependency in thr
 4. **A home for work without one.** One of the repositories is chosen. No workflow without a repository.
 5. **Run places.** A waiting parent and its child each use one (rule 3).
 
-### What has to exist before the first real use with GifGun
+### The first real use: GifGun
 
-- `gifgun-online-agent` saved in Settings → Repositories, with a `.draken/environment.json` (a Rust image and its checks) and a credentials file with its own GitHub identity.
-- A workflow in that repository for "apply a generated contract and release the Agent".
-- The call block in the `gifgun-online` workflow, written by hand.
+These exist: `gifgun-online-agent` is saved in Settings → Repositories with its own `.draken/environment.json` and a credentials file that holds only its own GitHub account; that repository has a workflow "apply a generated editor contract and release the native Agent"; the `gifgun-online` workflow calls it when the contract changed, then pins the release. The two GitHub accounts have no access to each other's repository; the generated contract files reach the Agent run through rule 6.
 
 ### Evidence from a real run
 
-Unit tests cover each rule's mechanics with stand-ins for Docker and the model. The table says which cases a real run has also shown: real Docker, a real model, two trial repositories with different images and different credentials files, started from the Inbox. No GitHub was used, so work passing through a pushed branch or a release is not shown yet.
+Unit tests cover each rule's mechanics with stand-ins for Docker and the model. The table says which cases a real run has also shown: real Docker, a real model, two trial repositories with different images and different credentials files, started from the Inbox. No GitHub was used, so a release from one repository that another then pins is not shown yet.
 
 | Case | Required result | Shown by a real run |
 |---|---|---|
 | A change in one repository that needs work from another | One thread. The child runs in the second repository with that repository's image and credentials file, with inputs the parent's model wrote; the parent continues with the child's report and reaches its end | Yes: the parent ran on Node 24 and the child on Node 22, each read its own repository's value from its credentials file, and the parent's last block held the child's report word for word |
+| The child reads a file that only the parent's checkout has | The file is not committed or pushed. The child copies it; the parent's file and the child's copy have the same checksum; the child cannot write to the parent's files; the parent's credential value is in no file the child can read | Yes: a file with a random value made in the parent's run; writing failed with "Read-only file system"; the credential value was in the parent container's environment and in no file of its volume |
 | The child asks a person | The question is in the parent's thread; the answer continues the child, and then the parent | Yes |
 | The child is blocked | The parent ends as blocked with the child's reason; both keep their changes; a reply continues both | Yes: after the reply the parent continued its earlier run, and the child continued its own earlier run from its changes |
 | Cancel in the thread | Parent and child stop; no container is left | Yes |
 | The parent's model cannot give a required input of the child | The call block fails with the model's reason; no child starts | Not yet (unit tests only) |
 | The request does not allow an outside action of the child | The child stops at that block and says which action was not allowed; nothing was published | Not yet (unit tests only) |
-| A release from another repository on GitHub | The parent pushes, the child releases with its own GitHub identity, the parent pins that release | Not yet: needs the GifGun Agent repository set up as described above |
+| A release from another repository on GitHub | The parent pushes, the child releases with its own GitHub identity, the parent pins that release | Not yet: waits for the first GifGun change that alters the editor contract |

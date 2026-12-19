@@ -207,7 +207,9 @@ async function main(){
   const taskEnv=process.env.DRAKEN_WORKSPACE_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_ENV_FILE)]:[];
   // A continued run gets the previous run's changes as a file, read like the pack through a read-only mount.
   const continued=authorization.brief.continued?path.join(path.dirname(path.resolve(briefFile)),'continue.patch'):undefined;if(continued)fs.chmodSync(continued,0o644);
-  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,...(continued?['--mount',`type=bind,src=${continued},dst=/factory/continue.patch,readonly`]:[]),
+  // A run that another run started at a call block reads that run's files: its volume, mounted so that nothing in it can be changed.
+  const caller=process.env.DRAKEN_WORKSPACE_CALLER_VOLUME;if(caller&&!/^draken-workspace-[a-f0-9-]{36}-files$/.test(caller))throw Error('Invalid volume of the calling run');
+  resources.push(['container',container]);await docker(['create','-i',...dockerIsolation(container,'bridge',prefix),...taskEnv,'--mount',`type=volume,src=${volume},dst=/workspace`,...(caller?['--mount',`type=volume,src=${caller},dst=/factory/caller,readonly`]:[]),'--mount',`type=bind,src=${agentDirectory},dst=/factory/out`,'--mount',`type=bind,src=${source.packFile},dst=/factory/source.pack,readonly`,...(continued?['--mount',`type=bind,src=${continued},dst=/factory/continue.patch,readonly`]:[]),
    ...(sessions?['--mount',`type=bind,src=${sessions},dst=/factory/sessions`]:[]),image,'node','-e','setInterval(()=>{},1000)']);
   const inspection=JSON.parse((await docker(['inspect',container])).toString())[0];delete inspection.Config.Env;save('container.json',inspection);
    await docker(['start',container]);
