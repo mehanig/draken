@@ -313,11 +313,39 @@ test('a run that reaches a question block waits for the person in its thread: Ap
  assert.equal((await ask({visit:6})).status,409,'a run that has ended cannot ask');
  inbox.reply(id,'Try again on main.');await settled(id,'running');assert.equal(started.length,2,'after the run has ended a reply is a request again');
 });
+test('a run in another repository that the message\'s run started at a call block: its start, end and question are entries of the same thread, and the answer goes to it',async()=>{
+ start();const id=send();await settled(id,'running');const first=started[0].run,other={id:randomUUID(),workflowId:workflowId(),ref:'main',status:'running',detail:'',repository:path.join(root,'agent'),inputs:{version:'1.37.0'}};
+ const graph={blocks:[{id:'confirm',label:'Confirm the release',ask:'May the agent be released?'}]},detail=(run,name)=>({...run,workflowName:name,blocks:[],graph,allow:[],costUsd:0});
+ const originals=[workspace.startChildRun,workspace.firstRun];let tell,given;
+ workspace.firstRun=runId=>runId===other.id?first.id:runId;workspace.startChildRun=(...args)=>{given=args.slice(0,6);tell=args[6];};
+ try{
+  inbox.callFromRun(first.id,'agent',2,{version:'1.37.0'},'Pushed branch music.','token');
+  assert.deepEqual(given,[first.id,'agent',2,{version:'1.37.0'},'Pushed branch music.','token']);
+  tell({kind:'waiting'});tell({kind:'started',run:other,inputs:other.inputs});
+  let thread=await inbox.readThread(id);assert.equal(thread.status,'running');assert.equal(thread.runId,first.id,'the thread still follows the run the request started');
+  assert.deepEqual(thread.events.slice(-2).map(e=>[e.author,e.kind,e.text,e.data]),[['factory','queued','The run in the other repository waits for a free run place. Starts automatically.',{firstRun:first.id}],
+   ['factory','started',`Started run ${other.id.slice(0,8)} in agent on main.`,{runId:other.id,firstRun:first.id,inputs:{version:'1.37.0'}}]]);
+  // The other run asks a person: the question is in this thread, and the answer is written for the run that asked.
+  assert.equal(inbox.askFromRun(detail(other,'Release the agent'),detail(first,'Parser fix'),'confirm',3,'Built.','admin'),id);
+  thread=await inbox.readThread(id);assert.equal(thread.status,'needs_reply');assert.deepEqual(thread.ask,{label:'Confirm the release'});
+  assert.deepEqual([thread.events.at(-1).text,thread.events.at(-1).data],['From "Release the agent" in agent: May the agent be released?\n\nThe report of the step before, as information:\nBuilt.',{runId:other.id,ask:{block:'confirm',label:'Confirm the release',visit:3},firstRun:first.id}]);
+  const answers=[];workspace.answerRunQuestion=(...args)=>answers.push(args);inbox.answer(id,true,'Go.');assert.deepEqual(answers,[[other.id,3,true,'Go.']]);assert.equal(status(id),'running');
+  tell({kind:'finished',run:{...other,status:'blocked',detail:'Needs a signing key.'},inputs:other.inputs});assert.equal((await inbox.readThread(id)).events.at(-1).text,`Ended run ${other.id.slice(0,8)} in agent: blocked. Needs a signing key.`);
+  tell({kind:'finished',run:{...other,status:'completed',detail:'Released agent 1.37.0.'},inputs:other.inputs});tell({kind:'failed',reason:'Provide a valid Version'});
+  thread=await inbox.readThread(id);assert.equal(thread.status,'running','the end of the other run does not end the thread');
+  assert.deepEqual(thread.events.slice(-2).map(e=>[e.kind,e.text,e.data]),[['finished',`Ended run ${other.id.slice(0,8)} in agent: completed.`,{runId:other.id,firstRun:first.id,status:'completed'}],
+   ['failed','The run in the other repository could not start: Provide a valid Version',{firstRun:first.id}]]);
+  // A question of a run that belongs to another message's run is not this thread's question.
+  db.prepare("UPDATE inbox_messages SET status='needs_reply' WHERE id=?").run(id);
+  db.prepare("INSERT INTO inbox_events(message_id,author,kind,text,data_json,created_at) VALUES (?,'factory','question','Stale?',?,?)").run(id,JSON.stringify({runId:other.id,firstRun:randomUUID(),ask:{block:'confirm',label:'Confirm the release',visit:5}}),new Date().toISOString());
+  assert.equal((await inbox.readThread(id)).ask,null);
+ }finally{[workspace.startChildRun,workspace.firstRun]=originals;}
+});
 test('a run that ends while it waits for an answer is recorded; Cancel stops a waiting run; a run started outside the Inbox gets a thread for its question',async()=>{
  start();const id=send();await settled(id,'running');
  const graph={blocks:[{id:'confirm',label:'Confirm the merge',ask:'May it be merged?'}]},detail=run=>({...run,workflowName:'Parser fix',blocks:[],graph,allow:[],costUsd:0});
  workspace.readRun=async runId=>{const s=started.find(x=>x.run.id===runId);if(!s)throw new HttpError(404,'Run not found.');return detail(s.run);};
- inbox.askFromRun(detail(started[0].run),'confirm',1,'','admin');assert.equal(status(id),'needs_reply');
+ inbox.askFromRun(detail(started[0].run),detail(started[0].run),'confirm',1,'','admin');assert.equal(status(id),'needs_reply');
  // Cut off while waiting, for example by a restart: the thread shows the run's end instead of waiting forever.
  workspace.answerRunQuestion=()=>{throw new HttpError(409,'The run is no longer waiting: it has ended.');};
  end(started[0],{status:'interrupted',detail:'Cleanup is not confirmed.'});await settled(id,'interrupted');
@@ -327,16 +355,16 @@ test('a run that ends while it waits for an answer is recorded; Cancel stops a w
  assert.equal((await inbox.readThread(id)).ask,null);stopListener();await new Promise(r=>setTimeout(r,50));assert.equal(status(id),'needs_reply');await settled(asked,'needs_reply');
  // Cancel in the thread stops the run that waits.
  start();const second=send('Second','Do second on main.');await settled(second,'running');const going=started.at(-1);
- inbox.askFromRun(detail(going.run),'confirm',1,'','admin');inbox.cancel(second);assert.deepEqual(cancelled,[going.run.id]);
+ inbox.askFromRun(detail(going.run),detail(going.run),'confirm',1,'','admin');inbox.cancel(second);assert.deepEqual(cancelled,[going.run.id]);
  end(going,{status:'cancelled',detail:'Cancelled.'});await settled(second,'cancelled');
  // Started with the Run button or from chat: no thread yet, so one is made for the question and follows that run.
  const outside={id:randomUUID(),workflowId:workflowId(),ref:'main',status:'running',detail:'',repository:path.join(root,'repo')};started.push({body:{},run:outside});
- const before=calls().length,thread=await inbox.readThread(inbox.askFromRun(detail(outside),'confirm',3,'Checks passed.','admin'));
+ const before=calls().length,thread=await inbox.readThread(inbox.askFromRun(detail(outside),detail(outside),'confirm',3,'Checks passed.','admin'));
  assert.deepEqual([thread.connector,thread.title,thread.status,thread.runId,thread.workflowName],[{id:'factoryRun',name:'Run'},'Parser fix','needs_reply',outside.id,'Parser fix']);
  assert.match(thread.request,new RegExp(`^Run ${outside.id.slice(0,8)} of "Parser fix" was started outside the Inbox\\. Its questions are answered here\\.$`));
  assert.deepEqual(thread.events.map(e=>e.kind),['question']);assert.deepEqual(thread.ask,{label:'Confirm the merge'});
  assert.equal(db.prepare('SELECT repository FROM inbox_messages WHERE id=?').get(thread.id).repository,path.join(root,'repo'));
- assert.equal(inbox.askFromRun(detail(outside),'confirm',3,'Checks passed.','admin'),thread.id);assert.equal((await inbox.readThread(thread.id)).events.length,1);
+ assert.equal(inbox.askFromRun(detail(outside),detail(outside),'confirm',3,'Checks passed.','admin'),thread.id);assert.equal((await inbox.readThread(thread.id)).events.length,1);
  assert.equal(calls().length,before,'no workflow is chosen for it: it follows its run');
  const answers=[];workspace.answerRunQuestion=(...given)=>answers.push(given);inbox.answer(thread.id,true,'');assert.deepEqual(answers,[[outside.id,3,true,'']]);
  end(started.at(-1),{status:'completed',detail:'Merged.'});await settled(thread.id,'completed');assert.equal((await inbox.readThread(thread.id)).events.at(-1).kind,'finished');

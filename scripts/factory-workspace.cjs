@@ -133,7 +133,24 @@ async function main(){
    body:JSON.stringify({runId:path.basename(path.dirname(output)),block:event.block,visit:event.id,report:String(event.input||'').slice(0,8000)})});
   if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||`The server answered ${response.status}.`);}
  };
+ // A call block whose workflow belongs to another repository: the Draken server runs that workflow there and, when that run ends,
+ // writes its report where the runner waits for it. From here it gets which block was reached, the values this run's model
+ // wrote for that workflow's inputs and the previous block's report. A call the server refuses is the block's failure.
+ const call=async event=>{
+  const file=path.join(agentDirectory,`script-${event.id}.json`);if(!Number.isInteger(event.id)||event.id<1||event.id>100||typeof event.block!=='string'||fs.existsSync(file))return;
+  try{
+   if(!authorization.origin)throw Error('Running a workflow in another repository needs a run started by the Draken server.');
+   const response=await fetch(new URL(`/api/factory/workspaces/${path.basename(path.dirname(output))}/calls`,authorization.origin),{method:'POST',signal:controller.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DRAKEN_FACTORY_TOKEN},
+    body:JSON.stringify({block:event.block,visit:event.id,inputs:event.inputs,report:String(event.input||'').slice(0,8000)})});
+   if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||`The server answered ${response.status}.`);}
+  }catch(error){
+   if(controller.signal.aborted)return;
+   record({type:'call-result',block:event.block,code:1,detail:error.message});
+   fs.writeFileSync(file+'.tmp',JSON.stringify({code:1,output:error.message}));fs.renameSync(file+'.tmp',file);
+  }
+ };
  const receive=event=>{
+  if(event.type==='call-request'){record({type:'call-request',id:event.id,block:event.block,inputs:event.inputs});void call(event);return;}
   if(event.type==='ask-request'){record({type:'ask-request',id:event.id,block:event.block});void ask(event).catch(error=>{if(controller.signal.aborted)return;denied=`A question could not be asked: ${error.message}`;requestStop();});return;}
   if(event.type==='start-request'){record({type:'start-request',id:event.id,block:event.block});void startWork(event).catch(error=>{denied=`A start block could not be run: ${error.message}`;requestStop();});return;}
   if(event.type==='script-request'){record({type:'script-request',id:event.id,block:event.block});void runScript(event).catch(error=>{denied=`A script block could not be run: ${error.message}`;requestStop();});return;}

@@ -30,7 +30,9 @@ export interface GraphTask { id: string; complete: boolean; goal: string; steps:
  * script is the file a run executes for this block instead of asking the model; the instruction then only describes it.
  * start is the request of a new Inbox message the block sends, also without the model; such a block is always an outside action.
  * ask is a question for a person: the run waits at the block until it is approved or rejected, and no model is asked. */
-export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string; skills?: string[]; script?: string; start?: string; ask?: string }
+export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string; skills?: string[]; script?: string; start?: string; ask?: string;
+  /** On a call block whose workflow runs in another repository: the branch or commit that run starts from, when not the default branch. */
+  ref?: string }
 /** A script block's file: a Node script, named plainly (no folders). */
 export const scriptName = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(?:mjs|cjs|js)$/.test(value);
 export interface GraphGrouping { blocks: GraphBlock[]; assign: Record<string, string> }
@@ -266,7 +268,7 @@ export function validateRepositoryUpdate(raw: string, graph: WorkflowGraph, guid
   if (!Array.isArray(value.blocks) || !value.blocks.length || value.blocks.length > 12 || !Array.isArray(value.edges) || !Array.isArray(value.guidance_steps)) fail('blocks, edges and guidance_steps must be lists');
   // Calls and questions for a person are not repeated by the model: a block that keeps its id keeps them; no new ones.
   const skills = new Set(graph.blocks.flatMap(b => b.skills || []));
-  const blocks = value.blocks.map((block, i) => { const read = readBlock(block, `block ${i + 1}`, new Map(), skills), before = graph.blocks.find(b => b.id === read.id); return { ...read, ...(before?.call ? { call: before.call } : {}), ...(before?.ask ? { ask: before.ask } : {}) }; });
+  const blocks = value.blocks.map((block, i) => { const read = readBlock(block, `block ${i + 1}`, new Map(), skills), before = graph.blocks.find(b => b.id === read.id); return { ...read, ...(before?.call ? { call: before.call } : {}), ...(before?.ref ? { ref: before.ref } : {}), ...(before?.ask ? { ask: before.ask } : {}) }; });
   if (new Set(blocks.map(b => b.id)).size !== blocks.length) fail('block ids must be unique');
   if (typeof value.start !== 'string') fail('start must name a block');
   const edges = value.edges.map((edge, i) => readEdge(edge, `edge ${i + 1}`));
@@ -308,13 +310,15 @@ export function findCallLoop(id: string, callsOf: (workflowId: string) => readon
 }
 
 /** Replace call blocks with the called workflow's blocks, in the same session. Called arrows to done continue
- * along the call block's arrows. Cycles and missing workflows stop the run before it starts. */
-export function inlineCalls(graph: WorkflowGraph, resolve: (workflowId: string) => WorkflowGraph, stack: readonly string[] = []): WorkflowGraph {
-  if (!graph.blocks.some(block => block.call)) return graph;
+ * along the call block's arrows. Cycles and missing workflows stop the run before it starts.
+ * A call block that `separate` names stays as it is: its workflow runs as a run of its own (in another repository). */
+export function inlineCalls(graph: WorkflowGraph, resolve: (workflowId: string) => WorkflowGraph, stack: readonly string[] = [], separate: (call: GraphBlock) => boolean = () => false): WorkflowGraph {
+  const inlined = graph.blocks.filter(block => block.call && !separate(block));
+  if (!inlined.length) return graph;
   let { start, blocks, edges } = graph;
-  for (const call of graph.blocks.filter(block => block.call)) {
+  for (const call of inlined) {
     if (stack.includes(call.call!)) fail(`workflow calls itself through ${call.label}`);
-    const callee = inlineCalls(resolve(call.call!), resolve, [...stack, call.call!]), prefix = `${call.id}__`;
+    const callee = inlineCalls(resolve(call.call!), resolve, [...stack, call.call!], separate), prefix = `${call.id}__`;
     const outgoing = edges.filter(edge => edge.from === call.id), last = prefix + callee.mainPath[callee.mainPath.length - 1];
     const inner: GraphEdge[] = callee.edges.flatMap(edge => edge.to !== 'done' ? [{ ...edge, from: prefix + edge.from, to: prefix + edge.to }]
       : outgoing.filter(out => out.kind === 'main').map(out => ({ ...edge, from: prefix + edge.from, to: out.to })));
@@ -336,7 +340,7 @@ export function renderGraphDot(graph: Pick<WorkflowGraph, 'start' | 'blocks' | '
     '  node [shape=box, thread_id="run"]',
     '  start [shape=Mdiamond, label="Start"]',
     '  done [shape=Msquare, label="Done"]'];
-  for (const block of graph.blocks) lines.push(`  ${block.id} [label=${quote(block.label)}, prompt=${quote(block.instruction)}${block.external ? ', draken_external=true' : ''}${block.call ? `, type="draken.workflow", draken_call=${quote(block.call)}` : ''}${block.skills?.length ? `, draken_skills=${quote(block.skills.join(','))}` : ''}${block.script ? `, draken_script=${quote(block.script)}` : ''}${block.start ? `, draken_start=${quote(block.start)}` : ''}${block.ask ? `, draken_ask=${quote(block.ask)}` : ''}]`);
+  for (const block of graph.blocks) lines.push(`  ${block.id} [label=${quote(block.label)}, prompt=${quote(block.instruction)}${block.external ? ', draken_external=true' : ''}${block.call ? `, type="draken.workflow", draken_call=${quote(block.call)}${block.ref ? `, draken_ref=${quote(block.ref)}` : ''}` : ''}${block.skills?.length ? `, draken_skills=${quote(block.skills.join(','))}` : ''}${block.script ? `, draken_script=${quote(block.script)}` : ''}${block.start ? `, draken_start=${quote(block.start)}` : ''}${block.ask ? `, draken_ask=${quote(block.ask)}` : ''}]`);
   lines.push(`  start -> ${graph.start} [weight=10]`);
   for (const edge of graph.edges) lines.push(`  ${edge.from} -> ${edge.to} [${edge.kind === 'main' ? 'weight=10' : `weight=1, draken_optional=true, draken_when=${quote(edge.when)}`}]`);
   lines.push('}');
@@ -443,7 +447,9 @@ function readDot(source: string): ReadGraph & { graph: Record<string, string>; n
     if (start !== undefined) { text(start, 2000, `block ${id} draken_start`); if (call || skills.length || script) fail(`block ${id} draken_start cannot be combined with a call, skills or a script`); }
     const ask = a.draken_ask;
     if (ask !== undefined) { text(ask, 2000, `block ${id} draken_ask`); if (call || skills.length || script || start !== undefined) fail(`block ${id} draken_ask cannot be combined with a call, skills, a script or draken_start`); }
-    blocks.push({ id, label: a.label, instruction: a.prompt, external: (a.draken_external === 'true' && !call) || start !== undefined, ...(call ? { call } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}), ...(start !== undefined ? { start: start.trim() } : {}), ...(ask !== undefined ? { ask: ask.trim() } : {}) });
+    const ref = a.draken_ref;
+    if (ref !== undefined && (!call || !ref || ref.startsWith('-') || ref.length > 200 || /[\0\r\n]/.test(ref))) fail(`block ${id} draken_ref must name a branch or commit, on a call block`);
+    blocks.push({ id, label: a.label, instruction: a.prompt, external: (a.draken_external === 'true' && !call) || start !== undefined, ...(call ? { call } : {}), ...(ref ? { ref } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}), ...(start !== undefined ? { start: start.trim() } : {}), ...(ask !== undefined ? { ask: ask.trim() } : {}) });
   }
   for (const edge of rawEdges) if (!nodes.has(edge.from) || !nodes.has(edge.to)) fail(`edge ${edge.from}->${edge.to} names an undeclared node`);
   const fromStart = rawEdges.filter(edge => edge.from === startNode);

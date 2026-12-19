@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { route } from './http';
 import { HttpError } from '../errors';
 import { answer, askFromRun, cancel, listMessages, readThread, reply, retry, summary } from '../inbox';
-import { readRun } from '../factory/workspace';
+import { firstRun, readRun } from '../factory/workspace';
 import type { AuthenticatedRequest } from '../auth/middleware';
 import { INBOX_FILTERS, type InboxFilter } from '../inbox/types';
 
@@ -24,7 +24,7 @@ router.post('/:id/reply', route((req, res) => {
 router.post('/questions', route(async (req, res) => {
   const body = req.body as { runId?: unknown; block?: unknown; visit?: unknown; report?: unknown } | null;
   if (!body || typeof body.runId !== 'string' || typeof body.block !== 'string' || !Number.isInteger(body.visit) || (body.visit as number) < 1 || (body.visit as number) > 100) throw new HttpError(400, 'A run, its block and the visit number are required.');
-  res.status(201).json({ id: askFromRun(await readRun(body.runId), body.block, body.visit as number, typeof body.report === 'string' ? body.report : '', (req as AuthenticatedRequest).user?.username || 'local') });
+  res.status(201).json({ id: askFromRun(await readRun(body.runId), await readRun(firstRun(body.runId)), body.block, body.visit as number, typeof body.report === 'string' ? body.report : '', (req as AuthenticatedRequest).user?.username || 'local') });
 }));
 router.post('/:id/answer', route((req, res) => {
   const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';

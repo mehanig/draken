@@ -23,10 +23,17 @@ export function RunView({ id, openWorkflow, onChange, answerInInbox }: { id: str
   if (!run) return <div className="factory-run-inspector"><p role="status" className="muted">Loading…</p></div>;
   const facts = [run.modelCalls === null ? null : `${run.modelCalls} model calls`, run.costUsd === null ? null : `$${run.costUsd.toFixed(2)}`,
     run.allow.length ? `Allowed: ${run.allow.join(', ')}` : 'No outside actions allowed', run.continueFrom ? `Continues run ${run.continueFrom.slice(0, 8)}` : null, run.patchBytes ? 'Changes kept as a patch' : null].filter(Boolean);
+  // The runs this run started in other repositories: each with its own calls and cost, and the total of all of them with this run.
+  const total = run.children.reduce((sum, child) => sum + (child.costUsd || 0), run.costUsd || 0), totalCalls = run.children.reduce((sum, child) => sum + (child.modelCalls || 0), run.modelCalls || 0);
   return <div className="factory-run-inspector">
     {run.detail && <p className="factory-run-detail">{run.detail}</p>}
     <p className="muted small">{facts.join(' · ')}</p>
     {run.inputs && !!Object.keys(run.inputs).length && <dl className="factory-run-inputs">{Object.entries(run.inputs).map(([name, value]) => <div key={name}><dt>{name.replace(/_/g, ' ')}</dt><dd>{value}</dd></div>)}</dl>}
+    {!!run.children.length && <ul className="factory-run-children small" aria-label="Runs in other repositories">
+      {run.children.map(child => <li key={child.id}><span className={`factory-run-status factory-run-${child.status}`}>{child.status}</span> {child.workflowName} <span className="muted">· {child.repository.split('/').pop()} · run {child.id.slice(0, 8)}
+        {child.modelCalls === null ? '' : ` · ${child.modelCalls} model calls`}{child.costUsd === null ? '' : ` · $${child.costUsd.toFixed(2)}`}</span></li>)}
+      <li className="muted">All together: {totalCalls} model calls · ${total.toFixed(2)}</li>
+    </ul>}
     <RunGraph run={run} />
     {run.blocks.length || run.current ? <ol className="factory-run-blocks">{run.blocks.map((block, i) => <li key={i} className={`is-${block.status}`}>
       <div className="factory-line"><strong>{block.label}</strong><span className={`factory-run-status factory-run-${block.status === 'success' ? 'completed' : 'failed'}`}>{block.status}</span><span className="muted small">→ {block.next}</span></div>

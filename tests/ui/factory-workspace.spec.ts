@@ -110,9 +110,9 @@ test('Runs tab lists every run newest first by workflow name and inspects one wi
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs } }));
   await page.route('**/api/factory/workspaces/runs*', route => { const before = new URL(route.request().url()).searchParams.get('before'); if (before) older++;
     return route.fulfill({ json: before ? { runs: [runs[2]], next: null } : { runs: runs.slice(0, 2), next: runs[1].createdAt } }); });
-  await page.route(`**/api/factory/workspaces/${runs[1].id}`, route => route.fulfill({ json: { ...runs[1], allow: ['publish'], costUsd: 0.42, inputs: { version: '0.10.1' },
+  await page.route(`**/api/factory/workspaces/${runs[1].id}`, route => route.fulfill({ json: { ...runs[1], allow: ['publish'], costUsd: 0.42, children: [], inputs: { version: '0.10.1' },
     blocks: [{ label: 'Check the version', status: 'success', next: 'Publish notes', why: '', summary: 'Registry shows 0.10.1.' }, { label: 'Publish notes', status: 'fail', next: 'Stop and report', why: 'No token configured', summary: 'Could not publish.' }] } }));
-  await page.route(`**/api/factory/workspaces/${runs[0].id}`, route => route.fulfill({ json: { ...runs[0], allow: [], costUsd: null, blocks: [] } }));
+  await page.route(`**/api/factory/workspaces/${runs[0].id}`, route => route.fulfill({ json: { ...runs[0], allow: [], costUsd: null, children: [], blocks: [] } }));
   await page.route(`**/api/factory/workspaces/${runs[0].id}/cancel`, route => { cancels++; return route.fulfill({ status: 204 }); });
   await page.route(`**/api/factory/workspaces/${runs[1].id}/log`, route => route.fulfill({ json: { text: 'npm test passed' } }));
   await page.goto('/factory');
@@ -148,7 +148,7 @@ test('an inspected run draws the graph it used with its route: blocks by result,
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
   await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
-  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: ['publish'], costUsd: 0.5, graph, calls: [], blocks: [
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: ['publish'], costUsd: 0.5, graph, children: [], calls: [], blocks: [
     { id: 'change', label: 'Change and check', status: 'fail', nextId: 'change', next: 'Change and check', why: 'Tests failed', summary: 'Two tests failed.' },
     { id: 'change', label: 'Change and check', status: 'success', nextId: 'publish', next: 'Publish notes', why: '', summary: 'Fixed; tests pass.' },
     { id: 'publish', label: 'Publish notes', status: 'fail', nextId: 'stop', next: 'Stop and report', why: 'No token', summary: 'Could not publish.' }] } }));
@@ -182,7 +182,7 @@ test('blocks a run took from a called workflow sit in a frame named after it', a
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
   await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
-  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.6, graph, calls: [{ prefix: 'submit__', name: 'Create a pull request for prepared Draken branch changes' }], blocks: [
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.6, graph, children: [], calls: [{ prefix: 'submit__', name: 'Create a pull request for prepared Draken branch changes' }], blocks: [
     { id: 'change', label: 'Make the change', status: 'success', nextId: 'submit__push', next: 'Push the branch', why: '', summary: 'Changed.' },
     { id: 'submit__push', label: 'Push the branch', status: 'success', nextId: 'submit__open', next: 'Open the PR', why: '', summary: 'Pushed.' },
     { id: 'submit__open', label: 'Open the PR', status: 'success', nextId: 'done', next: 'Done', why: '', summary: 'Opened.' }] } }));
@@ -201,6 +201,41 @@ test('blocks a run took from a called workflow sit in a frame named after it', a
   await page.locator('.run-graph').screenshot({ path: '.test-artifacts/run-graph-call.png' });
 });
 
+test('a run that another run started in another repository: listed under it, its blocks in a frame on the first run’s graph, each with its cost and the total', async ({ page }) => {
+  const runId = '7'.repeat(8) + '-0000-4000-8000-000000000007', childId = '8'.repeat(8) + '-0000-4000-8000-000000000008';
+  const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
+  const edge = (from: string, to: string) => ({ from, to, kind: 'main', when: '', support: 0 });
+  const graph = { start: 'change', tasks: 0, mainPath: ['change', 'agent__build', 'agent__ship', 'pin'], blocks: [block('change', 'Change the app'), block('agent__build', 'Agent: Build'), block('agent__ship', 'Agent: Ship'), block('pin', 'Pin the release')],
+    edges: [edge('change', 'agent__build'), edge('agent__build', 'agent__ship'), edge('agent__ship', 'pin'), edge('pin', 'done')] };
+  const listed = { id: runId, ref: 'main', commit: 'c'.repeat(40), status: 'completed', detail: 'Pinned.', createdAt: new Date(Date.now() - 60000).toISOString(), repository: '/parser', workflowId: proposal.id, workflowName: 'Change the app', modelCalls: 6, stages: [], patchBytes: 0 };
+  const child = { ...listed, id: childId, commit: 'd'.repeat(40), createdAt: new Date().toISOString(), repository: '/code/agent', workflowName: 'Release the agent', modelCalls: 4, parent: { run: runId, block: 'agent' } };
+  const other = { ...listed, id: '9'.repeat(8) + '-0000-4000-8000-000000000009', createdAt: new Date(Date.now() - 30000).toISOString(), workflowName: 'Verify a release' };
+  await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
+  await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [] } }));
+  // Newest first, as the server lists them: the run that was started, an unrelated run, then the run that started it.
+  await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [child, other, listed], next: null } }));
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.25, graph, children: [{ id: childId, block: 'agent', workflowName: 'Release the agent', repository: '/code/agent', status: 'completed', modelCalls: 4, costUsd: 0.5 }],
+    calls: [{ prefix: 'agent__', name: 'Release the agent (in agent)' }], blocks: [
+      { id: 'change', label: 'Change the app', status: 'success', nextId: 'agent__build', next: 'Agent: Build', why: '', summary: 'Changed.' },
+      { id: 'agent__build', label: 'Agent: Build', status: 'success', nextId: 'agent__ship', next: 'Agent: Ship', why: '', summary: 'Built.' },
+      { id: 'agent__ship', label: 'Agent: Ship', status: 'success', nextId: 'pin', next: 'Pin the release', why: '', summary: 'Shipped 1.37.0.' },
+      { id: 'pin', label: 'Pin the release', status: 'success', nextId: 'done', next: 'Done', why: '', summary: 'Pinned.' }] } }));
+  await page.setViewportSize({ width: 1280, height: 1000 }); await page.goto('/factory/runs');
+  await expect(page.locator('.factory-run-name')).toHaveText(['Verify a release', 'Change the app', '↳ Release the agent · agent'], { useInnerText: true });
+  await expect(page.locator('.factory-run-list > li.is-child')).toHaveCount(1);
+  await page.locator('.factory-run-row').nth(1).click();
+  const children = page.getByRole('list', { name: 'Runs in other repositories' }).getByRole('listitem');
+  await expect(children).toHaveText([/completed\s*Release the agent · agent · run 88888888 · 4 model calls · \$0\.50/, 'All together: 10 model calls · $0.75']);
+  const drawing = page.getByRole('img', { name: /Run route/ });
+  await expect(drawing.locator('g.cluster text')).toHaveText(['→ Release the', 'agent (in agent)']);
+  const inFrame = await drawing.evaluate(svg => {
+    const box = svg.querySelector('g.cluster')!.getBoundingClientRect();
+    return [...svg.querySelectorAll('g.node')].filter(n => { const r = n.getBoundingClientRect(); return r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom; })
+      .map(n => [...n.querySelectorAll('text')].map(t => t.textContent).join(' '));
+  });
+  expect(inFrame).toEqual(['Agent: Build', 'Agent: Ship']);
+  await page.locator('.factory-run-inspector').screenshot({ path: '.test-artifacts/run-with-child.png' });
+});
 test('a called workflow the run never entered is one box; full screen shows the whole graph and closes', async ({ page }) => {
   const runId = '7'.repeat(8) + '-0000-4000-8000-000000000007';
   const block = (id: string, label: string) => ({ id, label, instruction: `${label}.`, external: false });
@@ -214,7 +249,7 @@ test('a called workflow the run never entered is one box; full screen shows the 
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
   await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
   await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.3, graph,
-    calls: [{ prefix: 'release__', name: 'Prepare and qualify a release' }, { prefix: 'release__deploy__', name: 'Deploy locally' }], blocks: [
+    children: [], calls: [{ prefix: 'release__', name: 'Prepare and qualify a release' }, { prefix: 'release__deploy__', name: 'Deploy locally' }], blocks: [
     { id: 'change', label: 'Make the change', status: 'success', nextId: 'test', next: 'Run tests', why: '', summary: 'Changed.' },
     { id: 'test', label: 'Run tests', status: 'success', nextId: 'done', next: 'Done', why: '', summary: 'Passed.' }] } }));
   await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();
@@ -239,7 +274,7 @@ test('a running run shows its current block right away, with how long it has run
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: { ...state(), runs: [listed] } }));
   await page.route('**/api/factory/workspaces/runs*', route => route.fulfill({ json: { runs: [listed], next: null } }));
-  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.9, graph, calls: [],
+  await page.route(`**/api/factory/workspaces/${runId}`, route => route.fulfill({ json: { ...listed, allow: [], costUsd: 0.9, graph, children: [], calls: [],
     blocks: [{ id: 'inspect', label: 'Inspect', status: 'success', nextId: 'test', next: 'Run tests and inspect acceptance evidence', why: '', summary: 'Looked.' }],
     current: { id: 'test', label: 'Run tests and inspect acceptance evidence', startedAt: minutes(14), tool: 'bash', action: 'npx playwright test', actionAt: minutes(2) } } }));
   await page.setViewportSize({ width: 1280, height: 900 }); await page.goto('/factory/runs'); await page.locator('.factory-run-row').first().click();

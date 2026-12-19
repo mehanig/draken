@@ -49,7 +49,7 @@ function runDot(run: RunDetail): string {
   };
   emit('', 0);
   const edges = [{ from: 'start', to: graph.start, kind: 'main' }, ...graph.edges];
-  if (reached('stop')) for (const block of run.blocks.filter(b => b.nextId === 'stop')) edges.push({ from: block.id, to: 'stop', kind: 'stop' });
+  if (reached('stop')) for (const block of run.blocks.filter(b => b.nextId === 'stop' && graph.blocks.some(known => known.id === b.id))) edges.push({ from: block.id, to: 'stop', kind: 'stop' });
   // Arrows that merge into one when a workflow is folded keep the most telling look: taken, then main, then optional.
   const rank = (edge: { from: string; to: string; kind: string }) => steps.has(`${edge.from}>${edge.to}`) ? 0 : edge.kind === 'main' ? 1 : 2;
   const drawn = new Set<string>();
@@ -72,7 +72,7 @@ export function RunGraph({ run }: { run: RunDetail }) {
   const shown = run.graph.blocks.find(block => block.id === open), results = run.blocks.filter(block => block.id === open);
   return <figure className="workflow-graph-drawing run-graph">
     <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
-      <p className="muted small">{shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : shown.start ? 'Sends an Inbox message; no model is asked' : shown.ask ? 'Waits for a person’s approval in the Inbox; no model is asked' : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
+      <p className="muted small">{shown.call ? 'Runs another workflow in its own repository and waits for its report' : shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : shown.start ? 'Sends an Inbox message; no model is asked' : shown.ask ? 'Waits for a person’s approval in the Inbox; no model is asked' : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
       <p>{shown.instruction}</p>
       {results.length ? results.map((result, i) => <div className="graph-block-result" key={i}>
         <p className="small"><strong>{result.status === 'success' ? 'Succeeded' : 'Failed'}</strong>{results.length > 1 ? ` (time ${i + 1} of ${results.length})` : ''}, then {result.next}{result.why ? `: ${result.why}` : ''}</p>

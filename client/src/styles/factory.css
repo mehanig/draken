@@ -92,6 +92,8 @@
 .factory-run-inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 20px; margin: 12px 0; }
 .factory-run-inputs dt { font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .factory-run-inputs dd { margin: 2px 0 0; }
+.factory-run-children { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 4px; }
+.factory-run-list > li.is-child > .factory-run-row { padding-left: 28px; }
 .factory-run-blocks { list-style: none; counter-reset: block; margin: 16px 0; padding: 0; display: grid; gap: 10px; }
 .factory-run-blocks > li { counter-increment: block; border: 2px solid var(--line); background: var(--paper); padding: 10px 14px; box-shadow: inset 4px 0 0 var(--green); }
 .factory-run-blocks > li.is-fail { box-shadow: inset 4px 0 0 var(--red); }

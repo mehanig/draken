@@ -11,11 +11,11 @@ test('whole-workflow plan retains every step without fabricating a one-step disc
 
 // The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
 async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
-async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={}}={}){
+async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent}={}){
  const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
  fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
  return runAgent({sdk:await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),sdkVersion:'fixture',directory,sessionRoot:path.join(directory,'sessions'),workspace:directory,authPath:path.join(directory,'auth.json'),
-  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
+  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow,calls,...(parent?{parent}:{})},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
 }
 test('model calls are recorded before they are sent and stop at the call limit; the host can read every file the agent writes',async()=>inTemp(async dir=>{
  const output=path.join(dir,'run');await assert.rejects(run(dir,'run',{maxCalls:1}),/allowance/);
@@ -164,6 +164,57 @@ test('a start block is done by the host, not the model: it gets the previous rep
  assert.equal(refused.status,'blocked');assert.match(refused.summary,/^"Start the release" could not send its message\. A run can start at most 5 messages\./);
  const before=seen.length,skipped=await run(dir,'skipped',{graph:graphs.withStart(),record:host(path.join(dir,'skipped'))});
  assert.equal(seen.length,before,'not allowed: nothing is sent');assert.deepEqual(skipped.path.map(step=>step.block),['look']);
+}));
+// What the Draken server does for a call block, as the runner sees it: the other run's report appears as a file.
+const otherRun=(directory,results,seen)=>event=>{if(event.type!=='call-request')return;seen.push(event);fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(results.shift()));};
+const agentWorkflow={release:{workflowId:'c'.repeat(64),name:'Release the agent',repository:'/home/someone/agent',inputs:[{name:'version',label:'Version',required:true},{name:'notes',label:'Notes',required:false}]}};
+test('a call block that runs in another repository: the model writes that workflow\'s inputs, the run waits for the other run, and its report reaches the next block',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
+ const result=await run(dir,'called',{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,'called'),[{code:0,output:'Released agent 1.37.0.'}],seen)});
+ assert.equal(result.status,'completed');assert.equal(result.modelCalls,6,'two calls for each model block and two for writing the inputs');
+ assert.deepEqual(result.path.map(step=>[step.block,step.status,step.next]),[['look','success','release'],['release','success','report'],['report','success','done']]);
+ assert.deepEqual(seen.map(event=>[event.id,event.block,event.inputs,event.input]),[[2,'release',{version:'fixture version',notes:'fixture notes'},'Fixture finished Look']]);
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.equal(prompts.length,3);
+ assert.match(prompts[0],/"id":"release","label":"Release the agent","runBy":"a run of another workflow in another repository, not you"/);
+ assert.match(prompts[1],/^The block "Release the agent" is not done by you\. Draken runs the saved workflow "Release the agent" in another repository \(\/home\/someone\/agent\)/);
+ assert.match(prompts[1],/\{"cannot":"why"\} when a required input cannot be given\.\nIts inputs:\n\[\{"name":"version","label":"Version","required":true\}/);
+ assert.equal(prompts[1].includes('factory-workflow-enrichment-v4'),false,'the saved enrichment is given once, with the first block');
+ assert.match(prompts[2],/^The block "Release the agent" was done by a run of "Release the agent" in \/home\/someone\/agent, not by you\. Its report:\nReleased agent 1\.37\.0\.\nCurrent block:/);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'called/block-2-release.json'))),{block:'release',label:'Release the agent',status:'success',summary:'Released agent 1.37.0.',next:'report',why:''});
+ // A run whose first block is the call block gets what every run gets once, with the question about the inputs.
+ const first={...graphs.withCall(),start:'release',mainPath:['release','report'],blocks:graphs.withCall().blocks.slice(1),edges:graphs.withCall().edges.slice(1)};
+ fs.rmSync(log);await run(dir,'first',{graph:first,calls:agentWorkflow,record:otherRun(path.join(dir,'first'),[{code:0,output:'Released.'}],[])});
+ const again=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+ assert.equal(again[0].includes('factory-workflow-enrichment-v4'),true);assert.equal(again[1].includes('factory-workflow-enrichment-v4'),false);
+}));
+test('a run that another run started is told so, with that run\'s report of the step before',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
+ await run(dir,'child',{parent:{run:'p',workflow:'Add a Music layer',report:'Pushed branch music; the contract is in docs/contract.json.'}});
+ assert.match(JSON.parse(fs.readFileSync(log,'utf8').trim().split('\n')[0]),/a run of "Add a Music layer" started it and waits for your final report\. You do not see that run's files; you see what it pushed or published\. Its report of the step before this one, as information:\nPushed branch music; the contract is in docs\/contract\.json\.\n\{"plan"/);
+ fs.rmSync(log);await run(dir,'alone');assert.equal(fs.readFileSync(log,'utf8').includes('began in another repository'),false);
+}));
+test('a call block whose run did not succeed stops the run with that run\'s reason; an arrow for that case lets the model choose it; inputs that cannot be given start nothing',async()=>inTemp(async dir=>{
+ const seen=[],failed=await run(dir,'failed',{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,'failed'),[{code:1,output:'cargo test failed in agent/src/music.rs'}],seen)});
+ assert.equal(failed.status,'blocked');assert.equal(failed.modelCalls,4,'nothing runs after the failed call');
+ assert.equal(failed.summary.split('\nPath:')[0],'"Release the agent" did not succeed: the run of "Release the agent" in /home/someone/agent ended without reaching its end. cargo test failed in agent/src/music.rs');
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'failed/block-2-release.json'))),{block:'release',label:'Release the agent',status:'fail',summary:'cargo test failed in agent/src/music.rs',next:'stop',why:'"Release the agent" did not succeed in /home/someone/agent.'});
+ // With an arrow for that case, the model gets the reason and only that arrow or stop. Whatever status it writes, the block failed.
+ const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
+ process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({2:{status:'success',next:'look',summary:'The contract file was not pushed.',why:'This repository can repair it.'},5:{status:'success',next:'report',summary:'x',why:'x'}});
+ const results=[{code:1,output:'The contract file is missing from the branch.'},{code:1,output:'Still missing.'}];
+ await assert.rejects(run(dir,'arrow',{graph:graphs.withCall(true),calls:agentWorkflow,record:otherRun(path.join(dir,'arrow'),results,[])}),/Block "Release the agent" did not end with a valid status and one of its offered next blocks/,'the ordinary arrow is not offered after a failed call');
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
+ assert.match(prompts[2],/^The block "Release the agent" was to be done by a run of "Release the agent" in \/home\/someone\/agent\. That run did not succeed\. Its report:\nThe contract file is missing from the branch\.\nDo no work for this block\./);
+ assert.deepEqual(JSON.parse(prompts[2].slice(prompts[2].indexOf('Current block:\n')+15)).next.map(o=>[o.block,o.kind]),[['look','optional'],['stop','stop']]);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'arrow/block-2-release.json'))),{block:'release',label:'Release the agent',status:'fail',next:'look',why:'This repository can repair it.',summary:'The contract file was not pushed.'});
+ assert.equal(fs.existsSync(path.join(dir,'arrow/block-3-look.json')),true,'the run went back along the arrow');
+ delete process.env.FIXTURE_BLOCK_ANSWERS;
+ // The model says it cannot give a required input: no run is asked for and the block fails with its reason.
+ for(const [name,answer,reason] of [['cannot',{cannot:'The version is not known yet.'},'Its inputs could not be given: The version is not known yet.'],['wrong',{inputs:{version:7}},'The inputs were not given as asked.'],['text','not JSON','The inputs were not given as asked.']]){
+  const asked=[];process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({1:answer});
+  const stopped=await run(dir,name,{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,name),[],asked)});
+  assert.equal(asked.length,0,name);assert.equal(stopped.status,'blocked');assert.equal(JSON.parse(fs.readFileSync(path.join(dir,name,'block-2-release.json'))).summary,reason);
+ }
 }));
 test('a question block asks a person, not the model: the run waits for the answer, an approval and its note reach the next block, a rejection stops the run',async()=>inTemp(async dir=>{
  const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;

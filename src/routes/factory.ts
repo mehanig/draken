@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { HttpError } from '../errors';
+import { callFromRun } from '../inbox';
 import { route, connected } from './http';
 import { readFactory } from '../factory/service';
 import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog, runScript, removeRepository } from '../factory/workspace';
@@ -27,6 +29,13 @@ router.get('/workspaces/:id', route(async (req, res) => { res.json(await readRun
 router.get('/workspaces/:id/scripts/:folder/:name', route((req, res) => { res.json(runScript(String(req.params.id), `${String(req.params.folder)}/${String(req.params.name)}`)); }));
 router.get('/workspaces/:id/log', route(async (req, res) => { res.json(await workspaceLog(String(req.params.id))); }));
 router.post('/workspaces', route(async (req, res) => { res.status(202).json(await startWorkspace(req.body, req.headers.authorization?.replace(/^Bearer /, '') || '')); }));
+/** The run's host process calls this when the run reaches a call block whose workflow belongs to another repository. */
+router.post('/workspaces/:id/calls', route((req, res) => {
+  const body = req.body as { block?: unknown; visit?: unknown; inputs?: unknown; report?: unknown } | null;
+  if (!body || typeof body.block !== 'string' || !Number.isInteger(body.visit)) throw new HttpError(400, 'A call block and the visit number are required.');
+  callFromRun(String(req.params.id), body.block, body.visit as number, body.inputs, typeof body.report === 'string' ? body.report : '', req.headers.authorization?.replace(/^Bearer /, '') || '');
+  res.status(202).end();
+}));
 router.post('/workspaces/:id/cancel', route((req, res) => { cancelWorkspace(String(req.params.id)); res.status(204).end(); }));
 router.get('/', route((req, res) => connected(res, async signal => {
   res.json(await readFactory(req.query.before === undefined ? undefined : Number(req.query.before), signal));

@@ -50,7 +50,8 @@ export function pendingAsk(message: MessageRow): { runId: string; block: string;
   if (message.status !== 'needs_reply' || !message.run_id) return null;
   const last = getDb().prepare('SELECT kind,data_json FROM inbox_events WHERE message_id=? ORDER BY id DESC LIMIT 1').get(message.id) as Pick<EventRow, 'kind' | 'data_json'> | undefined;
   const data: InboxEvent['data'] = last?.kind === 'question' ? JSON.parse(last.data_json) : {};
-  return data.ask && data.runId === message.run_id ? { runId: message.run_id, ...data.ask } : null;
+  // The run that asks is the message's run, or a run that it started at a call block (`firstRun` then names the message's run).
+  return data.ask && data.runId && (data.firstRun || data.runId) === message.run_id ? { runId: data.runId, ...data.ask } : null;
 }
 /** Queued messages in the order they will start. */
 export const queued = () => (getDb().prepare("SELECT id FROM inbox_messages WHERE status='queued' ORDER BY updated_at,id").all() as { id: number }[]).map(r => r.id);

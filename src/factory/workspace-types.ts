@@ -8,6 +8,8 @@ export interface WorkspaceRun {
   modelCalls: number | null; stages: { name: string; status: string }[]; patchBytes: number;
   /** The earlier run whose uncommitted changes this run started from. */
   continueFrom?: string;
+  /** Set on a run that another run started at a call block (the block's id in that run's graph): its workflow belongs to this run's repository. */
+  parent?: { run: string; block: string };
 }
 /** A run as listed on the Runs tab: named by its workflow. */
 export type ListedRun = WorkspaceRun & { workflowName: string };
@@ -23,6 +25,9 @@ export type RunDetail = ListedRun & {
   /** While the run is going: the block it is in, since when, and the agent's latest action (times are absent for runs recorded before they were kept).
    * `asking` is set while the run waits at a question block for a person's answer. */
   current: { id: string; label: string; startedAt: string | null; tool: string | null; action: string | null; actionAt: string | null; asking: boolean } | null;
+  /** The runs this run started at call blocks, each in the repository of its workflow, oldest first. Their blocks are shown in `graph` and `blocks`
+   * under the call block; calls and cost are each run's own plus those of the runs it started. */
+  children: { id: string; block: string; workflowName: string; repository: string; status: string; modelCalls: number | null; costUsd: number | null }[];
 };
 /** A repository Factory runs workflows in, as saved in Settings → Repositories. */
 export interface FactoryRepository {
