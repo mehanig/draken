@@ -314,7 +314,9 @@ Reused, unchanged:
 ### The life of a plan
 
 1. **Ask.** In chat or in the Inbox the person asks for a plan: "Plan the feature …". They can name the repository; otherwise Draken chooses it as it does for any request, and asks when it is unclear.
-2. **Research.** Draken searches the history for what was decided and done before on this subject, and starts a research run in the repository. The run reads the code and gets: the request, the evidence found, and the saved workflows of every repository with their purpose, inputs and outside actions. It changes nothing and publishes nothing. Its result is the plan.
+2. **Research.** Draken searches the history for what was decided and done before on this subject, and starts a research run in the repository. The run reads the code and gets: the research instruction, the repository's `AGENTS.md`, the request, the evidence found, and the saved workflows of every repository with their purpose, inputs and outside actions. It changes nothing and publishes nothing. Its result is the plan.
+   - **The research instruction is Draken's own**, the same for every repository, so a plan can be asked for with no setup. It says what a plan is, what an item must contain, and the aim that each item is easy to review.
+   - **`AGENTS.md` is given to the research run by Draken**, from the root of the commit it reads, in its first prompt. An ordinary run gets no instruction file on its own (a workflow tells it to read one); research must not depend on that, because the repository's rules decide how work is split, checked and released. A repository without `AGENTS.md` is researched without it, and the plan says so. The instruction also tells the run to read the documents that `AGENTS.md` points to when they matter for the request.
 3. **Propose.** Draken checks the plan's form (below) and saves it. Chat or the thread answers with the plan's address.
 4. **Review.** On the plan's page the person reads each item and approves it, changes its text, removes it, moves it, or writes a note for Draken to revise it. Nothing runs before an item is approved.
 5. **Execute.** Approved items become Inbox messages, one at a time, in the plan's order. Each has its workflow, inputs and allowed outside actions fixed by the approved item; no workflow is chosen again.
@@ -372,20 +374,20 @@ If a later change lets the plan start or change work without a person, it has be
 - **Several items at the same time.**
 - **Research in several repositories.** The research run reads one repository. For a feature in two, the plan is made from one of them; for the other it uses its saved workflows and the history, and says what it could not read. Reading the other repository can later be a call block from the research run.
 - **Plans that write workflows.** Missing workflows are named (rule 4), not created.
+- **A research instruction of the repository's own.** The instruction is Draken's. A repository shapes its plans through its `AGENTS.md` and its saved workflows.
 - **Voice.** A plan can be asked for in a voice conversation as any request can, and the answer names the page; reviewing is on the page.
 
-### Open questions for the owner
+### Decisions of the owner
 
-The rules above hold my proposed answer to each. Each can change.
-
-1. **Approval (rule 2).** Per item, with one button for all? Or must the whole plan be approved as one?
-2. **When what happened differs from the plan (rule 6).** Check before each item and ask when it changed? Or run the plan exactly as approved and stop only at a failure?
-3. **Order (rule 5).** One item at a time in the first version?
-4. **No workflow for a part (rule 4).** Mark it and wait, or let Draken propose a new hand-written workflow as part of the plan?
-5. **Several repositories.** Research from one repository in the first version?
-6. **Where an item starts (rule 7).** Should a plan prefer "each item ends merged" (more, smaller pull requests; each item is checked on its own) or "later items start from the earlier item's branch" (one larger pull request at the end)? This changes how many merges and deployments a plan causes.
-7. **Revising (rule 9).** Is a new research run for a revision acceptable (it costs like the first one, less the reading already done), or should a note change only the item's text without reading code again?
-8. **Who writes the research instruction.** It can be fixed in Draken (the same for every repository), or a hand-written workflow of the repository ("research and plan") that the owner can change. The second is the same mechanism as everything else; the first works with no setup.
+1. **Approval.** Per item, with one button for all proposed items (rule 2).
+2. **When what happened differs from the plan.** Draken checks each item before it starts and asks when it changed (rule 6).
+3. **Order.** One item at a time in the first version (rule 5). With no fixed number of items a long plan takes long this way; items at the same time are the first thing to add after it.
+4. **No workflow for a part.** The item is marked and waits; Draken does not make up a procedure (rule 4).
+5. **Several repositories.** Research reads one repository in the first version and says what it could not read.
+6. **Where an item starts.** The plan says it for each item, and the person sees and can change it before approving (rule 7). Neither "every item ends merged" nor "one pull request at the end" is fixed for all plans.
+7. **Revising.** A note on an item starts a new research run from the saved plan and the note (rule 9).
+8. **The research instruction.** Draken provides it. The repository's `AGENTS.md` is given to the research run with it.
+9. **Number of items.** Not fixed. The research is told that each item must be easy for a person to review.
 
 ### Evidence that would show it works
 
@@ -393,7 +395,7 @@ Tests can show the form checks, the order, approval and the page. They cannot sh
 
 | Case | Required result |
 |---|---|
-| A real feature in one repository | The plan's items are small and in a sensible order; each names its workflow, inputs and outside actions; its decisions name the other choice and the reason; the owner can judge each item without opening the code |
+| A real feature in one repository | The plan follows the repository's `AGENTS.md` (for example its rules on checks, versions and releases show in the items). The plan's items are small and in a sensible order; each names its workflow, inputs and outside actions; its decisions name the other choice and the reason; the owner can judge each item without opening the code |
 | Evidence from history | At least one item relies on something decided earlier and links to that session |
 | Approve some, revise one | The revised item changes; approved items stay approved; nothing ran before approval |
 | Execute | Each approved item becomes one Inbox message with the fixed workflow, inputs and permissions; items run in order; the page shows each state and the total cost |
