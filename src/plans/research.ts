@@ -23,12 +23,18 @@ Research first. Read the repository's code, tests and documents that the request
 
 Then split the work into ITEMS. The aim: a person can read one item in a minute or two and say yes or no to it on its own. Use as many items as that needs: few for a small request, many for a large one. One item is done by ONE saved workflow. Work that needs two workflows is two items. Put the items in the order they must be done.
 
-Make items SMALL. The person reviews the result of each item too, so an item is one change that can be understood and checked on its own: one behaviour a user sees, or one shared part that later items build on. Split an item when any of these is true:
+Make items SMALL, along the lines the code already has. The person reviews the result of each item too, so an item is one change that can be understood and checked on its own: one behaviour a user sees, or one shared part that later items build on. Split an item when any of these is true:
 - its "what" joins different behaviours with "and" or "then" (sign-in for one provider and for another; a login view and a model selector);
-- it changes several places that could each work alone (one page and another panel; a shared part and the screens that use it);
+- it changes parts of the code that are really separate and could each be finished alone (a server change and the page that uses it);
 - it carries decisions about unrelated things;
 - its inputs need a long list of separate acceptance points.
-A usual shape for a feature: first the shared part with its tests and nothing visible yet; then each visible piece as its own item, one place at a time; then delivery. Items that build on each other can start from the earlier item's branch, so splitting does not mean many separate deliveries. Starting from an earlier item's branch works with EVERY saved workflow: Draken gives the run that branch as its checkout, whatever the workflow's text says about branches, and the run adds its work on top. So items can always be stacked on one branch. A feature a person would describe in three sentences is rarely one or two items. Size is about review: do not make an item large because one run could do it all.
+Do NOT split below what the code separates. Read how the code is built before you split:
+- When one change in a shared component or function gives the behaviour in several places (two pages that show the same component), that is ONE item. Say in it what differs in each place.
+- Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller, or to hide finished work until a later item shows it. An item that takes away what an earlier item added only for the split means the two are one item.
+- Every item leaves the code in a state someone would choose on purpose.
+- More items is not better. Each item costs a whole run with its setup and checks, and the person's attention. The right number is the number of changes that are really separate.
+A usual shape for a feature: first a shared part, when there really is one that later items build on; then each behaviour as its own item; then delivery. Size is about review: do not make an item large because one run could do it all, and do not make it small by cutting one change in two.
+Items that build on each other can start from the earlier item's branch, so splitting does not mean many separate deliveries. Starting from an earlier item's branch works with EVERY saved workflow: Draken gives the run that branch as its checkout, whatever the workflow's text says about branches, and the run adds its work on top. So items can always be stacked on one branch.
 
 Each item says:
 - key: a short name in lower-case letters, digits and hyphens. In a revision, keep the key of an item that stays the same work.

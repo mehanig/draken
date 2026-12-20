@@ -71,7 +71,9 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.deepEqual([input.plan,input.repository,input.ref],[id,repo,'main']);
  assert.match(input.preface,/^You are asked for a PLAN, not for the work\./);assert.match(input.preface,/a person can read one item in a minute or two/);
  assert.match(input.preface,/Starting from an earlier item's branch works with EVERY saved workflow/);assert.match(input.preface,/do not deliver an unfinished feature piece by piece/);assert.match(input.preface,/plan ONE delivery item at the end/);
- assert.match(input.preface,/Make items SMALL\. The person reviews the result of each item too/);assert.match(input.preface,/Size is about review: do not make an item large because one run could do it all\./);
+ assert.match(input.preface,/Make items SMALL, along the lines the code already has\./);assert.match(input.preface,/Do NOT split below what the code separates\./);
+ assert.match(input.preface,/two pages that show the same component\), that is ONE item/);assert.match(input.preface,/Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller/);
+ assert.match(input.preface,/do not make an item large because one run could do it all, and do not make it small by cutting one change in two\./);
  assert.match(input.preface,/The repository's rules \(AGENTS\.md\):\n<agents_md>\nMerging to main deploys the site\.\n<\/agents_md>/);assert.match(input.preface,/<request>\nAdd music layers\.\n<\/request>$/);
  assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','workflows.json']);
  assert.deepEqual(JSON.parse(input.given['workflows.json']).map(w=>[w.ref,w.repository,w.purpose,w.inputs.map(i=>i.name),w.outside.map(o=>o.id)]),
