@@ -74,6 +74,10 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.deepEqual([input.plan,input.repository,input.ref],[id,repo,'main']);
  assert.match(input.preface,/^You are asked for a PLAN, not for the work\./);assert.match(input.preface,/a person can read one item in a minute or two/);
  assert.match(input.preface,/Starting from an earlier item's branch works with EVERY saved workflow/);assert.match(input.preface,/do not deliver an unfinished feature piece by piece/);assert.match(input.preface,/plan ONE delivery item at the end/);
+ // The plan's words are for a person: who reads which field, and Draken's own rule for plain words.
+ assert.match(input.preface,/A plan has TWO READERS, and each field is written for one of them\./);assert.match(input.preface,/The PERSON who approves reads: title, what, decisions, doneWhen, the captions of pictures, and the plan's understood, notInPlan and unknown\./);
+ assert.match(input.preface,/The RUN that does the item reads: inputs\. Put there everything exact and technical/);assert.match(input.preface,/doneWhen: one or two sentences: what the person would see when it worked\./);
+ assert.match(input.preface,/How to write: Use simple, direct English unless the user requests another language\. Avoid corporate buzzwords, sales language and vague technical jargon\./);assert.match(input.preface,/The repository's rules about writing apply to these texts too\./);
  assert.match(input.preface,/Make items SMALL, along the lines the code already has\./);assert.match(input.preface,/Do NOT split below what the code separates\./);
  assert.match(input.preface,/two pages that show the same component\), that is ONE item/);assert.match(input.preface,/Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller/);
  assert.match(input.preface,/do not make an item large because one run could do it all, and do not make it small by cutting one change in two\./);

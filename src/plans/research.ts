@@ -7,6 +7,7 @@ import { evidenceDependencies } from '../evidence-adapter';
 import { invokePi } from '../sync/pi';
 import { defaultModels } from '../sync/models';
 import { cleanText } from '../sync/normalize';
+import { PLAIN_ENGLISH } from '../plain-english';
 import { readFactory } from '../factory/service';
 import { listRepositories } from '../factory/repositories';
 import { defaultBranch, git, publishedBranch } from '../factory/git';
@@ -37,20 +38,26 @@ Do NOT split below what the code separates. Read how the code is built before yo
 A usual shape for a feature: first a shared part, when there really is one that later items build on; then each behaviour as its own item; then delivery. Size is about review: do not make an item large because one run could do it all, and do not make it small by cutting one change in two.
 Items that build on each other can start from the earlier item's branch, so splitting does not mean many separate deliveries. Starting from an earlier item's branch works with EVERY saved workflow: Draken gives the run that branch as its checkout, whatever the workflow's text says about branches, and the run adds its work on top. So items can always be stacked on one branch.
 
+A plan has TWO READERS, and each field is written for one of them.
+- The PERSON who approves reads: title, what, decisions, doneWhen, the captions of pictures, and the plan's understood, notInPlan and unknown. They did not read the code and will not. Write these as you would tell a colleague across a table: short sentences, everyday words, what a user of the product would see. Do not use the code's internal names, file names, function names, test names or terms of this trade in them, unless the item is about that very thing; when you must, say in a few words what it is. No lists of cases. If a sentence only makes sense to someone who read the code, it is in the wrong field.
+- The RUN that does the item reads: inputs. Put there everything exact and technical: names in the code, every case to cover, the tests to write, what not to touch. Long and dense is right there. The person can open it and usually will not.
+- evidence is for either: where to look.
+The repository's rules about writing apply to these texts too.
+
 Each item says:
 - key: a short name in lower-case letters, digits and hyphens. In a revision, keep the key of an item that stays the same work.
-- title: a few words.
-- what: what this part does and why it is needed, in plain sentences a person can judge without opening the code.
-- decisions: every real choice you made for this part. For each: choice (what you chose), instead (the other way you did not take), reason (why). A decision without a reason is refused. Use [] when there was no choice. Do not invent choices.
+- title: a few words a user of the product would understand.
+- what: two or three short sentences: what this part does for the user (or for the later items) and why it is needed.
+- decisions: every real choice you made for this part. For each: choice (what you chose), instead (the other way you did not take), reason (why): one plain sentence each. A decision without a reason is refused. Use [] when there was no choice. Do not invent choices.
 - workflow: the ref of the saved workflow that does it (W1, W2, ...). Choose by what the workflow really does, not by its title. When NO saved workflow can do this part, set workflow to "" and say in missing what workflow would be needed; do not bend another workflow to it and do not describe a procedure of your own. Otherwise missing is "".
 - inputs: a value for each input of that workflow, written for this item. They are all the run will know of your research: say exactly what to build and how to tell it is right. Give only inputs the workflow declares.
 - allow: the ids of the workflow's outside actions that this item needs. Approving the item allows exactly these. Allow what the item needs to reach its end and nothing more.
 - dependsOn: the keys of the earlier items whose work this item really needs. Two pieces that do not need each other do not depend on each other, even when one comes later in the plan.
 - startsFrom: "" when the item starts from the default branch (then the work of the items it depends on must be merged by then: by their own workflow, or by an item of its own). Or the key of the earlier item whose pushed branch it starts from (then the items stack and are merged together later). Choose from the repository's rules. Where a merge deploys or publishes (read the rules and the CI files to find out), do not deliver an unfinished feature piece by piece: users would get half of it, and every merge would be a deployment. Stack the items of one feature on one branch and plan ONE delivery item at the end. Merge a piece on its own only when it is complete and useful to users without the rest, and say that as a decision. The person sees this and can change it.
-- doneWhen: how a person can tell that it worked.
+- doneWhen: one or two sentences: what the person would see when it worked. ("Both Pi views show a Sign in with OpenAI button, and signing in with it works without typing a command.") The list of tests and cases belongs in inputs, not here.
 - evidence: what the item relies on, as { ref, note }: ref is a history reference from history.json (copy it exactly) or a place in the code (a file path, with a line when it helps); note says what it shows.
 
-The plan also says, once: understood (the request as you understood it), notInPlan (parts of the requested work, or work a reader would expect, that you left out, and why), unknown (what you could not find out about the work and that changes what should be done; say so plainly rather than guess). These are about the work, not about this research run: do not list that planning changes nothing, or facts about this container.
+The plan also says, once, for the person: understood (the request as you understood it, in two or three sentences), notInPlan (parts of the requested work, or work a reader would expect, that you left out, and why; one sentence each), unknown (what you could not find out about the work and that changes what should be done; one or two plain sentences each; say so plainly rather than guess). These are about the work, not about this research run: do not list that planning changes nothing, or facts about this container.
 
 Write the plan as files:
 - /factory/out/plan/plan.json: {"understood":"...","notInPlan":["..."],"unknown":["..."],"items":["first-key","second-key"]} with the item keys in the plan's order.
@@ -119,7 +126,8 @@ export async function research(id: number, onSaved: () => void, note?: { itemKey
     const refOf = new Map(workflows.map(workflow => [workflow.id, workflow.ref])), rows = itemRows(id).filter(row => row.status !== 'removed');
     const saved = note ? { understood: plan.understood, notInPlan: JSON.parse(plan.not_in_plan_json), unknown: JSON.parse(plan.unknown_json),
       items: rows.map(row => { const item = bodyOf(row); return { ...item, workflow: refOf.get(item.workflow) || '', started: row.message_id !== null }; }) } : undefined;
-    const preface = [INSTRUCTION,
+    // The plan is read by a person: Draken's own rule for the words it writes goes with the instruction, as it does with chat.
+    const preface = [INSTRUCTION, `How to write: ${PLAIN_ENGLISH}`,
       agents ? `The repository's rules (AGENTS.md):\n<agents_md>\n${agents}\n</agents_md>\nRead the documents it points to when they matter for the request.` : 'This repository has no AGENTS.md. Say so in unknown.',
       `The request:\n<request>\n${plan.request}\n</request>`,
       ...(note ? [`This is a REVISION. The plan so far is in /factory/given/current-plan.json. The person wrote this note about the item "${note.itemKey}":\n<note>\n${note.text}\n</note>\nChange what the note asks for and what must follow from it. Leave every other item exactly as it is, with its key, so that it keeps its approval. An item with "started": true is already at work or done: do not change it (leave "started" out of the files you write). Write the whole plan again as files.`] : [])].join('\n\n');
