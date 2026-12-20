@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { route } from './http';
 import { HttpError } from '../errors';
-import { approve, approveAll, editItem, listPlans, moveItem, readPlan, removeItem, requestPlan, resumePlan, reviseItem, stopPlan } from '../plans';
+import { approve, approveAll, editItem, listPlans, moveItem, planImage, readPlan, removeItem, requestPlan, resumePlan, reviseItem, stopPlan } from '../plans';
 import type { AuthenticatedRequest } from '../auth/middleware';
 
 const router = Router();
@@ -15,6 +15,7 @@ router.post('/', route(async (req, res) => {
   res.status(201).json(await requestPlan(request, body?.repository as string | undefined, (req as AuthenticatedRequest).user?.username || 'local'));
 }));
 router.get('/:id', route(async (req, res) => { res.json(await readPlan(id(String(req.params.id)))); }));
+router.get('/:id/images/:name', route((req, res) => { res.sendFile(planImage(id(String(req.params.id)), String(req.params.name)), { headers: { 'Cache-Control': 'private, max-age=31536000, immutable' } }); }));
 router.post('/:id/approve', route((req, res) => { approveAll(id(String(req.params.id))); res.status(204).end(); }));
 router.post('/:id/stop', route((req, res) => { stopPlan(id(String(req.params.id))); res.status(204).end(); }));
 router.post('/:id/resume', route(async (req, res) => { await resumePlan(id(String(req.params.id))); res.status(204).end(); }));

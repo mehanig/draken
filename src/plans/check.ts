@@ -28,7 +28,11 @@ export interface PlanItem {
   doneWhen: string;
   /** What the item relies on: history references (H...) and places in the code. */
   evidence: { ref: string; note: string }[];
+  /** Pictures of a draft of the item, made during research: an image file and what it shows. Absent or empty when there is none. */
+  images?: { file: string; caption: string }[];
 }
+/** The name of a picture file: plain, with no folder. */
+export const imageName = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9][a-z0-9-]{0,79}\.(?:png|jpg|jpeg|webp)$/.test(value);
 export interface Plan {
   /** The request as the research understood it. */
   understood: string;
@@ -42,10 +46,11 @@ export interface Plan {
 const text = (value: unknown, max: number): value is string => typeof value === 'string' && !!value.trim() && value.length <= max;
 const texts = (value: unknown, max: number): value is string[] => Array.isArray(value) && value.every(entry => text(entry, max));
 const fields = (value: unknown, names: string[]): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(name => names.includes(name));
-const ITEM = ['key', 'title', 'what', 'decisions', 'workflow', 'missing', 'inputs', 'allow', 'dependsOn', 'startsFrom', 'doneWhen', 'evidence'];
+const ITEM = ['key', 'title', 'what', 'decisions', 'workflow', 'missing', 'inputs', 'allow', 'dependsOn', 'startsFrom', 'doneWhen', 'evidence', 'images'];
 
-/** What is wrong with one item on its own, in words its writer can act on. `history` holds the history references the plan may name. */
-export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[]): string[] {
+/** What is wrong with one item on its own, in words its writer can act on. `history` holds the history references the plan may name;
+ * `pictures` the picture files that exist (not given: the files are not checked here). */
+export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[]): string[] {
   if (!fields(value, ITEM)) return [`an item is an object with only these fields: ${ITEM.join(', ')}`];
   const item = value as Partial<PlanItem>, problems: string[] = [];
   if (typeof item.key !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(item.key)) return ['key must be a short name of lower-case letters, digits and hyphens that starts with a letter'];
@@ -60,6 +65,10 @@ export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], hi
   });
   if (!Array.isArray(item.evidence) || item.evidence.some(entry => !fields(entry, ['ref', 'note']) || !text(entry.ref, 300) || !text(entry.note, 600))) say('evidence must be a list of { ref, note }: a history reference or a place in the code, and what it shows');
   else for (const entry of item.evidence) if (/^H[a-f0-9]{24}$/.test(entry.ref) && !history.includes(entry.ref)) say(`evidence ${entry.ref} is not one of the history references that were given`);
+  if (item.images !== undefined) {
+    if (!Array.isArray(item.images) || item.images.some(entry => !fields(entry, ['file', 'caption']) || !imageName(entry.file) || !text(entry.caption, 300))) say('images must be a list of { file, caption }: a .png, .jpg or .webp file name in lower-case letters, digits and hyphens, and what the picture shows');
+    else for (const entry of item.images) if (pictures && !pictures.includes(entry.file)) say(`the picture ${entry.file} is not in the images folder`);
+  }
   if (!texts(item.dependsOn, 40) || new Set(item.dependsOn).size !== item.dependsOn.length) say('dependsOn must be a list of item keys, each once (empty when it depends on nothing)');
   if (typeof item.startsFrom !== 'string') say('startsFrom must be "" (the default branch) or the key of an earlier item');
   if (typeof item.workflow !== 'string' || typeof item.missing !== 'string') { say('workflow and missing must be text'); return problems; }
@@ -86,7 +95,7 @@ export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], hi
 }
 
 /** What is wrong with a plan; an empty list when it can be saved. */
-export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[]): string[] {
+export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[]): string[] {
   if (!fields(value, ['understood', 'notInPlan', 'unknown', 'items'])) return ['a plan is an object with only these fields: understood, notInPlan, unknown, items'];
   const plan = value as Partial<Plan>, problems: string[] = [];
   if (!text(plan.understood, 4000)) problems.push('understood must say the request as you understood it, in 1 to 4,000 characters');
@@ -95,7 +104,7 @@ export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], hi
   if (!Array.isArray(plan.items) || !plan.items.length) return [...problems, 'a plan needs at least one item'];
   const earlier: string[] = [];
   for (const entry of plan.items) {
-    const found = checkItem(entry, workflows, history); problems.push(...found);
+    const found = checkItem(entry, workflows, history, pictures); problems.push(...found);
     const item = entry as PlanItem;
     if (typeof item?.key !== 'string' || found.some(problem => problem.startsWith('key ') || problem.startsWith('an item is'))) continue;
     if (earlier.includes(item.key)) { problems.push(`item ${item.key}: another item has this key`); continue; }

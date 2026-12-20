@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { getDb } from '../db/schema';
+import { getDataDir } from '../data-dir';
 import { recordedCost } from '../sync/cost';
 import type { ModelCallMetric } from '../types';
 import type { InboxStatus } from '../inbox/types';
@@ -26,7 +27,15 @@ export function setPlanStatus(id: number, status: PlanRow['status'], problem: st
 /** A plan's items in the plan's order, each with its Inbox message's status. */
 export const itemRows = (plan: number) => getDb().prepare(`SELECT i.*,m.status message_status FROM plan_items i LEFT JOIN inbox_messages m ON m.id=i.message_id
   WHERE i.plan_id=? ORDER BY i.position,i.id`).all(plan) as ItemRow[];
-export const bodyOf = (row: ItemRow) => JSON.parse(row.body_json) as PlanItem;
+export const bodyOf = (row: Pick<ItemRow, 'body_json'>) => JSON.parse(row.body_json) as PlanItem;
+/** An item's text as it is saved and compared: the same item always gives the same text, in whatever order its fields were written. */
+export function itemText(item: PlanItem): string {
+  return JSON.stringify({ key: item.key, title: item.title, what: item.what, decisions: item.decisions.map(d => ({ choice: d.choice, instead: d.instead, reason: d.reason })), workflow: item.workflow, missing: item.missing,
+    inputs: Object.fromEntries(Object.keys(item.inputs).sort().map(name => [name, item.inputs[name]])), allow: item.allow, dependsOn: item.dependsOn, startsFrom: item.startsFrom, doneWhen: item.doneWhen,
+    evidence: item.evidence.map(e => ({ ref: e.ref, note: e.note })), images: (item.images || []).map(i => ({ file: i.file, caption: i.caption })) });
+}
+/** Where a plan's pictures are kept. */
+export const imageFolder = (plan: number) => path.join(getDataDir(), 'plans', String(plan));
 
 /** Where an item is, from its own record and its Inbox message's status. */
 export function itemState(row: Pick<ItemRow, 'status' | 'body_json' | 'message_status'>): ItemState {
@@ -63,9 +72,9 @@ export function saveResearch(id: number, plan: Plan, history: string[], agentsFi
       .run(plan.understood, JSON.stringify(plan.notInPlan), JSON.stringify(plan.unknown), JSON.stringify(history), agentsFile ? 1 : 0, now(), id);
     const before = new Map(itemRows(id).map(row => [row.key, row]));
     plan.items.forEach((item, position) => {
-      const body = JSON.stringify(item), existing = before.get(item.key);
+      const body = itemText(item), existing = before.get(item.key);
       if (!existing) db.prepare("INSERT INTO plan_items(plan_id,key,position,status,body_json) VALUES (?,?,?,'proposed',?)").run(id, item.key, position, body);
-      else if (existing.message_id !== null || existing.body_json === body) db.prepare('UPDATE plan_items SET position=? WHERE id=?').run(position, existing.id);
+      else if (existing.message_id !== null || itemText(bodyOf(existing)) === body) db.prepare('UPDATE plan_items SET position=? WHERE id=?').run(position, existing.id);
       else db.prepare("UPDATE plan_items SET position=?,status='proposed',body_json=?,change=NULL WHERE id=?").run(position, body, existing.id);
       before.delete(item.key);
     });
