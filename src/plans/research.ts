@@ -13,8 +13,9 @@ import { defaultBranch, git, publishedBranch } from '../factory/git';
 import { researchFolder, startResearchRun } from '../factory/workspace';
 import type { WorkspaceRun } from '../factory/workspace-types';
 import { logFailure } from '../log';
-import { assemble, checkPlan, type Plan, type PlanWorkflow } from './check';
-import { addWork, bodyOf, itemRows, planRow, saveResearch, setPlanStatus, type Usage } from './store';
+import { createHash } from 'node:crypto';
+import { assemble, checkPlan, imageName, type Plan, type PlanWorkflow } from './check';
+import { addWork, bodyOf, imageFolder, itemRows, planRow, saveResearch, setPlanStatus, type Usage } from './store';
 
 /** What every research run is told: what a plan is and what an item must hold. The same for every repository. */
 const INSTRUCTION = `You are asked for a PLAN, not for the work. A person will read your plan and approve it part by part before anything is done. Later, separate runs do each approved part.
@@ -53,10 +54,12 @@ The plan also says, once: understood (the request as you understood it), notInPl
 
 Write the plan as files:
 - /factory/out/plan/plan.json: {"understood":"...","notInPlan":["..."],"unknown":["..."],"items":["first-key","second-key"]} with the item keys in the plan's order.
-- /factory/out/plan/items/<key>.json for each item: {"key":"...","title":"...","what":"...","decisions":[{"choice":"...","instead":"...","reason":"..."}],"workflow":"W1","missing":"","inputs":{"name":"value"},"allow":["id"],"dependsOn":[],"startsFrom":"","doneWhen":"...","evidence":[{"ref":"...","note":"..."}]}
+- /factory/out/plan/items/<key>.json for each item: {"key":"...","title":"...","what":"...","decisions":[{"choice":"...","instead":"...","reason":"..."}],"workflow":"W1","missing":"","inputs":{"name":"value"},"allow":["id"],"dependsOn":[],"startsFrom":"","doneWhen":"...","evidence":[{"ref":"...","note":"..."}],"images":[]}
 Write one file at a time. Then run: node /factory/given/check-plan.cjs  It lists what is wrong with the plan's form. Repair and run it again until it prints "No problems." Then read your plan once more as its reviewer: is every item small, is its reason clear, is the order right?
 
-Change nothing in the repository. Do not commit, push or publish anything. You were given no credentials for that.`;
+PICTURES, for items that change what a user sees. A person cannot judge a change to a screen from words. If the repository's instructions or files tell you how to build and run the application and how to take a screenshot (its browser tests usually show how), then for each such item make a quick DRAFT of the change in your checkout: its appearance only, in its real place with the application's real styling, with no working logic behind it. Take a screenshot of the screen with the draft and save it in /factory/out/plan/images/ as a .png file with a short name in lower-case letters, digits and hyphens. Name it in the item: "images":[{"file":"name.png","caption":"what the picture shows"}]. Keep the drafts of earlier items when a later item builds on them. A picture of the screen as it is now also helps when it is hard to say where a change goes; its caption says that it is the screen today. If the application cannot be built or run here, or the repository does not say how, do not spend long on it: give no pictures and say in unknown that none could be made, and why. An item that changes nothing a user sees has no pictures. In a revision, keep the "images" of an item whose appearance does not change exactly as they are in current-plan.json; those files are already kept.
+
+Your checkout is a scratch copy. You may edit it to make drafts and to try things; everything in it is thrown away when this run ends. Do not commit, push or publish anything. You were given no credentials for that.`;
 
 /** The saved workflows a plan can use: prepared, enabled, and in a repository Draken works in. Named W1, W2, ... for the research. */
 export async function planWorkflows(signal: AbortSignal): Promise<PlanWorkflow[]> {
@@ -123,13 +126,14 @@ export async function research(id: number, onSaved: () => void, note?: { itemKey
     const check = `const fs=require('node:fs'),path=require('node:path'),{assemble,checkPlan}=require('./check.js');
 const read=name=>{try{return fs.readFileSync(path.join('/factory/out/plan',name),'utf8');}catch{return undefined;}};
 const given=name=>JSON.parse(fs.readFileSync(path.join(__dirname,name),'utf8')),{plan,problems}=assemble(read);
-const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json')):[])];
+let made=[];try{made=fs.readdirSync('/factory/out/plan/images');}catch{}
+const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json'),[...made,...given('kept-images.json')]):[])];
 console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.');process.exit(all.length?1:0);\n`;
     const names = new Map(listRepositories().map(saved => [saved.path, saved.name]));
     const runId = randomUUID();
     const run = await startResearchRun({ id: runId, plan: id, repository: repository.path, ref, preface,
       instruction: 'Research the request and write the plan as the files described above. Check it with node /factory/given/check-plan.cjs until it prints "No problems." Report in a few sentences what the plan is and what you could not find out.',
-      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
+      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'kept-images.json': JSON.stringify(keptImages(id)), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
         'workflows.json': JSON.stringify(workflows.map(workflow => ({ ref: workflow.ref, repository: names.get(workflow.repository) || workflow.repository, purpose: workflow.purpose, appliesWhen: workflow.appliesWhen, inputs: workflow.inputs, outside: workflow.outside })), null, 1),
         ...(saved ? { 'current-plan.json': JSON.stringify(saved, null, 1) } : {}) } },
       ended => { try { const wasStopped = stopped(); finish(id, ended, workflows, found.refs, !!agents, fail); if (wasStopped) setPlanStatus(id, 'stopped'); else if (planRow(id)?.status === 'ready') onSaved(); } catch (error) { logFailure('A plan could not be saved', { plan: id }, error); fail('The plan could not be saved. See the server log.'); } });
@@ -139,16 +143,37 @@ console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.'
     if (!(error instanceof HttpError) && !controller.signal.aborted) logFailure('Research for a plan could not start', { plan: id }, error);
   }
 }
+/** The pictures a plan already keeps. A revision may name them again without making them again. */
+function keptImages(id: number): string[] { try { return fs.readdirSync(imageFolder(id)).filter(imageName); } catch { return []; } }
+/** Whether a file's first bytes are those of a PNG, JPEG or WebP picture. */
+function isPicture(file: string): boolean {
+  const head = Buffer.alloc(12), fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, 12, 0); } finally { fs.closeSync(fd); }
+  return head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) || head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))
+    || (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP');
+}
 /** The research run ended: read what it wrote, check it and save it, or say why there is no plan. */
 function finish(id: number, run: WorkspaceRun, workflows: PlanWorkflow[], refs: string[], agentsFile: boolean, fail: (reason: string) => void): void {
   if (run.status !== 'completed') return fail(`The research run ended as ${run.status}. ${cleanText(run.detail, 1500)}`);
   const folder = researchFolder(run.id);
   const { plan, problems } = assemble(name => { try { return fs.readFileSync(path.join(folder, name), 'utf8'); } catch { return undefined; } });
-  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs) : [])];
+  // Pictures the run made, and those the plan already keeps (a revision names them again).
+  const made = path.join(folder, 'images'), kept = keptImages(id);
+  let fresh: string[] = []; try { fresh = fs.readdirSync(made).filter(imageName); } catch { /* the run made no pictures */ }
+  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs, [...fresh, ...kept]) : [])];
+  for (const name of new Set(plan?.items.flatMap(item => (item.images || []).map(image => image.file)) || []))
+    if (fresh.includes(name) && !isPicture(path.join(made, name))) all.push(`the picture ${name} is not a PNG, JPEG or WebP image`);
   if (all.length || !plan) return fail(`The research run wrote a plan that cannot be used: ${all.slice(0, 12).join('; ')}`);
   // Saved items name their workflow by its ID, which stays the same when the short names of a later research differ.
   const idOf = new Map(workflows.map(workflow => [workflow.ref, workflow.id]));
-  const saved: Plan = { ...plan, items: plan.items.map(item => ({ ...item, workflow: item.workflow ? idOf.get(item.workflow)! : '' })) };
+  // A new picture is kept under a name made from its content, so a later research cannot replace it by using its name again.
+  const keep = (name: string) => {
+    if (!fresh.includes(name)) return name;
+    const bytes = fs.readFileSync(path.join(made, name)), stored = `${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}${path.extname(name)}`;
+    fs.mkdirSync(imageFolder(id), { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(imageFolder(id), stored), bytes, { mode: 0o600 });
+    return stored;
+  };
+  const saved: Plan = { ...plan, items: plan.items.map(item => ({ ...item, workflow: item.workflow ? idOf.get(item.workflow)! : '', images: (item.images || []).map(image => ({ file: keep(image.file), caption: image.caption })) })) };
   going.delete(id); saveResearch(id, saved, refs, agentsFile);
 }
 /** Stop the preparation of a plan's research; a research run that already started is cancelled as any run is. */

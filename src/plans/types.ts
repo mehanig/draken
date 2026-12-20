@@ -6,6 +6,7 @@ export type ItemState = 'proposed' | 'no_workflow' | 'approved' | 'waiting' | 'r
 export type PlanState = 'researching' | 'failed' | 'stopped' | 'review' | 'running' | 'done';
 /** An item as the plan's page shows it. `workflow` is the saved workflow's ID. */
 export interface PlanItemView extends PlanItem {
+  images: NonNullable<PlanItem['images']>;
   state: ItemState;
   /** The saved workflow's purpose and the repository's name, for display. */
   workflowName: string; repositoryName: string;

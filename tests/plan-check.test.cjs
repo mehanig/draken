@@ -55,11 +55,24 @@ test('every decision says what was chosen, what was not, and why; texts and evid
  for(const dependsOn of [['a','a'],[7],undefined,'a'])one({dependsOn},['item layer: dependsOn must be a list of item keys, each once (empty when it depends on nothing)']);
  // An item that has only its key is told everything it lacks, and nothing breaks.
  assert.equal(checkItem({key:'bare'},workflows,history).length,8);assert.deepEqual(checkPlan(plan([{key:'bare'}]),workflows,history),checkItem({key:'bare'},workflows,history));
- assert.deepEqual(checkItem({...item('layer'),extra:1},workflows,history),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence']);
+ assert.deepEqual(checkItem({...item('layer'),extra:1},workflows,history),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence, images']);
  for(const key of ['Layer','1st','has space','',7,'k'.repeat(41)])assert.deepEqual(checkItem(item(key),workflows,history),['key must be a short name of lower-case letters, digits and hyphens that starts with a letter'],String(key));
  assert.deepEqual(checkItem(item('k'.repeat(40)),workflows,history),[]);assert.deepEqual(checkItem(null,workflows,history).length,1);
  // Several problems of one item are all said.
  assert.equal(checkItem(item('layer',{title:'',what:'',allow:['x']}),workflows,history).length,3);
+});
+test('an item can name pictures: plain image file names with what they show; the files must exist when they are checked',()=>{
+ const form=['item layer: images must be a list of { file, caption }: a .png, .jpg or .webp file name in lower-case letters, digits and hyphens, and what the picture shows'];
+ one({images:[]},[]);one({images:[{file:'pi-panel.png',caption:'The panel with the new button.'},{file:'a.webp',caption:'x'},{file:'b2.jpg',caption:'x'},{file:'c.jpeg',caption:'x'}]},[]);
+ for(const images of ['a.png',[{file:'a.png'}],[{file:'a.png',caption:''}],[{file:'a.png',caption:'x',extra:1}],['a.png'],[{file:'../a.png',caption:'x'}],[{file:'folder/a.png',caption:'x'}],[{file:'A.png',caption:'x'}],[{file:'a.gif',caption:'x'}],[{file:'a.png.exe',caption:'x'}],
+  [{file:'.png',caption:'x'}],[{file:'a png.png',caption:'x'}],[{file:7,caption:'x'}],[{file:'a.png',caption:'c'.repeat(301)}],[{file:'a.png',caption:'ok'},{file:'b.txt',caption:'x'}]])one({images},form);
+ // Given the files that exist, a picture that is not among them is said by name.
+ const item2=item('layer',{images:[{file:'a.png',caption:'x'},{file:'b.png',caption:'y'}]});
+ assert.deepEqual(checkItem(item2,workflows,history,['a.png','b.png','c.png']),[]);assert.deepEqual(checkItem(item2,workflows,history,['a.png']),['item layer: the picture b.png is not in the images folder']);
+ assert.deepEqual(checkItem(item2,workflows,history,[]),['item layer: the picture a.png is not in the images folder','item layer: the picture b.png is not in the images folder']);
+ assert.deepEqual(checkPlan(plan([item('a'),item2]),workflows,history,['b.png']),['item layer: the picture a.png is not in the images folder'],'a plan\'s check passes the files on');
+ assert.deepEqual(checkPlan(plan([item2]),workflows,history),[],'without the list of files only the names are checked');
+ const {imageName}=require('../dist/plans/check');assert.deepEqual(['a.png','a-1.webp','0.jpg','x'.repeat(80)+'.png','x'.repeat(81)+'.png','-a.png','a.PNG',undefined].map(imageName),[true,true,true,true,false,false,false,false]);
 });
 test('a plan has at least one item, each key once, and an item depends only on earlier items',()=>{
  const check=(value,expected)=>assert.deepEqual(checkPlan(value,workflows,history),expected);
@@ -78,8 +91,8 @@ test('a plan has at least one item, each key once, and an item depends only on e
  // The problems of an item are said with the plan's; an item whose key is bad takes no part in the order checks.
  check(plan([item('a',{title:''}),item('Bad'),item('c',{dependsOn:['a']})]),['item a: title must be 1 to 120 characters','key must be a short name of lower-case letters, digits and hyphens that starts with a letter']);
  check(plan([item('Bad'),item('c',{dependsOn:['Bad']})]),['key must be a short name of lower-case letters, digits and hyphens that starts with a letter','item c: depends on Bad, which is not an earlier item']);
- check(plan([null,item('a')]),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence']);
- check(plan([{...item('a'),extra:1},item('b')]),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence']);
+ check(plan([null,item('a')]),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence, images']);
+ check(plan([{...item('a'),extra:1},item('b')]),['an item is an object with only these fields: key, title, what, decisions, workflow, missing, inputs, allow, dependsOn, startsFrom, doneWhen, evidence, images']);
 });
 test('the plan a research run wrote as files is put together in the order plan.json names',()=>{
  const files={'plan.json':JSON.stringify({understood:'U',notInPlan:[],unknown:['x'],items:['layer-2','a']}),'items/a.json':JSON.stringify(item('a')),'items/layer-2.json':JSON.stringify(item('layer-2'))};

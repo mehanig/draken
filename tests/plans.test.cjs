@@ -61,6 +61,9 @@ const ended=(entry,fields={status:'completed',detail:'The plan is written.'})=>{
 async function proposed(items,request='Add music layers.'){const {id}=await plans.requestPlan(request,repo,'admin');const entry=researched.at(-1);wrote(entry,items);ended(entry);return id;}
 const states=async id=>(await plans.readPlan(id)).items.map(i=>[i.key,i.state]);
 const message=id=>db.prepare('SELECT * FROM inbox_messages WHERE id=?').get(id);
+// The smallest files that start as these picture kinds start.
+const PNG=Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),Buffer.from('png body')]),JPEG=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.from('jpeg body')]),WEBP=Buffer.concat([Buffer.from('RIFF'),Buffer.alloc(4),Buffer.from('WEBPVP8 ')]);
+const pictures=(entry,files)=>{const dir=path.join(workspace.researchFolder(entry.run.id),'images');fs.mkdirSync(dir,{recursive:true});for(const [name,bytes] of Object.entries(files))fs.writeFileSync(path.join(dir,name),bytes);};
 // The run of an item's message ends as in Draken: its record shows the result, then run-end listeners are called.
 const finish=(entry,fields)=>{Object.assign(entry.run,fields);stopListener();};
 
@@ -75,7 +78,7 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.match(input.preface,/two pages that show the same component\), that is ONE item/);assert.match(input.preface,/Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller/);
  assert.match(input.preface,/do not make an item large because one run could do it all, and do not make it small by cutting one change in two\./);
  assert.match(input.preface,/The repository's rules \(AGENTS\.md\):\n<agents_md>\nMerging to main deploys the site\.\n<\/agents_md>/);assert.match(input.preface,/<request>\nAdd music layers\.\n<\/request>$/);
- assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','workflows.json']);
+ assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','kept-images.json','workflows.json']);
  assert.deepEqual(JSON.parse(input.given['workflows.json']).map(w=>[w.ref,w.repository,w.purpose,w.inputs.map(i=>i.name),w.outside.map(o=>o.id)]),
   [['W1','agent','Change the agent',[],['open_pr']],['W2','app','Implement a change',['behaviour'],['open_pr']],['W3','app','Merge and verify',[],['merge']]],'the workflows of every repository, by short names');
  assert.equal(input.given['workflows.json'].includes(W.implement),false,'the research does not see workflow IDs');
@@ -257,11 +260,66 @@ test('the Plans API: ask, read, approve, change, note, remove, move, stop',async
  assert.equal((await api(`/plans/${id}/items/third/move`,{before:'layer'}))[0],204);assert.equal((await api(`/plans/${id}/items/third/move`,{before:7}))[0],400);
  assert.equal((await api(`/plans/${id}/items/third/remove`,{}))[0],204);assert.equal((await api(`/plans/${id}/items/third/remove`,{}))[0],409);
  assert.equal((await api(`/plans/${id}/items/button/note`,{text:''}))[0],400);assert.equal((await api(`/plans/${id}/items/button/note`,{text:'Rounder.'}))[0],204);assert.equal(researched.length,2);
- wrote(researched[1],[item('layer'),item('button',{title:'The button',what:'Rounder.'})]);ended(researched[1]);
+ wrote(researched[1],[item('layer'),item('button',{title:'The button',what:'Rounder.',images:[{file:'round.png',caption:'Round.'}]})]);pictures(researched[1],{'round.png':PNG});ended(researched[1]);
+ // A picture is read with the sign-in, as its own kind of file.
+ const stored=(await api(`/plans/${id}`))[1].items[1].images[0].file,picture=await fetch(`${base}/plans/${id}/images/${stored}`,{headers:{Authorization:`Bearer ${token}`}});
+ assert.deepEqual([picture.status,picture.headers.get('content-type')],[200,'image/png']);assert.deepEqual(Buffer.from(await picture.arrayBuffer()),PNG);
+ assert.equal((await fetch(`${base}/plans/${id}/images/${stored}`)).status,401);assert.equal((await api(`/plans/${id}/images/nope.png`))[0],404);
  assert.equal((await api(`/plans/${id}/items/layer/approve`,{}))[0],204);await until(()=>started.length===1);
  assert.equal((await api(`/plans/${id}/stop`,{}))[0],204);assert.equal((await api(`/plans/${id}`))[1].state,'stopped');
  assert.equal((await api(`/plans/${id}/resume`,{}))[0],204);assert.equal((await api(`/plans/${id}/approve`,{}))[0],204);
  assert.deepEqual((await api(`/plans/${id}`))[1].items.map(i=>[i.key,i.state]),[['layer','running'],['button','approved'],['third','removed']]);
+});
+test('research is told to draft what a user would see and to save pictures of it; the pictures are kept with the plan and shown with their item',async()=>{
+ const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin'),{input}=researched[0];
+ assert.match(input.preface,/PICTURES, for items that change what a user sees\./);assert.match(input.preface,/make a quick DRAFT of the change in your checkout: its appearance only/);
+ assert.match(input.preface,/If the application cannot be built or run here, or the repository does not say how, do not spend long on it/);
+ assert.match(input.preface,/Your checkout is a scratch copy\. You may edit it to make drafts and to try things; everything in it is thrown away when this run ends\. Do not commit, push or publish anything\./);
+ assert.equal(input.preface.includes('Change nothing in the repository'),false);assert.deepEqual(JSON.parse(input.given['kept-images.json']),[]);
+ assert.match(input.given['check-plan.cjs'],/readdirSync\('\/factory\/out\/plan\/images'\)/);assert.match(input.given['check-plan.cjs'],/given\('kept-images\.json'\)/);
+ wrote(researched[0],[item('button',{images:[{file:'panel.png',caption:'The panel with the button.'},{file:'today.jpg',caption:'The panel today.'}]}),item('list',{images:[{file:'list.webp',caption:'The list.'}]}),item('plain')]);
+ pictures(researched[0],{'panel.png':PNG,'today.jpg':JPEG,'list.webp':WEBP,'unused.png':PNG});ended(researched[0]);
+ let plan=await plans.readPlan(id);assert.equal(plan.problem,null);
+ const [button,list,plain]=plan.items;assert.deepEqual(button.images.map(i=>i.caption),['The panel with the button.','The panel today.']);assert.deepEqual(plain.images,[]);
+ // Kept under names made from their content, in the plan's own folder; only pictures that an item names.
+ assert.match(button.images[0].file,/^[a-f0-9]{32}\.png$/);assert.match(button.images[1].file,/^[a-f0-9]{32}\.jpg$/);assert.match(list.images[0].file,/^[a-f0-9]{32}\.webp$/);
+ const folder=store.imageFolder(id);assert.deepEqual(fs.readdirSync(folder).sort(),[button.images[0].file,button.images[1].file,list.images[0].file].sort());
+ assert.deepEqual(fs.readFileSync(plans.planImage(id,button.images[0].file)),PNG);assert.equal(plans.planImage(id,list.images[0].file),path.join(folder,list.images[0].file));
+ for(const name of ['../draken.db','nope.png','a'.repeat(32)+'.png',button.images[0].file.replace('.png','.jpg')])assert.throws(()=>plans.planImage(id,name),e=>e.status===404&&e.message==='This plan has no such picture.',name);
+ assert.throws(()=>plans.planImage(99,button.images[0].file),e=>e.status===404&&e.message==='Plan not found.');
+ // A revision is told which pictures are kept. An item that keeps its pictures keeps its approval; a new picture is added; the kept files are not made again.
+ plans.approve(id,'list');await plans.reviseItem(id,'button','Make the button round.');const revision=researched[1].input;
+ assert.deepEqual(JSON.parse(revision.given['kept-images.json']).sort(),fs.readdirSync(folder).sort());assert.deepEqual(JSON.parse(revision.given['current-plan.json']).items[1].images,list.images);
+ wrote(researched[1],[item('button',{what:'A round button.',images:[{file:'round.png',caption:'The round button.'},button.images[1]]}),{...item('list',{images:list.images}),doneWhen:'list works.'},item('plain')]);
+ pictures(researched[1],{'round.png':Buffer.concat([PNG,Buffer.from('round')])});ended(researched[1]);plan=await plans.readPlan(id);
+ assert.deepEqual(plan.items.map(i=>[i.key,i.state]),[['button','proposed'],['list','approved'],['plain','proposed']]);assert.equal(plan.items[0].images[1].file,button.images[1].file);
+ assert.notEqual(plan.items[0].images[0].file,button.images[0].file);assert.deepEqual(fs.readFileSync(plans.planImage(id,plan.items[0].images[0].file)).subarray(-5).toString(),'round');
+ assert.throws(()=>plans.planImage(id,button.images[0].file),e=>e.status===404,'a picture no item names any more is not served');
+});
+test('a plan that names a picture that is missing or is not an image is not saved, with the reason',async()=>{
+ const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
+ wrote(researched[0],[item('button',{images:[{file:'panel.png',caption:'x'},{file:'gone.png',caption:'y'},{file:'text.png',caption:'z'},{file:'short.png',caption:'s'}]})]);
+ pictures(researched[0],{'panel.png':PNG,'text.png':Buffer.from('<html>not a picture</html>'),'short.png':Buffer.from('x')});ended(researched[0]);
+ const plan=await plans.readPlan(id);assert.equal(plan.state,'failed');
+ assert.equal(plan.problem,'The research run wrote a plan that cannot be used: item button: the picture gone.png is not in the images folder; the picture text.png is not a PNG, JPEG or WebP image; the picture short.png is not a PNG, JPEG or WebP image');
+ assert.equal(fs.existsSync(store.imageFolder(id)),false,'nothing of a refused plan is kept');
+});
+test('an item keeps its approval through a revision that writes its fields in another order; a changed item does not',async()=>{
+ const id=await proposed([item('layer'),item('button',{inputs:{behaviour:'Build button.'}})]);plans.approve(id,'layer');plans.approve(id,'button');await until(()=>started.length===1);
+ await plans.reviseItem(id,'button','Look again.');
+ const same=item('button',{inputs:{behaviour:'Build button.'}}),reordered=Object.fromEntries(Object.entries(same).reverse());
+ wrote(researched[1],[item('layer'),{...reordered,decisions:same.decisions.map(d=>({reason:d.reason,instead:d.instead,choice:d.choice})),evidence:same.evidence.map(e=>({note:e.note,ref:e.ref})),images:[]}]);ended(researched[1]);
+ assert.deepEqual(await states(id),[['layer','running'],['button','approved']],'the same item, written differently, is the same item');
+ await plans.reviseItem(id,'button','Look again.');wrote(researched[2],[item('layer'),{...same,allow:[]}]);ended(researched[2]);assert.deepEqual((await states(id))[1],['button','proposed']);
+});
+test('a check before an item changes what the item does and leaves its pictures as research made them; the person\'s own change keeps them too',async()=>{
+ control.taskOutputs={check_plan_item:[null,{holds:false,changed:'It needs a panel.',item:{...item('button',{dependsOn:['layer']}),workflow:'%W%',inputs:{behaviour:'With a panel.'},images:[{file:'invented.png',caption:'not a real picture'}]}}]};
+ const id=await (async()=>{const {id}=await plans.requestPlan('x',repo,'admin');wrote(researched[0],[item('layer'),item('button',{dependsOn:['layer'],images:[{file:'panel.png',caption:'The panel.'}]})]);pictures(researched[0],{'panel.png':PNG});ended(researched[0]);return id;})();
+ control.taskOutputs.check_plan_item[1].item.workflow=W.implement;write();
+ const before=(await plans.readPlan(id)).items[1].images;assert.equal(before.length,1);
+ await plans.editItem(id,'button',{title:'The button'});assert.deepEqual((await plans.readPlan(id)).items[1].images,before);
+ plans.approveAll(id);await until(()=>started.length===1);finish(started[0],{status:'completed',detail:'Done.'});await until(async()=>(await plans.readPlan(id)).items[1].change);
+ const after=(await plans.readPlan(id)).items[1];assert.deepEqual([after.inputs,after.images],[{behaviour:'With a panel.'},before]);
 });
 test('where an item and a plan are, from the item\'s record and its message',()=>{
  const state=(status,message,workflow='w')=>store.itemState({status,message_status:message,body_json:JSON.stringify({workflow})});

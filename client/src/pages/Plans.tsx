@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Plus } from 'lucide-react';
 import { factoryRepositories, plan as readPlan, planAction, plans as listPlans, requestPlan } from '../api';
 import { linkClick } from '../navigation';
+import { authorizationHeaders } from '../auth/session';
 import { when } from '../when';
 import type { ItemState, PlanItemView, PlanState, PlanSummary, PlanView } from '../../../src/plans/types';
 import type { FactoryRepository } from '../../../src/factory/workspace-types';
@@ -39,6 +40,23 @@ export function Plans({ selected, navigate }: { selected: number | 'new' | null;
         <span className="plans-row-foot"><span className={`factory-run-status factory-run-${PLAN_TONE[item.state]}`}>{PLAN_LABEL[item.state]}</span><time dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
       </a></li>)}</ol>}
   </main>;
+}
+
+/** A picture of a plan item. It is read with the sign-in, which an image address alone cannot carry. */
+function PlanImage({ plan, file, caption }: { plan: number; file: string; caption: string }) {
+  const [address, setAddress] = useState(''), [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController(); let made = '';
+    fetch(`/api/plans/${plan}/images/${file}`, { headers: authorizationHeaders(), signal: controller.signal })
+      .then(response => { if (!response.ok) throw Error(); return response.blob(); })
+      .then(blob => { made = URL.createObjectURL(blob); setAddress(made); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => { controller.abort(); if (made) URL.revokeObjectURL(made); };
+  }, [plan, file]);
+  return <figure className="plan-image">
+    {address ? <a href={address} target="_blank" rel="noopener noreferrer"><img src={address} alt={caption} /></a> : <p className="muted small" role={failed ? 'alert' : 'status'}>{failed ? 'The picture could not be loaded.' : 'Loading the picture…'}</p>}
+    <figcaption className="small">{caption}</figcaption>
+  </figure>;
 }
 
 function NewPlan({ onMade }: { onMade: (id: number) => void }) {
@@ -95,7 +113,7 @@ function Plan({ id, navigate }: { id: number; navigate: (to: string) => void }) 
       {plan.state === 'stopped' && <button className="btn btn-secondary" type="button" disabled={busy} onClick={act('resume')}>Let the plan go on</button>}
       {!['stopped', 'done', 'failed'].includes(plan.state) && <button className="btn btn-secondary" type="button" disabled={busy} onClick={act('stop')}>Stop the plan</button>}
     </div>
-    <ol className="plan-items">{shown.map((item, index) => <Item key={item.key} item={item} number={index + 1} busy={busy || plan.state === 'researching'} titleOf={titleOf} navigate={navigate}
+    <ol className="plan-items">{shown.map((item, index) => <Item key={item.key} plan={plan.id} item={item} number={index + 1} busy={busy || plan.state === 'researching'} titleOf={titleOf} navigate={navigate}
       earlier={shown.slice(0, index)} act={act} up={index > 0 ? shown[index - 1].key : undefined} down={index < shown.length - 1 ? shown[index + 2]?.key ?? null : undefined} />)}</ol>
     {!!removed.length && <p className="muted small">Removed: {removed.map(item => item.title).join('; ')}</p>}
     {!!plan.work.length && <details className="plan-work"><summary>What the planning cost</summary><ul>{plan.work.map((entry, i) => <li key={i}>
@@ -104,7 +122,7 @@ function Plan({ id, navigate }: { id: number; navigate: (to: string) => void }) 
   </article>;
 }
 
-function Item({ item, number, busy, earlier, titleOf, act, up, down, navigate }: { item: PlanItemView; number: number; busy: boolean; earlier: PlanItemView[]; titleOf: (key: string) => string;
+function Item({ plan, item, number, busy, earlier, titleOf, act, up, down, navigate }: { plan: number; item: PlanItemView; number: number; busy: boolean; earlier: PlanItemView[]; titleOf: (key: string) => string;
   act: (action: string, item?: string, body?: unknown) => () => Promise<boolean>; up?: string; down?: string | null; navigate: (to: string) => void }) {
   const [mode, setMode] = useState<'' | 'edit' | 'note'>(''), [note, setNote] = useState('');
   const [draft, setDraft] = useState({ title: item.title, what: item.what, doneWhen: item.doneWhen, inputs: item.inputs, allow: item.allow, startsFrom: item.startsFrom });
@@ -128,6 +146,8 @@ function Item({ item, number, busy, earlier, titleOf, act, up, down, navigate }:
       <div className="factory-run-actions"><button className="btn btn-primary" type="submit" disabled={busy}>Save</button><button className="btn btn-secondary" type="button" onClick={() => setMode('')}>Cancel</button></div>
     </form> : <>
       <p>{item.what}</p>
+      {!!item.images.length && <div className="plan-images"><p className="plan-images-note small">Draft made during research, not the result</p>
+        {item.images.map(image => <PlanImage key={image.file} plan={plan} file={image.file} caption={image.caption} />)}</div>}
       {!!item.decisions.length && <div className="plan-decisions"><h4>Decisions</h4><ul>{item.decisions.map((decision, i) => <li key={i}><strong>{decision.choice}</strong>
         <span className="plan-instead">Not: {decision.instead}</span><span>Why: {decision.reason}</span></li>)}</ul></div>}
       {item.inputFields.some(field => item.inputs[field.name]) && <details className="plan-inputs"><summary>What the run will be told</summary>

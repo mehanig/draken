@@ -8,7 +8,8 @@ import { logFailure } from '../log';
 import { checkPlan, type Plan, type PlanItem, type PlanWorkflow } from './check';
 import { advance, startPlans as startEngine, stopPlans as stopEngine } from './engine';
 import { byId, planWorkflows, research, researchCutOff, stopAllResearch, stopResearch } from './research';
-import { bodyOf, createPlan, itemRows, itemState, planRow, planRows, setPlanStatus, summaryOf, updateItem, workRows, type ItemRow } from './store';
+import { bodyOf, createPlan, imageFolder, itemRows, itemState, itemText, planRow, planRows, setPlanStatus, summaryOf, updateItem, workRows, type ItemRow } from './store';
+import { imageName } from './check';
 import type { PlanItemView, PlanSummary, PlanView } from './types';
 
 /** The server stops: plans start nothing more. */
@@ -49,7 +50,7 @@ export async function readPlan(id: number): Promise<PlanView> {
   const items: PlanItemView[] = [];
   for (const row of rows) {
     const item = bodyOf(row), workflow = workflows.find(known => known.id === item.workflow), folder = workflow?.repository || (item.workflow ? workflowRepository(item.workflow) : plan.repository);
-    items.push({ ...item, state: itemState(row), change: row.change, messageId: row.message_id, costUsd: row.message_id === null ? null : await threadCost(row.message_id),
+    items.push({ ...item, images: item.images || [], state: itemState(row), change: row.change, messageId: row.message_id, costUsd: row.message_id === null ? null : await threadCost(row.message_id),
       workflowName: item.workflow ? workflow?.purpose || workflowPurpose(item.workflow) : '', repositoryName: path.basename(folder),
       outside: workflow ? workflow.outside.map(action => ({ ...action, allowed: item.allow.includes(action.id) })) : item.allow.map(action => ({ id: action, label: action, allowed: true })),
       inputFields: workflow ? workflow.inputs.map(input => ({ name: input.name, label: input.label, required: input.required })) : Object.keys(item.inputs).map(name => ({ name, label: name, required: false })) });
@@ -64,6 +65,12 @@ export async function readPlan(id: number): Promise<PlanView> {
     problem: plan.problem, items, work, totalUsd: costs.length ? costs.reduce((sum, cost) => sum + cost, 0) : null };
 }
 
+/** The file of one of a plan's pictures. */
+export function planImage(plan: number, name: string): string {
+  existing(plan);
+  if (!imageName(name) || !itemRows(plan).some(row => (bodyOf(row).images || []).some(image => image.file === name))) throw new HttpError(404, 'This plan has no such picture.');
+  return path.join(imageFolder(plan), name);
+}
 /** The problems of the plan's items as they would be with `change` made to them. */
 function problems(plan: number, workflows: PlanWorkflow[], change: (items: PlanItem[]) => PlanItem[] = items => items): string[] {
   const row = existing(plan), items = change(itemRows(plan).filter(item => item.status !== 'removed').map(bodyOf));
@@ -99,7 +106,7 @@ export async function editItem(plan: number, key: string, body: unknown): Promis
   const allowed = ['title', 'what', 'doneWhen', 'inputs', 'allow', 'startsFrom'];
   if (!body || typeof body !== 'object' || Array.isArray(body) || !Object.keys(body).length || Object.keys(body).some(name => !allowed.includes(name))) throw new HttpError(400, `Send any of: ${allowed.join(', ')}.`);
   const next = { ...bodyOf(row), ...body as Partial<PlanItem> };
-  await changed(plan, items => items.map(item => item.key === key ? next : item), () => updateItem(row.id, { body_json: JSON.stringify(next), change: null }));
+  await changed(plan, items => items.map(item => item.key === key ? next : item), () => updateItem(row.id, { body_json: itemText(next), change: null }));
 }
 /** Take an item out of the plan. An item whose work ended without success can be removed too; the plan then goes on. */
 export function removeItem(plan: number, key: string): void {

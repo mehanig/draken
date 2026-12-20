@@ -6,7 +6,7 @@ const item = (key: string, title: string, state: string, extra = {}) => ({ key, 
   workflow: 'a'.repeat(64), missing: '', workflowName: 'Implement a change', repositoryName: 'app', inputs: { behaviour: `Build: ${title}.` }, inputFields: [{ name: 'behaviour', label: 'Behaviour', required: true }],
   allow: ['open_pr'], outside: [{ id: 'open_pr', label: 'Open a pull request', allowed: true }, { id: 'merge', label: 'Merge', allowed: false }],
   dependsOn: [], startsFrom: '', doneWhen: `${title} works.`, evidence: [{ ref: 'H' + '1'.repeat(24), note: 'The earlier decision.' }, { ref: 'src/scene.ts:40', note: 'Where layers are made.' }],
-  change: null, messageId: null, costUsd: null, ...extra });
+  images: [], change: null, messageId: null, costUsd: null, ...extra });
 const summary = (state: string, items: any[]) => ({ id: 3, request: 'Add music layers.\nFrom Strudel code.', repository: '/code/app', repositoryName: 'app', state, itemCount: items.filter(i => i.state !== 'removed').length,
   doneCount: items.filter(i => i.state === 'done').length, createdAt: at(60), updatedAt: at(5) });
 
@@ -75,6 +75,22 @@ test('a plan shows each item with its reasons, what it may do and where it start
   await expect(page.getByRole('button', { name: /Approve all/ })).toHaveCount(0);
   expect(sent).toEqual([['approve layer', null]]);
   await page.locator('.plan').screenshot({ path: '.test-artifacts/plan-page.png' });
+});
+
+test('an item that changes what users see shows the drafts research made, marked as drafts; an item without pictures shows none', async ({ page }) => {
+  // A real one-pixel PNG.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'), asked: string[] = [];
+  await fakePlans(page, [item('button', 'Add the button', 'proposed', { images: [{ file: 'a'.repeat(32) + '.png', caption: 'The Pi panel with the sign-in button.' }, { file: 'b'.repeat(32) + '.png', caption: 'The panel today.' }] }), item('channel', 'Add the channel', 'proposed')]);
+  await page.route(/\/api\/plans\/3\/images\/.+/, route => { asked.push(route.request().headers().authorization ? route.request().url().split('/').pop()! : 'no sign-in'); return route.request().url().includes('b'.repeat(32)) ? route.fulfill({ status: 404, json: { error: 'x' } }) : route.fulfill({ body: png, contentType: 'image/png' }); });
+  // Signed in: the picture is asked for with the sign-in, which a plain image address would not carry.
+  await page.addInitScript(() => localStorage.setItem('draken_token', 'signed-in'));
+  await page.goto('/plans/3'); const items = page.locator('.plan-items > li'), first = items.nth(0);
+  await expect(first.locator('.plan-images-note')).toHaveText('Draft made during research, not the result');
+  await expect(first.getByRole('img', { name: 'The Pi panel with the sign-in button.' })).toBeVisible(); await expect(first.locator('figcaption')).toHaveText(['The Pi panel with the sign-in button.', 'The panel today.']);
+  await expect(first.getByRole('alert')).toHaveText('The picture could not be loaded.');
+  expect(await first.getByRole('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+  expect(asked.sort()).toEqual(['a'.repeat(32) + '.png', 'b'.repeat(32) + '.png']);
+  await expect(items.nth(1).locator('.plan-images')).toHaveCount(0);
 });
 
 test('an item is changed by the person, revised by a note, moved and removed; a refused change says why', async ({ page }) => {

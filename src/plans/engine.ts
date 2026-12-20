@@ -11,7 +11,7 @@ import { readRun } from '../factory/workspace';
 import { logFailure } from '../log';
 import { checkItem, type PlanItem, type PlanWorkflow } from './check';
 import { byId, planWorkflows } from './research';
-import { addWork, bodyOf, itemRows, itemState, planRow, readyPlans, updateItem, type ItemRow, type Usage } from './store';
+import { addWork, bodyOf, itemRows, itemState, itemText, planRow, readyPlans, updateItem, type ItemRow, type Usage } from './store';
 
 const CHECK_PROMPT = `A plan was approved item by item before any work was done. Some items are now done. Before the next item starts, say whether it still holds given what really happened.
 Input: item (the approved item), workflow (the saved workflow that does it, with its inputs and outside actions), finished (the items done before it, each with the final report of its work), needs_branch (true when the item starts from the branch that an earlier item pushed; starts_from names that item).
@@ -44,7 +44,8 @@ export async function advance(planId: number): Promise<void> {
       // What the page shows may have changed while the model was asked: only an item that is still as it was goes on.
       const current = itemRows(planId).find(row => row.id === next.id);
       if (!current || current.status !== 'approved' || current.body_json !== next.body_json || planRow(planId)?.status !== 'ready') return;
-      if (!checked.holds) return updateItem(next.id, { status: 'proposed', change: checked.changed, body_json: JSON.stringify(checked.item) });
+      // A check changes what an item does, not its pictures: those stay as research made them.
+      if (!checked.holds) return updateItem(next.id, { status: 'proposed', change: checked.changed, body_json: itemText({ ...checked.item, images: item.images }) });
       branch = checked.branch;
     }
     start(plan.sender, planId, next, item, workflow, branch);
