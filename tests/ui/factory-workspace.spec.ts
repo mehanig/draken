@@ -4,7 +4,7 @@ const graphValue = { start: 'check', tasks: 2, mainPath: ['check', 'publish'], b
   edges: [{ from: 'check', to: 'publish', kind: 'main', when: '', support: 2 }, { from: 'publish', to: 'done', kind: 'main', when: '', support: 1 }] };
 const graph = { status: 'ready', value: graphValue, path: '/home/u/.draken/workflows/parser/verify.dot', revision: 'r1', outside: [{ id: 'publish', label: 'Publish notes' }], calls: {}, change: 'Learned from saved tasks', updating: false };
 const proposal = { id: 'a'.repeat(64), enrichment, graph, location: { kind: 'repository', key: 'repo', name: 'parser', path: '/parser' }, evidence: [], decision: { assessment: { workflow: { purpose: 'Verify a release', appliesWhen: 'After publication', method: ['Check version'] }, limitations: [] } } };
-const state = () => ({ maxCalls: null as number | null, parallelRuns: 12, available: true, agentAvailable: true, repositories: ['/parser'], runs: [] as any[] });
+const state = () => ({ maxCalls: null as number | null, parallelRuns: 12, thinking: 'medium', available: true, agentAvailable: true, repositories: ['/parser'], runs: [] as any[] });
 
 test('workflow inputs replace the prompt box; refresh only reads saved results', async ({ page }) => {
   const data = state(); let posts = 0;
@@ -91,7 +91,7 @@ test('call limit is saved once in execution settings, not repeated under workflo
   const data = state(); let saves = 0;
   await page.route('**/api/factory', route => route.fulfill({ json: { proposals: [proposal], nextCursor: null, learning: 'enabled' } }));
   await page.route('**/api/factory/workspaces', route => route.fulfill({ json: data }));
-  await page.route('**/api/factory/workspaces/settings', route => { saves++; const body = route.request().postDataJSON(); data.maxCalls = body.maxCalls; expect(body.parallelRuns).toBe(12); return route.fulfill({ status: 204 }); });
+  await page.route('**/api/factory/workspaces/settings', route => { saves++; const body = route.request().postDataJSON(); data.maxCalls = body.maxCalls; data.thinking = body.thinking; expect(body.parallelRuns).toBe(12); return route.fulfill({ status: 204 }); });
   await page.route('**/api/factory/workspaces/runs', route => route.fulfill({ json: { runs: [], next: null } }));
   await page.goto('/factory'); await expect(page.getByText('Execution settings', { exact: true })).toHaveCount(0);
   await page.goto('/factory/runs'); await page.getByText('Execution settings', { exact: true }).click(); await page.getByLabel('Model call limit per run').fill('32'); await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -99,6 +99,10 @@ test('call limit is saved once in execution settings, not repeated under workflo
   await page.getByLabel('Model call limit per run').fill(''); await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => saves).toBe(2); expect(data.maxCalls).toBeNull();
   await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Model call limit per run')).toHaveValue('');
+  // How much a run's model thinks is saved with them.
+  await expect(page.getByLabel('Thinking before acting')).toHaveValue('medium'); await expect(page.getByLabel('Thinking before acting').locator('option')).toHaveText(['Off', 'Low', 'Medium', 'High']);
+  await page.getByLabel('Thinking before acting').selectOption('high'); await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect.poll(() => saves).toBe(3); expect(data.thinking).toBe('high');
+  await page.reload(); await page.getByText('Execution settings', { exact: true }).click(); await expect(page.getByLabel('Thinking before acting')).toHaveValue('high');
 });
 
 test('Runs tab lists every run newest first by workflow name and inspects one without crowding the workflows', async ({ page }) => {

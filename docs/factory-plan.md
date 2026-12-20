@@ -101,6 +101,8 @@ Pi runs inside the run's container, next to the checkout, and uses its own read,
 
 Review belongs in the workflow too. Review by the same session is self-review, not independent review. Existing external review or CI can be used when the workflow calls for it; do not invent an independent reviewer or silently add another agent.
 
+**A run works until its block is done.** A run has no time limit, and no limit on steps or model calls unless a call limit is set in the execution settings; the run is told so, with the number when there is one. It is told that much remaining work is never a reason to end a block, and that it may stop only for something outside its control (a missing credential or tool, a rule that forbids the work, a check that still fails after real attempts). Draken puts no limit of its own on the length of a reply. The model thinks before it acts; how much (off, low, medium, high; medium unless changed) is an execution setting.
+
 ### Normal networking
 
 Use ordinary Docker bridge networking. Do not add a broker, custom network client, domain allowlist, destination filter, method restriction or credential-header stripping. Network reachability follows the Docker/host configuration. Network access can reach private services and transmit repository data; do not describe filesystem isolation as network isolation.
@@ -290,7 +292,7 @@ A software factory needs three parts: (1) research, (2) a proposal in small part
 - A **plan** is Draken's proposal for one large request: what will be done, in which parts, in which order, and why.
 - An **item** is one part of a plan. It is small enough to read and judge in a minute or two. One item is done by one saved workflow. (A "block" stays what it is: a step inside a workflow.)
 
-A plan has as many items as the work needs; there is no fixed number. The research is told the aim: each item must be easy for a person to review on its own, so a large feature has many small items and a small one has few. Different items can use different workflows in different repositories.
+A plan has as many items as the work needs; there is no fixed number. The research is told the aim: each item must be easy for a person to review on its own, before it runs and after, so a large feature has many small items and a small one has few. It is told when to split an item (it joins different behaviours, it changes places that could each work alone, it carries unrelated decisions) and the usual shape: the shared part first, then each visible piece, then delivery. Size is about review, not about how much one run can do: a run can do a great deal. Different items can use different workflows in different repositories.
 
 ```
 Plan "Add feature X"

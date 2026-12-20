@@ -46,17 +46,23 @@ function read<T>(file: string): T | undefined { try { return JSON.parse(fs.readF
 function save(file: string, value: unknown) { const fd = fs.openSync(file, 'wx', 0o600); try { fs.writeFileSync(fd, JSON.stringify(value)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
 /** The name research runs carry where a run names its workflow; no saved workflow has it. */
 const RESEARCH_WORKFLOW = 'plan-research';
+/** How much the model of a run thinks before it acts. A run's blocks ask for whole pieces of engineering work, so the model plans them unless this is set to off. */
+const THINKING = ['off', 'low', 'medium', 'high'] as const;
+type Thinking = typeof THINKING[number];
+const DEFAULT_THINKING: Thinking = 'medium';
 /** How many runs may go at the same time when not set. */
 const PARALLEL_RUNS = 12;
 export function saveExecutionSettings(body: unknown): void {
-  const value = body as {maxCalls?: unknown; parallelRuns?: unknown} | null;
-  if (!value || !Object.keys(value).length || Object.keys(value).some(key => !['maxCalls', 'parallelRuns'].includes(key))) throw new HttpError(400, 'Send maxCalls and/or parallelRuns.');
+  const value = body as {maxCalls?: unknown; parallelRuns?: unknown; thinking?: unknown} | null;
+  if (!value || !Object.keys(value).length || Object.keys(value).some(key => !['maxCalls', 'parallelRuns', 'thinking'].includes(key))) throw new HttpError(400, 'Send maxCalls, parallelRuns and/or thinking.');
+  if ('thinking' in value && !THINKING.includes(value.thinking as Thinking)) throw new HttpError(400, `Thinking must be one of: ${THINKING.join(', ')}.`);
   if ('maxCalls' in value && value.maxCalls !== null && (!Number.isInteger(value.maxCalls) || Number(value.maxCalls) < 1)) throw new HttpError(400, 'Model call limit must be empty (no limit) or a whole number of at least 1.');
   if ('parallelRuns' in value && (!Number.isInteger(value.parallelRuns) || Number(value.parallelRuns) < 1 || Number(value.parallelRuns) > 100)) throw new HttpError(400, 'Runs at the same time must be a whole number from 1 to 100.');
   const db = getDb(), put = db.prepare('INSERT INTO sync_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
   db.transaction(() => {
     if ('maxCalls' in value) { if (value.maxCalls === null) db.prepare("DELETE FROM sync_settings WHERE key='factory_max_calls'").run(); else put.run('factory_max_calls', String(value.maxCalls)); }
     if ('parallelRuns' in value) put.run('factory_parallel_runs', String(value.parallelRuns));
+    if ('thinking' in value) put.run('factory_thinking', String(value.thinking));
   })();
 }
 function config() {
@@ -67,7 +73,8 @@ function config() {
   const maxCalls = saved ? Number(saved.value) : null;
   if (maxCalls !== null && (!Number.isInteger(maxCalls) || maxCalls < 1)) throw new HttpError(409, 'Invalid execution call limit. Update execution settings.');
   const parallel = getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_parallel_runs'").get() as {value: string} | undefined;
-  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, repositories, paths: repositories.map(r => r.path), available: !!available, agentAvailable: !!available && !!env.factoryPiSdk && fs.existsSync(env.factoryPiSdk) };
+  const thinking = (getDb().prepare("SELECT value FROM sync_settings WHERE key='factory_thinking'").get() as {value: Thinking} | undefined)?.value;
+  return { maxCalls, parallelRuns: parallel ? Number(parallel.value) : PARALLEL_RUNS, thinking: thinking && THINKING.includes(thinking) ? thinking : DEFAULT_THINKING, repositories, paths: repositories.map(r => r.path), available: !!available, agentAvailable: !!available && !!env.factoryPiSdk && fs.existsSync(env.factoryPiSdk) };
 }
 function requests(): Request[] {
   return fs.existsSync(root()) ? fs.readdirSync(root()).filter(validId).map(id => read<Request>(path.join(root(), id, 'request.json'))).filter((r): r is Request => !!r).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
@@ -106,7 +113,7 @@ function runsIn(request: Request, repositories: string[]): boolean {
 }
 export async function readWorkspaces(): Promise<WorkspacePage> {
   const settings = config(), runs = requests().filter(r => runsIn(r, settings.paths)).slice(0, 10).map(view);
-  return { maxCalls: settings.maxCalls, parallelRuns: settings.parallelRuns, available: settings.available, agentAvailable: settings.agentAvailable, repositories: settings.paths, runs };
+  return { maxCalls: settings.maxCalls, parallelRuns: settings.parallelRuns, thinking: settings.thinking, available: settings.available, agentAvailable: settings.agentAvailable, repositories: settings.paths, runs };
 }
 /** The workflow's purpose, from its saved display record (also for older IDs a consolidated workflow replaced). */
 function workflowName(id?: string): string {
@@ -274,7 +281,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, calls, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}),
       ...(options.parent ? { parent: { run: options.parent.run, workflow: options.parent.workflowName, report: options.parent.report } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const releaseRun = release; release = undefined;
-    launch(request, dir, { DRAKEN_FACTORY_TOKEN: token, DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,
+    launch(request, dir, { DRAKEN_FACTORY_THINKING: settings.thinking, DRAKEN_FACTORY_TOKEN: token, DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,
       DRAKEN_WORKSPACE_CALLER_VOLUME: options.parent?.volume || '' }, releaseRun, options.onFinished);
     return view(request);
   } finally { release?.(); starting = false; }
@@ -381,7 +388,7 @@ export async function startResearchRun(input: { id: string; plan: number; reposi
     for (const [name, text] of Object.entries(input.given)) fs.writeFileSync(path.join(dir, 'given', name), text, { mode: 0o644, flag: 'wx' });
     save(path.join(dir, 'brief.json'), { plan, graph, allow: [], calls: {}, preface: input.preface, authorization: { kind: 'operator' } });
     const releaseRun = release; release = undefined;
-    launch(request, dir, { DRAKEN_FACTORY_TOKEN: '', DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: '', DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: '', DRAKEN_WORKSPACE_CALLER_VOLUME: '' }, releaseRun, onFinished);
+    launch(request, dir, { DRAKEN_FACTORY_THINKING: settings.thinking, DRAKEN_FACTORY_TOKEN: '', DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: '', DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: '', DRAKEN_WORKSPACE_CALLER_VOLUME: '' }, releaseRun, onFinished);
     return view(request);
   } finally { release?.(); starting = false; }
 }

@@ -245,7 +245,7 @@ async function main(){
    const stop=new AbortController();let stopTimer;
    requestStop=()=>{if(stopTimer)return;try{fs.writeFileSync(path.join(agentDirectory,'cancel'),'');}catch{}stopTimer=setTimeout(()=>stop.abort(),15000);};
    controller.signal.addEventListener('abort',requestStop,{once:true});if(controller.signal.aborted)requestStop();
-   const brief=authorization.brief,request={brief,plan:authorization.plan,ref,environment,model:config.model,maxCalls:brief.policy.maxCalls,sessionRoot:sessions?'/factory/sessions':'/factory/out/sessions',
+   const brief=authorization.brief,request={brief,plan:authorization.plan,ref,environment,model:config.model,maxCalls:brief.policy.maxCalls,thinking:['off','low','medium','high'].includes(process.env.DRAKEN_FACTORY_THINKING)?process.env.DRAKEN_FACTORY_THINKING:'medium',sessionRoot:sessions?'/factory/sessions':'/factory/out/sessions',
     skills:Object.fromEntries([...skills].map(([name,{folder,file}])=>[name,{folder,file}]))};
    try{await docker(['exec','-i',container,'node','/factory/runner.cjs'],{signal:stop.signal,timeout:0,input:JSON.stringify(request),onLine:line=>{let event;try{event=JSON.parse(line);}catch{return;}receive(event);}});}
    finally{clearTimeout(stopTimer);controller.signal.removeEventListener('abort',requestStop);}

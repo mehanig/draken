@@ -20,17 +20,19 @@ export function useFactoryWorkspaces() {
   return { data, error, refresh };
 }
 export function FactoryExecutionSettings({ state }: { state: ReturnType<typeof useFactoryWorkspaces> }) {
-  const [limit, setLimit] = useState(''), [parallel, setParallel] = useState(''), [error, setError] = useState(''), [saving, setSaving] = useState(false);
+  const [limit, setLimit] = useState(''), [parallel, setParallel] = useState(''), [thinking, setThinking] = useState('medium'), [error, setError] = useState(''), [saving, setSaving] = useState(false);
   useEffect(() => { if (state.data) setLimit(state.data.maxCalls === null ? '' : String(state.data.maxCalls)); }, [state.data?.maxCalls]);
   useEffect(() => { if (state.data) setParallel(String(state.data.parallelRuns)); }, [state.data?.parallelRuns]);
+  useEffect(() => { if (state.data) setThinking(state.data.thinking); }, [state.data?.thinking]);
   if (!state.data?.agentAvailable) return null;
   return <details><summary>Execution settings</summary><form className="factory-run-form" onSubmit={async event => {
     event.preventDefault(); setSaving(true); setError('');
-    try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null, Number(parallel)); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
+    try { await saveFactoryExecutionSettings(limit.trim() ? Number(limit) : null, Number(parallel), thinking); await state.refresh(); } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save execution settings.'); } finally { setSaving(false); }
   }}><label>Model call limit per run<input className="input" type="number" min={1} step={1} placeholder="No limit" value={limit} onChange={event => setLimit(event.target.value)} /></label>
     <label>Runs at the same time<input className="input" type="number" min={1} max={100} step={1} required value={parallel} onChange={event => setParallel(event.target.value)} /></label>
+    <label>Thinking before acting<select value={thinking} onChange={event => setThinking(event.target.value)}>{['off', 'low', 'medium', 'high'].map(level => <option key={level} value={level}>{level[0].toUpperCase() + level.slice(1)}</option>)}</select></label>
     <button className="btn btn-secondary" type="submit" disabled={saving}>Save</button></form>
-    <p className="muted small">Applies to new runs. Leave the call limit empty for no limit. Each run has its own container and runs its own checks; more at once means more load on this machine.</p>
+    <p className="muted small">Applies to new runs. More thinking costs more for each model call and plans larger work better. Leave the call limit empty for no limit. Each run has its own container and runs its own checks; more at once means more load on this machine.</p>
     {error && <p role="alert">{error}</p>}
   </details>;
 }
