@@ -23,6 +23,13 @@ Research first. Read the repository's code, tests and documents that the request
 
 Then split the work into ITEMS. The aim: a person can read one item in a minute or two and say yes or no to it on its own. Use as many items as that needs: few for a small request, many for a large one. One item is done by ONE saved workflow. Work that needs two workflows is two items. Put the items in the order they must be done.
 
+Make items SMALL. The person reviews the result of each item too, so an item is one change that can be understood and checked on its own: one behaviour a user sees, or one shared part that later items build on. Split an item when any of these is true:
+- its "what" joins different behaviours with "and" or "then" (sign-in for one provider and for another; a login view and a model selector);
+- it changes several places that could each work alone (one page and another panel; a shared part and the screens that use it);
+- it carries decisions about unrelated things;
+- its inputs need a long list of separate acceptance points.
+A usual shape for a feature: first the shared part with its tests and nothing visible yet; then each visible piece as its own item, one place at a time; then delivery. Items that build on each other can start from the earlier item's branch, so splitting does not mean many separate deliveries. A feature a person would describe in three sentences is rarely one or two items. Size is about review: do not make an item large because one run could do it all.
+
 Each item says:
 - key: a short name in lower-case letters, digits and hyphens. In a revision, keep the key of an item that stays the same work.
 - title: a few words.

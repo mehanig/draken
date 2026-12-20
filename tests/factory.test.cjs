@@ -205,7 +205,7 @@ test('execution settings persist and reject invalid call allowances',async()=>{
  const {saveExecutionSettings,readWorkspaces}=require('../dist/factory/workspace');
  assert.equal((await readWorkspaces()).maxCalls,null,'no limit by default');
  for(const value of [0,-1,1.5,'32',undefined])assert.throws(()=>saveExecutionSettings({maxCalls:value}),/whole number/);
- assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/maxCalls and\/or parallelRuns/);
+ assert.throws(()=>saveExecutionSettings({maxCalls:32,extra:true}),/Send maxCalls, parallelRuns and\/or thinking\./);
  saveExecutionSettings({maxCalls:120});assert.equal((await readWorkspaces()).maxCalls,120);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get().value,'120');
  saveExecutionSettings({maxCalls:null});assert.equal((await readWorkspaces()).maxCalls,null);assert.equal(db.prepare("SELECT value FROM sync_settings WHERE key='factory_max_calls'").get(),undefined);
  // Runs at the same time: 12 unless set; whole numbers from 1 to 100.
@@ -213,6 +213,12 @@ test('execution settings persist and reject invalid call allowances',async()=>{
  for(const value of [0,101,2.5,'3'])assert.throws(()=>saveExecutionSettings({parallelRuns:value}),/1 to 100/);
  saveExecutionSettings({parallelRuns:3});assert.equal((await readWorkspaces()).parallelRuns,3);assert.equal((await readWorkspaces()).maxCalls,null,'the call limit is unchanged');
  saveExecutionSettings({maxCalls:40,parallelRuns:4});assert.deepEqual([(await readWorkspaces()).maxCalls,(await readWorkspaces()).parallelRuns],[40,4],'both in one save');
+ // How much a run's model thinks before it acts: medium unless set.
+ assert.equal((await readWorkspaces()).thinking,'medium');
+ for(const value of ['none','HIGH','',3,null])assert.throws(()=>saveExecutionSettings({thinking:value}),/Thinking must be one of: off, low, medium, high\./);
+ for(const value of ['off','low','high','medium']){saveExecutionSettings({thinking:value});assert.equal((await readWorkspaces()).thinking,value);}
+ assert.deepEqual([(await readWorkspaces()).maxCalls,(await readWorkspaces()).parallelRuns],[40,4],'the other settings are unchanged');
+ db.prepare("UPDATE sync_settings SET value='loud' WHERE key='factory_thinking'").run();assert.equal((await readWorkspaces()).thinking,'medium','a saved value that is not a level is not used');
 });
 test('run places: runs in progress and runs without a confirmed cleanup each hold one; a start beyond the limit is refused',()=>{
  const {claimFactoryExecution}=require('../dist/factory/execution-owner'),root=path.join(dir,'factory-workspaces');

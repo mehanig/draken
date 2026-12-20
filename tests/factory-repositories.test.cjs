@@ -111,6 +111,7 @@ test('a run starts in its workflow’s repository with that repository’s addre
     const one = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: inFirst, inputs: {} }, 'token');
     const two = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'main', workflowId: inSecond, inputs: {} }, 'token');
     assert.deepEqual([one.repository, two.repository], [first, second]);
+    assert.deepEqual(spawned.map(s => s.env.DRAKEN_FACTORY_THINKING), ['medium', 'medium'], 'a run is told how much its model thinks: the saved setting');
     assert.deepEqual(spawned.map(s => [s.args[1], s.env.DRAKEN_WORKSPACE_REMOTE, s.env.DRAKEN_WORKSPACE_ENV_FILE, s.env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE]),
       [[first, 'https://github.com/someone/first.git', agent, scripts], [second, '', '', '']], 'the server’s own environment is not what a run gets');
     assert.deepEqual((await workspace.readWorkspaces()).runs.map(r => r.repository).sort(), [first, second]);
@@ -349,7 +350,8 @@ test('the research run of a plan: one block, no outside action, no credentials f
     const input = { id: '11111111-1111-4111-8111-111111111111', plan: 7, repository: first, ref: 'main', instruction: 'Research and write the plan.', preface: 'You are asked for a PLAN.', given: { 'workflows.json': '[]', 'check-plan.cjs': '// check' } };
     await assert.rejects(workspace.startResearchRun({ ...input, id: 'nope' }, () => {}), /Invalid run request ID/);
     await assert.rejects(workspace.startResearchRun({ ...input, repository: path.join(root, 'elsewhere') }, () => {}), error => error.status === 409 && /Factory does not run in/.test(error.message));
-    const run = await workspace.startResearchRun(input, finished => ended.push(finished));
+    workspace.saveExecutionSettings({ thinking: 'high' });
+    const run = await workspace.startResearchRun(input, finished => ended.push(finished)); assert.equal(spawned[0].env.DRAKEN_FACTORY_THINKING, 'high');
     assert.deepEqual([run.id, run.repository, run.ref, run.status, run.plan, run.workflowId], [input.id, first, 'main', 'running', 7, undefined]);
     assert.deepEqual([spawned[0].args[1], spawned[0].args[2]], [first, 'main']);
     assert.deepEqual([spawned[0].env.DRAKEN_WORKSPACE_REMOTE, spawned[0].env.DRAKEN_WORKSPACE_ENV_FILE, spawned[0].env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE, spawned[0].env.DRAKEN_FACTORY_TOKEN], ['https://github.com/someone/first.git', '', '', ''], 'it reads the repository and gets nothing to push or publish with');

@@ -70,6 +70,7 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.equal(researched.length,1);const {input}=researched[0];
  assert.deepEqual([input.plan,input.repository,input.ref],[id,repo,'main']);
  assert.match(input.preface,/^You are asked for a PLAN, not for the work\./);assert.match(input.preface,/a person can read one item in a minute or two/);
+ assert.match(input.preface,/Make items SMALL\. The person reviews the result of each item too/);assert.match(input.preface,/Size is about review: do not make an item large because one run could do it all\./);
  assert.match(input.preface,/The repository's rules \(AGENTS\.md\):\n<agents_md>\nMerging to main deploys the site\.\n<\/agents_md>/);assert.match(input.preface,/<request>\nAdd music layers\.\n<\/request>$/);
  assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','workflows.json']);
  assert.deepEqual(JSON.parse(input.given['workflows.json']).map(w=>[w.ref,w.repository,w.purpose,w.inputs.map(i=>i.name),w.outside.map(o=>o.id)]),

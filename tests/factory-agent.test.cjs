@@ -11,11 +11,11 @@ test('whole-workflow plan retains every step without fabricating a one-step disc
 
 // The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
 async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
-async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent,preface}={}){
+async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent,preface,thinking}={}){
  const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
  fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
  return runAgent({sdk:await import(pathToFileURL(path.resolve('tests/fixtures/factory-agent-sdk.mjs'))),sdkVersion:'fixture',directory,sessionRoot:path.join(directory,'sessions'),workspace:directory,authPath:path.join(directory,'auth.json'),
-  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow,calls,...(parent?{parent}:{}),...(preface?{preface}:{})},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills});
+  plan,brief:{...plan,repository:'/home/someone/project',locationKey:'repo',commit:'base',graph,allow,calls,...(parent?{parent}:{}),...(preface?{preface}:{})},ref:'HEAD',environment:{},model:'fixture/test',signal:new AbortController().signal,record,maxCalls,skills,...(thinking?{thinking}:{})});
 }
 test('model calls are recorded before they are sent and stop at the call limit; the host can read every file the agent writes',async()=>inTemp(async dir=>{
  const output=path.join(dir,'run');await assert.rejects(run(dir,'run',{maxCalls:1}),/allowance/);
@@ -27,6 +27,19 @@ test('one session accounts for all its model calls and reuses the saved enrichme
  const result=await run(dir,'success',{maxCalls:2});assert.equal(result.modelCalls,2);assert.equal(result.completedCalls,2);assert.equal(result.accountingComplete,true);assert.equal(result.sessionId,'fixture-session');
  const enriched=JSON.parse(fs.readFileSync(path.join(dir,'success/enrichment.json')));assert.deepEqual(enriched,fixtureEnrichment(workflow));assert.equal(enriched.guidance.steps.length,3);assert.ok(enriched.requirements.some(s=>s.includes('repair and retest')));
  const session=JSON.parse(fs.readFileSync(path.join(dir,'success/session.json')));assert.equal(session.id,'fixture-session');assert.equal(session.repository,'/home/someone/project');assert.equal(session.file,'fixture.jsonl');
+}));
+test('a run is told that it has no limit of time or steps and must finish each block; stop is for what it cannot control; its model thinks before it acts',async()=>inTemp(async dir=>{
+ const asked=name=>JSON.parse(fs.readFileSync(path.join(dir,name,'fixture-session.json'),'utf8'));
+ await run(dir,'free');const free=asked('free');
+ assert.match(free.system,/Work only on the current block, and do ALL of it\. There is no time limit, and no limit on the number of steps or model calls; any mention of a run allowance means only that\./);
+ assert.match(free.system,/Much work still to do is never a reason to end a block; go on until everything the block asks for is done and checked\./);
+ assert.match(free.system,/Choose "stop" only when something outside your control prevents the work or forbids it: a missing credential or tool, a rule that does not allow it, a request that contradicts itself, or a check that still fails after real attempts to repair it\./);
+ assert.match(free.system,/Never choose "stop" because work remains, because the block is large, or to hand unfinished work back\./);assert.match(free.system,/Use fail only when the block cannot be completed for such a reason/);
+ assert.equal(free.thinkingLevel,'medium','medium unless the run was given another level');
+ // A run with a call limit is told the number, and that it is the only limit.
+ await run(dir,'limited',{maxCalls:40,thinking:'high'});const limited=asked('limited');
+ assert.match(limited.system,/There is no time limit, and a limit of 40 model calls for the whole run and no other limit; any mention of a run allowance means only that\./);assert.equal(limited.thinkingLevel,'high');
+ await run(dir,'quick',{thinking:'off'});assert.equal(asked('quick').thinkingLevel,'off');
 }));
 test('a run with no call limit completes normally',async()=>inTemp(async dir=>{
  const result=await run(dir,'unlimited');assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);

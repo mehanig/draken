@@ -22,11 +22,13 @@ export async function createAgentSession(options){
  // The run's login holds an access token and nothing that can renew it.
  const login=JSON.parse(fs.readFileSync(options.modelRuntime.authPath,'utf8'));
  if(Object.values(login).some(credential=>credential.type!=='oauth'||!credential.access||credential.refresh!=='kept-on-the-host'))throw Error('The run was given more than an access token');
+ // What the run asked pi for, for tests to read.
+ fs.writeFileSync(path.join(options.cwd,'fixture-session.json'),JSON.stringify({thinkingLevel:options.thinkingLevel,system:options.resourceLoader.getSystemPrompt()}));
  const listeners=[],controller=new AbortController();const active=options.tools;let answer='',prompts=0,blocked=false;
  // Pi's own tools act directly on the files and shell where the session runs.
  const write=(file,content)=>{const target=path.join(options.cwd,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);};
  const bash=command=>execFileSync('bash',['-c',command],{cwd:options.cwd,stdio:'pipe'});
- const session={messages:[],providerCalls:0,agent:{streamFunction:async()=>{fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
+ const session={messages:[],providerCalls:0,agent:{streamFunction:async(_model,_context,sent)=>{if(sent&&'maxTokens' in sent)throw Error('The run must not cut replies short');fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
  prompt:async text=>{
   // At a call block that runs in another repository the runner asks for that workflow's inputs, not for work on a block.
   const asked=text.includes('\nIts inputs:\n')?JSON.parse(text.slice(text.indexOf('\nIts inputs:\n')+13)):null;
@@ -40,7 +42,7 @@ export async function createAgentSession(options){
    // left out of the conversation, pi announces the retry, waits, and sends the request again, at most retry.maxRetries times.
    const failures=JSON.parse(process.env.FIXTURE_REFUSALS||'{}');let attempt=0;
    for(;;){
-    await session.agent.streamFunction({},{});const failure=failures[++session.providerCalls];
+    await session.agent.streamFunction({},{},{});const failure=failures[++session.providerCalls];
     if(!failure)break;
     const failed={role:'assistant',stopReason:'error',errorMessage:failure.error,content:failure.partial?[{type:'text',text:'partial'}]:[],usage:{input:0,output:0,cacheRead:0,cacheWrite:0,cost:{total:0}}};
     for(const listener of listeners)listener({type:'message_end',message:failed});

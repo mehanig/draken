@@ -45,4 +45,6 @@ export interface FactoryRepository {
   scriptEnvFile: string;
 }
 /** `repositories` are the folders of the repositories Factory runs in; `runs` are the latest runs in any of them. */
-export interface WorkspacePage { maxCalls: number | null; parallelRuns: number; available: boolean; repositories: string[]; agentAvailable: boolean; runs: WorkspaceRun[] }
+export interface WorkspacePage { maxCalls: number | null; parallelRuns: number;
+  /** How much the model of a run thinks before it acts: off, low, medium or high. */
+  thinking: string; available: boolean; repositories: string[]; agentAvailable: boolean; runs: WorkspaceRun[] }
