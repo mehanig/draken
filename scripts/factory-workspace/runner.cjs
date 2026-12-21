@@ -7,6 +7,16 @@ function skillBlock(name,{folder,file}){
  const body=fs.readFileSync(path.join(folder,file),'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/,'');
  return `<skill name="${name}" location="${path.join(folder,file)}">\nReferences are relative to ${folder}.\n\n${body.trim()}\n</skill>`;
 }
+/** The JSON object a reply ends with. A model that thinks first often writes what it found and then the object, sometimes inside
+ * a code fence; the object at the end is its answer. Undefined when the reply does not end with one. */
+function endingObject(reply){
+ const text=String(reply||'').trim().replace(/```\s*$/,'').trimEnd();
+ // The object can hold braces in its texts, so each possible start is tried, from the last one back.
+ for(let at=text.lastIndexOf('{');at>=0;at=at?text.lastIndexOf('{',at-1):-1){
+  try{const value=JSON.parse(text.slice(at));if(value&&typeof value==='object'&&!Array.isArray(value))return value;}catch{/* not the start of the ending object */}
+ }
+ return undefined;
+}
 /** Files the host reads while the run is going. No private modes here: the folder's own rules give access to the host and to this container's user. */
 function writers(directory){
  fs.mkdirSync(directory,{recursive:true});
@@ -121,7 +131,7 @@ async function runAgent({sdk,sdkVersion,directory,sessionRoot,workspace,authPath
     settled=false;prompted=true;
     await session.prompt(opening(first)+scriptNote+`The block "${block.label}" is not done by you. Draken runs the saved workflow "${callee.name}" in another repository (${callee.repository}) as a run of its own and waits for its report. That run works in its own repository. It can read this run's files as they are now (this checkout is /factory/caller/repo there) and cannot change them. It also gets the values you give now and your report of the block before.\nGive the value of each of its inputs, from the request and from the work done so far. Answer with one JSON object and nothing else: {"inputs":{"name":"value"}}, or {"cannot":"why"} when a required input cannot be given.\nIts inputs:\n`+JSON.stringify(callee.inputs));scriptNote='';
     requireSettled();
-    let given;try{given=JSON.parse(session.getLastAssistantText()||'');}catch{given=undefined;}
+    const given=endingObject(session.getLastAssistantText());
     const values=given&&given.inputs&&typeof given.inputs==='object'&&!Array.isArray(given.inputs)&&Object.values(given.inputs).every(value=>typeof value==='string')?given.inputs:undefined;
     let ran;
     if(values){
@@ -149,7 +159,7 @@ async function runAgent({sdk,sdkVersion,directory,sessionRoot,workspace,authPath
     +(block.skills||[]).map(name=>given.has(name)?`Use skill "${name}" (given earlier in this session).\n`:(given.add(name),skillBlock(name,skills[name])+'\n')).join('')
     +scriptNote+'Current block:\n'+JSON.stringify({block:{id:current,label:block.label,instruction:block.instruction},next:offers}));scriptNote='';
    requireSettled();
-   let answer;try{answer=JSON.parse(session.getLastAssistantText()||'');}catch{answer=undefined;}
+   const answer=endingObject(session.getLastAssistantText());
    const choice=answer&&offers.find(o=>o.block===answer.next);
    if(called&&answer)answer.status='fail';
    if(!answer||!['success','fail'].includes(answer.status)||typeof answer.summary!=='string'||answer.summary.length>8000||!choice||(choice.kind!=='main'&&(typeof answer.why!=='string'||!answer.why.trim()))){
@@ -185,7 +195,7 @@ async function main(){
  }
  finally{clearInterval(cancel);}
 }
-module.exports={runAgent};
+module.exports={runAgent,endingObject};
 // Tools a setup step installed into $HOME/bin are on PATH for the agent's shell (see worker.cjs).
 if(require.main===module)process.env.PATH=`${process.env.HOME}/bin:${process.env.PATH}`;
 if(require.main===module)main().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});

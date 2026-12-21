@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{pathToFileURL}=require('node:url');
 const {sessionPlan}=require('../dist/factory-enrichment'),fixtureEnrichment=require('./fixtures/workflow-enrichment.cjs'),graphs=require('./fixtures/workflow-graph.cjs');
-const {runAgent}=require('../scripts/factory-workspace/runner.cjs');
+const {runAgent,endingObject}=require('../scripts/factory-workspace/runner.cjs');
 const {resolveSkills,containerLogin,sdkConfiguration}=require('../scripts/factory-workspace/host-pi.cjs');
 const workflow={id:'workflow',revision:'1',locationKey:'repo',purpose:'Fix a bug',appliesWhen:'Reproducible bug',method:['Reproduce','Edit','Test and repair'],limitations:[]};
 test('whole-workflow plan retains every step without fabricating a one-step discovery',()=>{
@@ -40,6 +40,25 @@ test('a run is told that it has no limit of time or steps and must finish each b
  await run(dir,'limited',{maxCalls:40,thinking:'high'});const limited=asked('limited');
  assert.match(limited.system,/There is no time limit, and a limit of 40 model calls for the whole run and no other limit; any mention of a run allowance means only that\./);assert.equal(limited.thinkingLevel,'high');
  await run(dir,'quick',{thinking:'off'});assert.equal(asked('quick').thinkingLevel,'off');
+}));
+test('a block\'s answer is the JSON object its reply ends with, also after the model wrote what it found',async()=>inTemp(async dir=>{
+ const answer={status:'success',next:'done',summary:'Read the rules.'};
+ assert.deepEqual(endingObject(JSON.stringify(answer)),answer);assert.deepEqual(endingObject(`  ${JSON.stringify(answer)}\n`),answer);
+ assert.deepEqual(endingObject(`The baseline is verified.\n\n### Plan\n- Extend the channel.\n\n${JSON.stringify(answer)}`),answer,'text first, then the object');
+ assert.deepEqual(endingObject('Here it is:\n```json\n'+JSON.stringify(answer,null,2)+'\n```'),answer,'inside a code fence');
+ // Braces inside the object's own texts, and objects earlier in the reply, do not confuse it.
+ const braces={status:'fail',next:'stop',why:'The config {"a":1} is wrong.',summary:'Saw } and { in the file.'};
+ assert.deepEqual(endingObject(`I tried {"status":"success","next":"x"} first.\n${JSON.stringify(braces)}`),braces);
+ assert.deepEqual(endingObject(JSON.stringify({status:'success',next:'done',summary:'x',detail:{nested:{deep:true}}})).detail,{nested:{deep:true}});
+ for(const reply of ['','not JSON','{"status":"success"','[1,2]','"text"','7','null',`${JSON.stringify(answer)}\nAnd one more thing.`,'{"a":1} trailing',undefined,null])assert.equal(endingObject(reply),undefined,String(reply));
+ // In a run: the reply of a block with text before its answer is accepted; one with text after it is not an answer.
+ process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:`I read the rules and found the files.\n\n${JSON.stringify(answer)}`});
+ const result=await run(dir,'prose');assert.equal(result.status,'completed');assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'prose/block-1-work.json'))).summary,'Read the rules.');
+ process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:`${JSON.stringify(answer)}\nI will continue next.`});
+ await assert.rejects(run(dir,'after'),/did not end with a valid status and one of its offered next blocks/);
+ // The inputs for a call block are read the same way.
+ process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({1:'The version comes from the request.\n{"inputs":{"version":"1.37.0","notes":"none"}}'});const seen=[];
+ await run(dir,'call',{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,'call'),[{code:0,output:'Released.'}],seen)});assert.deepEqual(seen[0].inputs,{version:'1.37.0',notes:'none'});
 }));
 test('a run with no call limit completes normally',async()=>inTemp(async dir=>{
  const result=await run(dir,'unlimited');assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
