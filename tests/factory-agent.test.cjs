@@ -10,7 +10,7 @@ test('whole-workflow plan retains every step without fabricating a one-step disc
 });
 
 // The runner as it works in the run container, here with the stand-in pi and a temporary folder as its checkout.
-async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
+async function inTemp(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'agent-run-'));try{await fn(dir);}finally{delete process.env.FIXTURE_BLOCK_ANSWERS;delete process.env.FIXTURE_RESULT_AGAIN;delete process.env.FIXTURE_PROMPT_LOG;delete process.env.FIXTURE_REFUSALS;fs.rmSync(dir,{recursive:true,force:true});}}
 async function run(dir,name,{task='Fix',maxCalls=null,graph=graphs.single(),allow=[],record=()=>{},skills={},calls={},parent,preface,thinking}={}){
  const directory=path.join(dir,name),plan=sessionPlan(workflow,task,'repo',fixtureEnrichment(workflow),maxCalls);fs.mkdirSync(directory,{recursive:true});
  fs.writeFileSync(path.join(directory,'auth.json'),JSON.stringify({fixture:{type:'oauth',access:'access-token',refresh:'kept-on-the-host',expires:Date.now()+3600000}}));
@@ -40,6 +40,42 @@ test('a run is told that it has no limit of time or steps and must finish each b
  await run(dir,'limited',{maxCalls:40,thinking:'high'});const limited=asked('limited');
  assert.match(limited.system,/There is no time limit, and a limit of 40 model calls for the whole run and no other limit; any mention of a run allowance means only that\./);assert.equal(limited.thinkingLevel,'high');
  await run(dir,'quick',{thinking:'off'});assert.equal(asked('quick').thinkingLevel,'off');
+}));
+test('a block\'s result is the file the model writes, never its reply; a missing or wrong file is asked for once more, with what is wrong',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),prompts=()=>fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);process.env.FIXTURE_PROMPT_LOG=log;
+ // The run names the file in its instructions; it is in the run's own folder, not in the repository.
+ await run(dir,'plain');const file=path.join(dir,'plain','answer.json'),{system}=JSON.parse(fs.readFileSync(path.join(dir,'plain/fixture-session.json'),'utf8'));
+ assert.ok(system.includes(`write the block's result to the file ${file} with your write tool, as JSON: {"status":"success" or "fail","next":"one of the offered next blocks"`));
+ assert.match(system,/Draken reads the result from that file and from nowhere else: nothing in your reply is taken as the result/);assert.equal(system.includes('end your reply with ONLY JSON'),false);
+ // The stand-in model's reply always holds another answer; the file's content is what counts.
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'plain/block-1-work.json'))),{block:'work',label:'Do the work',status:'success',next:'done',why:'',summary:'Fixture finished Do the work'});
+ // Each block's prompt names the file again, with the block.
+ assert.equal(JSON.parse(prompts()[0].slice(prompts()[0].indexOf('Current block:\n')+15)).writeResultTo,file);assert.equal(prompts().length,1);
+ // Nothing written: asked once more, only for the file. Written then: the run goes on.
+ const events=[];fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:null});process.env.FIXTURE_RESULT_AGAIN=JSON.stringify({0:{status:'success',next:'done',summary:'Written when asked again.'}});
+ const forgot=await run(dir,'forgot',{record:event=>events.push(event)});assert.equal(forgot.status,'completed');assert.equal(forgot.modelCalls,4,'the second request is a turn of its own');
+ assert.equal(prompts()[1],`The result file ${path.join(dir,'forgot','answer.json')} was not written. Write it now with your write tool, as described before. Do no other work.`);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'forgot/block-1-work.json'))).summary,'Written when asked again.');assert.deepEqual(events.filter(e=>e.type==='result-file-asked-again'),[{type:'result-file-asked-again',problem:'was not written'}]);
+ // Wrong content: told exactly what is wrong.
+ for(const [name,wrote,problem] of [['status',{status:'done',next:'done',summary:'x'},'needs "status": "success" or "fail"'],['next',{status:'success',next:'elsewhere',summary:'x'},'needs "next": one of "done", "stop"'],
+  ['summary',{status:'success',next:'done'},'needs "summary": text of at most 8,000 characters'],['long',{status:'success',next:'done',summary:'s'.repeat(8001)},'needs "summary": text of at most 8,000 characters'],
+  ['why',{status:'fail',next:'stop',summary:'x',why:' '},'needs "why": the reason for not taking the main next block'],['list',[1],'must hold one JSON object'],['text','Done.','is not valid JSON']]){
+  fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:wrote});process.env.FIXTURE_RESULT_AGAIN=JSON.stringify({0:{status:'success',next:'done',summary:'Repaired.'}});
+  assert.equal((await run(dir,name)).status,'completed',name);assert.equal(prompts()[1],`The result file ${path.join(dir,name,'answer.json')} ${problem}. Write it now with your write tool, as described before. Do no other work.`);
+ }
+ // Still wrong after that: the run fails and says what was wrong. It is asked once more, not again and again.
+ fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:null});delete process.env.FIXTURE_RESULT_AGAIN;
+ await assert.rejects(run(dir,'never'),e=>e.message==='Block "Do the work" gave no usable result: its result file was not written');assert.equal(prompts().length,2);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'never/result.json'))).status,'failed');
+ // A result left by an earlier block is not taken for the next one: each turn starts without the file.
+ fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({1:null});
+ await assert.rejects(run(dir,'stale',{graph:graphs.withDelivery(),allow:['publish']}),/Block "Publish" gave no usable result: its result file was not written/);
+ assert.equal(fs.existsSync(path.join(dir,'stale/block-1-change.json')),true);assert.equal(fs.existsSync(path.join(dir,'stale/block-2-publish.json')),false);
+ // The inputs for a call block are given the same way.
+ const seen=[];fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({1:{inputs:{version:7}}});process.env.FIXTURE_RESULT_AGAIN=JSON.stringify({1:{inputs:{version:'1.37.0'}}});
+ await run(dir,'call',{graph:graphs.withCall(),calls:agentWorkflow,record:otherRun(path.join(dir,'call'),[{code:0,output:'Released.'}],seen)});assert.deepEqual(seen[0].inputs,{version:'1.37.0'});
+ assert.match(prompts()[1],/Write them to the file \S+answer\.json as JSON: \{"inputs":\{"name":"value"\}\}, or \{"cannot":"why"\} when a required input cannot be given\./);
+ assert.match(prompts()[2],/^The result file \S+answer\.json must hold \{"inputs":\{\.\.\.\}\} with a text value for each input, or \{"cannot":"why"\}\. Write it now/);
 }));
 test('a run with no call limit completes normally',async()=>inTemp(async dir=>{
  const result=await run(dir,'unlimited');assert.equal(result.modelCalls,2);assert.equal(result.accountingComplete,true);
@@ -102,11 +138,11 @@ test('the runner walks the graph one block per prompt in one session and offers 
 }));
 test('a block answer outside the graph, an optional arrow without a reason, or a fourth return stops the run',async()=>inTemp(async dir=>{
  const outside=await walk(dir,'outside',graphs.withDelivery(),[],[{status:'success',next:'publish',summary:'Published anyway'}]);
- assert.match(outside.error.message,/did not end with a valid status/);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'outside','result.json'),'utf8')).status,'failed');
- const reasonless=await walk(dir,'reasonless',graphs.withDelivery(),[],[{status:'fail',next:'change',summary:'Tests failed'}]);assert.match(reasonless.error.message,/valid status/);
+ assert.equal(outside.error.message,'Block "Change and check" gave no usable result: its result file needs "next": one of "change", "done", "stop"');assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'outside','result.json'),'utf8')).status,'failed');
+ const reasonless=await walk(dir,'reasonless',graphs.withDelivery(),[],[{status:'fail',next:'change',summary:'Tests failed'}]);assert.equal(reasonless.error.message,'Block "Change and check" gave no usable result: its result file needs "why": the reason for not taking the main next block');
  const loop=await walk(dir,'loop',graphs.withDelivery(),[],Array.from({length:4},()=>({status:'fail',next:'change',why:'Tests still fail',summary:'Retrying'})));
  assert.equal(loop.result.status,'blocked');assert.match(loop.result.summary,/more than 3 times/);assert.equal(loop.result.path.length,4);
- const notJson=await walk(dir,'text',graphs.single(),[],['Done, all good.']);assert.match(notJson.error.message,/valid status/);
+ const notJson=await walk(dir,'text',graphs.single(),[],['Done, all good.']);assert.equal(notJson.error.message,'Block "Do the work" gave no usable result: its result file is not valid JSON');
 }));
 test('an outside-effect start block runs only when the run allows it',async()=>inTemp(async dir=>{
  const graph=graphs.single();graph.blocks[0].external=true;
@@ -118,7 +154,7 @@ test('an outside-effect start block runs only when the run allows it',async()=>i
 test('any block can stop the run as blocked with a reason, without an arrow for it',async()=>inTemp(async dir=>{
  const stopped=await walk(dir,'stopped',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',why:'The registry is down',summary:'Could not check the registry'}]);
  assert.equal(stopped.result.status,'blocked');assert.match(stopped.result.summary,/Stopped at "Change and check": The registry is down/);assert.deepEqual(stopped.result.path.map(s=>s.next),['stop']);
- const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.match(silent.error.message,/valid status/,'stopping needs a reason');
+ const silent=await walk(dir,'silent',graphs.withDelivery(),['publish'],[{status:'fail',next:'stop',summary:'Gave up'}]);assert.equal(silent.error.message,'Block "Change and check" gave no usable result: its result file needs "why": the reason for not taking the main next block','stopping needs a reason');
 }));
 test('project skills come from the commit being run, others from pi on this machine; a missing skill stops the run before it starts',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'skills-'));
@@ -222,7 +258,7 @@ test('a call block whose run did not succeed stops the run with that run\'s reas
  const log=path.join(dir,'prompts.jsonl');process.env.FIXTURE_PROMPT_LOG=log;
  process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({2:{status:'success',next:'look',summary:'The contract file was not pushed.',why:'This repository can repair it.'},5:{status:'success',next:'report',summary:'x',why:'x'}});
  const results=[{code:1,output:'The contract file is missing from the branch.'},{code:1,output:'Still missing.'}];
- await assert.rejects(run(dir,'arrow',{graph:graphs.withCall(true),calls:agentWorkflow,record:otherRun(path.join(dir,'arrow'),results,[])}),/Block "Release the agent" did not end with a valid status and one of its offered next blocks/,'the ordinary arrow is not offered after a failed call');
+ await assert.rejects(run(dir,'arrow',{graph:graphs.withCall(true),calls:agentWorkflow,record:otherRun(path.join(dir,'arrow'),results,[])}),/Block "Release the agent" gave no usable result: its result file needs "next": one of "look", "stop"/,'the ordinary arrow is not offered after a failed call');
  const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);
  assert.match(prompts[2],/^The block "Release the agent" was to be done by a run of "Release the agent" in \/home\/someone\/agent\. That run did not succeed\. Its report:\nThe contract file is missing from the branch\.\nDo no work for this block\./);
  assert.deepEqual(JSON.parse(prompts[2].slice(prompts[2].indexOf('Current block:\n')+15)).next.map(o=>[o.block,o.kind]),[['look','optional'],['stop','stop']]);
