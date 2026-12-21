@@ -24,15 +24,19 @@ export async function createAgentSession(options){
  if(Object.values(login).some(credential=>credential.type!=='oauth'||!credential.access||credential.refresh!=='kept-on-the-host'))throw Error('The run was given more than an access token');
  // What the run asked pi for, for tests to read.
  fs.writeFileSync(path.join(options.cwd,'fixture-session.json'),JSON.stringify({thinkingLevel:options.thinkingLevel,system:options.resourceLoader.getSystemPrompt()}));
- const listeners=[],controller=new AbortController();const active=options.tools;let answer='',prompts=0,blocked=false;
+ const listeners=[],controller=new AbortController();const active=options.tools;let answer,prompts=0,turns=0,blocked=false;
  // Pi's own tools act directly on the files and shell where the session runs.
  const write=(file,content)=>{const target=path.join(options.cwd,file);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content);};
  const bash=command=>execFileSync('bash',['-c',command],{cwd:options.cwd,stdio:'pipe'});
- const session={messages:[],providerCalls:0,agent:{streamFunction:async(_model,_context,sent)=>{if(sent&&'maxTokens' in sent)throw Error('The run must not cut replies short');fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>answer,
+ const session={messages:[],providerCalls:0,agent:{streamFunction:async(_model,_context,sent)=>{if(sent&&'maxTokens' in sent)throw Error('The run must not cut replies short');fs.appendFileSync(path.join(options.cwd,'fixture-provider-calls'),'call\n');}},getActiveToolNames:()=>[...active],subscribe:f=>listeners.push(f),clearQueue:()=>{},abort:async()=>{controller.abort();},dispose:()=>{},getLastAssistantText:()=>'I looked at everything first. Then: {"status":"success","next":"done","summary":"This reply is not the result."}',
  prompt:async text=>{
   // At a call block that runs in another repository the runner asks for that workflow's inputs, not for work on a block.
   const asked=text.includes('\nIts inputs:\n')?JSON.parse(text.slice(text.indexOf('\nIts inputs:\n')+13)):null;
-  const first=++prompts===1,current=asked?null:JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
+  // Asked once more for a result file that was missing or wrong: no block, no work, only the file.
+  const again=text.startsWith('The result file ');if(!again)turns++;
+  const first=++prompts===1,current=asked||again?null:JSON.parse(text.slice(text.indexOf('Current block:\n')+15));
+  // Where the run reads the result of a turn: the file its instructions name. A reply is never read.
+  const resultFile=options.resourceLoader.getSystemPrompt().match(/to the file (\S+answer\.json) with your write tool/)[1];
   if(process.env.FIXTURE_PROMPT_LOG)fs.appendFileSync(process.env.FIXTURE_PROMPT_LOG,JSON.stringify(text)+'\n');
   if(!options.resourceLoader.getSystemPrompt().includes('normal Docker bridge network access'))throw Error('Agent was not told normal networking is available');
   if(active.join(',')!=='read,write,edit,bash'||first!==text.includes('factory-workflow-enrichment-v4'))throw Error('Only the first block carries the saved enrichment');
@@ -65,9 +69,12 @@ export async function createAgentSession(options){
     await new Promise((_resolve,reject)=>{const timer=setTimeout(()=>reject(Error('The long command was never cancelled')),240000);controller.signal.addEventListener('abort',()=>{clearTimeout(timer);reject(Error('Aborted'));},{once:true});});
    }
    // Answers like a model following the main way on, without a reason.
-   const next=asked?'':(current.next.find(o=>o.kind==='main')||current.next[0]).block;
-   answer=asked?JSON.stringify({inputs:Object.fromEntries(asked.map(input=>[input.name,`fixture ${input.name}`]))}):JSON.stringify(blocked?{status:'fail',next,summary:'Missing workflow credential'}:{status:'success',next,summary:`Fixture finished ${current.block.label}`});
-   const scripted=process.env.FIXTURE_BLOCK_ANSWERS&&JSON.parse(process.env.FIXTURE_BLOCK_ANSWERS)[prompts-1];if(scripted!==undefined)answer=typeof scripted==='string'?scripted:JSON.stringify(scripted);
+   const next=asked||again?'':(current.next.find(o=>o.kind==='main')||current.next[0]).block;
+   answer=again?undefined:asked?JSON.stringify({inputs:Object.fromEntries(asked.map(input=>[input.name,`fixture ${input.name}`]))}):JSON.stringify(blocked?{status:'fail',next,summary:'Missing workflow credential'}:{status:'success',next,summary:`Fixture finished ${current.block.label}`});
+   // FIXTURE_BLOCK_ANSWERS: what the model writes into the result file in its first, second, ... turn: an object, raw text, or null for
+   // nothing at all. FIXTURE_RESULT_AGAIN: the same for the turn in which it is asked once more; without it the file is not written then.
+   const scripted=JSON.parse(process.env[again?'FIXTURE_RESULT_AGAIN':'FIXTURE_BLOCK_ANSWERS']||'{}')[turns-1];if(scripted!==undefined)answer=scripted===null?undefined:typeof scripted==='string'?scripted:JSON.stringify(scripted);
+   if(i===1&&answer!==undefined)fs.writeFileSync(resultFile,answer);
   const message={role:'assistant',stopReason:'stop',usage:{input:10,output:2,cacheRead:0,cacheWrite:0,cost:{total:0.001}}};session.messages.push(message);
   for(const listener of listeners)listener({type:'message_end',message});
   }
