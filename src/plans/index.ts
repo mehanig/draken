@@ -114,6 +114,14 @@ export function removeItem(plan: number, key: string): void {
   if (!['proposed', 'no_workflow', 'approved', 'blocked'].includes(state)) throw new HttpError(409, state === 'removed' ? 'This item is already removed.' : 'This item is at work or done. Cancel its work in its Inbox thread first.');
   updateItem(row.id, { status: 'removed' }); goOn(plan);
 }
+/** Start an item's work again exactly as it was approved, after its work ended without success: the same workflow, inputs and
+ * allowed outside actions, in a new Inbox message, from the start. No model chooses anything. The earlier thread stays in the
+ * Inbox. (A reply in that thread is the other way on: it continues from that run's changes, and a workflow is chosen for it again.) */
+export function startAgain(plan: number, key: string): void {
+  const row = itemOf(plan, key);
+  if (itemState(row) !== 'blocked') throw new HttpError(409, 'Only an item whose work ended without success can be started again.');
+  updateItem(row.id, { message_id: null, status: 'approved', change: null }); goOn(plan);
+}
 /** Move an item that has not started to stand before another item (or to the end with no `before`). */
 export async function moveItem(plan: number, key: string, before: string | undefined): Promise<void> {
   const row = itemOf(plan, key); notStarted(row);
