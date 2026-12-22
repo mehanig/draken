@@ -58,11 +58,14 @@ test('a block\'s result is the file the model writes, never its reply; a missing
  assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'forgot/block-1-work.json'))).summary,'Written when asked again.');assert.deepEqual(events.filter(e=>e.type==='result-file-asked-again'),[{type:'result-file-asked-again',problem:'was not written'}]);
  // Wrong content: told exactly what is wrong.
  for(const [name,wrote,problem] of [['status',{status:'done',next:'done',summary:'x'},'needs "status": "success" or "fail"'],['next',{status:'success',next:'elsewhere',summary:'x'},'needs "next": one of "done", "stop"'],
-  ['summary',{status:'success',next:'done'},'needs "summary": text of at most 8,000 characters'],['long',{status:'success',next:'done',summary:'s'.repeat(8001)},'needs "summary": text of at most 8,000 characters'],
+  ['summary',{status:'success',next:'done'},'needs "summary": text'],['number',{status:'success',next:'done',summary:7},'needs "summary": text'],
   ['why',{status:'fail',next:'stop',summary:'x',why:' '},'needs "why": the reason for not taking the main next block'],['list',[1],'must hold one JSON object'],['text','Done.','is not valid JSON']]){
   fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:wrote});process.env.FIXTURE_RESULT_AGAIN=JSON.stringify({0:{status:'success',next:'done',summary:'Repaired.'}});
   assert.equal((await run(dir,name)).status,'completed',name);assert.equal(prompts()[1],`The result file ${path.join(dir,name,'answer.json')} ${problem}. Write it now with your write tool, as described before. Do no other work.`);
  }
+ // A long summary is taken whole in the block's record: a long report does not fail finished work.
+ fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:{status:'success',next:'done',summary:'s'.repeat(30000)}});delete process.env.FIXTURE_RESULT_AGAIN;
+ const long=await run(dir,'long');assert.equal(long.status,'completed');assert.equal(prompts().length,1);assert.equal(JSON.parse(fs.readFileSync(path.join(dir,'long/block-1-work.json'))).summary.length,30000);
  // Still wrong after that: the run fails and says what was wrong. It is asked once more, not again and again.
  fs.rmSync(log);process.env.FIXTURE_BLOCK_ANSWERS=JSON.stringify({0:null});delete process.env.FIXTURE_RESULT_AGAIN;
  await assert.rejects(run(dir,'never'),e=>e.message==='Block "Do the work" gave no usable result: its result file was not written');assert.equal(prompts().length,2);

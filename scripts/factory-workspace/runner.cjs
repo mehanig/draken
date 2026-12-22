@@ -168,7 +168,8 @@ async function runAgent({sdk,sdkVersion,directory,sessionRoot,workspace,authPath
     const choice=offers.find(o=>o.block===value.next);
     if(!['success','fail'].includes(value.status))return 'needs "status": "success" or "fail"';
     if(!choice)return `needs "next": one of ${offers.map(o=>JSON.stringify(o.block)).join(', ')}`;
-    if(typeof value.summary!=='string'||value.summary.length>8000)return 'needs "summary": text of at most 8,000 characters';
+    // A summary of any length is taken: a long report is not a reason to fail finished work.
+    if(typeof value.summary!=='string')return 'needs "summary": text';
     if(choice.kind!=='main'&&(typeof value.why!=='string'||!value.why.trim()))return 'needs "why": the reason for not taking the main next block';
     return '';
    });scriptNote='';
