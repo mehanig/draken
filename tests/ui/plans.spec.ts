@@ -123,6 +123,10 @@ test('an item at work links to its thread and cannot be changed; research in pro
   await page.goto('/plans/3'); const items = page.locator('.plan-items > li');
   await expect(items.locator('.factory-run-status')).toHaveText(['Done', 'Running', 'Approved']); await expect(items.nth(0)).toContainText('Implement a change · app · $0.42');
   await expect(items.nth(1).getByRole('link', { name: 'Open its thread' })).toHaveAttribute('href', '/inbox/12'); await expect(items.nth(1).getByRole('button')).toHaveCount(0);
+  // An item whose work ended without success can be started again as approved, or revised, or removed.
+  working[2] = item('pi', 'Let Pi make it', 'blocked', { messageId: 13 }); await page.reload();
+  await expect(items.nth(2).getByRole('button')).toHaveText(['Start again', 'Ask Draken to revise', 'Remove']); await items.nth(2).getByRole('button', { name: 'Start again' }).click(); expect(sent.at(-1)).toEqual(['restart pi', null]);
+  working[2] = item('pi', 'Let Pi make it', 'approved'); await page.reload();
   await expect(items.nth(2).getByRole('button', { name: 'Approve' })).toHaveCount(0); await expect(items.nth(2).getByRole('button', { name: 'Change' })).toBeVisible();
   await page.getByText('What the planning cost').click(); await expect(page.locator('.plan-work li')).toHaveText([/^History search · \$0\.01 · .* · 4 history references$/, /^Research · \$0\.80 · /]);
   await page.getByRole('button', { name: 'Stop the plan' }).click(); expect(sent.at(-1)).toEqual(['stop', null]);

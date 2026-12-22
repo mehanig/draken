@@ -201,6 +201,19 @@ test('a blocked item stops the plan there; it can be removed, or revised by a no
  plans.removeItem(id,'layer');await until(()=>started.length===3);assert.equal(started[2].body.inputs.behaviour,'Build storage.');
  assert.throws(()=>plans.removeItem(id,'layer'),e=>e.status===409&&/already removed/.test(e.message));
 });
+test('an item whose work ended without success can be started again as it was approved: a new message, the same decided workflow and inputs, no model asked',async()=>{
+ const id=await proposed([item('layer'),item('button')]);plans.approveAll(id);await until(()=>started.length===1);
+ assert.throws(()=>plans.startAgain(id,'layer'),e=>e.status===409&&e.message==='Only an item whose work ended without success can be started again.');assert.throws(()=>plans.startAgain(id,'button'),e=>e.status===409);assert.throws(()=>plans.startAgain(id,'nope'),e=>e.status===404);
+ finish(started[0],{status:'failed',detail:'The run broke.'});await until(async()=>(await states(id))[0][1]==='blocked');
+ const earlier=(await plans.readPlan(id)).items[0].messageId,before=calls().length;
+ plans.startAgain(id,'layer');await until(()=>started.length===2);
+ assert.deepEqual(started[1].body,{requestId:started[1].body.requestId,workflowId:W.implement,ref:'main',inputs:{behaviour:'Build layer.'},allow:['open_pr']},'as approved');assert.notEqual(started[1].body.requestId,started[0].body.requestId);
+ assert.equal(calls().length,before,'no workflow is chosen again and nothing is checked: nothing it depends on has changed');
+ const plan=await plans.readPlan(id);assert.deepEqual([plan.items[0].state,plan.items[1].state,plan.state],['running','approved','running']);assert.notEqual(plan.items[0].messageId,earlier);
+ assert.equal(message(earlier).status,'failed','the earlier thread stays as it ended');assert.equal((await inbox.readThread(earlier)).plan,null);
+ // It ends well this time: the plan goes on.
+ finish(started[1],{status:'completed',detail:'Done.'});await until(()=>started.length===3);assert.equal(started[2].body.inputs.behaviour,'Build button.');
+});
 test('a revision leaves an item whose work started as it is, even when the research changed it',async()=>{
  const id=await proposed([item('layer'),item('button')]);plans.approve(id,'layer');await until(()=>started.length===1);
  await plans.reviseItem(id,'button','Make it bigger.');assert.equal(JSON.parse(researched[1].input.given['current-plan.json']).items[0].started,true);
@@ -270,6 +283,7 @@ test('the Plans API: ask, read, approve, change, note, remove, move, stop',async
  assert.deepEqual([picture.status,picture.headers.get('content-type')],[200,'image/png']);assert.deepEqual(Buffer.from(await picture.arrayBuffer()),PNG);
  assert.equal((await fetch(`${base}/plans/${id}/images/${stored}`)).status,401);assert.equal((await api(`/plans/${id}/images/nope.png`))[0],404);
  assert.equal((await api(`/plans/${id}/items/layer/approve`,{}))[0],204);await until(()=>started.length===1);
+ assert.equal((await api(`/plans/${id}/items/layer/restart`,{}))[0],409,'its work is going');
  assert.equal((await api(`/plans/${id}/stop`,{}))[0],204);assert.equal((await api(`/plans/${id}`))[1].state,'stopped');
  assert.equal((await api(`/plans/${id}/resume`,{}))[0],204);assert.equal((await api(`/plans/${id}/approve`,{}))[0],204);
  assert.deepEqual((await api(`/plans/${id}`))[1].items.map(i=>[i.key,i.state]),[['layer','running'],['button','approved'],['third','removed']]);

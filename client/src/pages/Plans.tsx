@@ -167,6 +167,7 @@ function Item({ plan, item, number, busy, earlier, titleOf, act, up, down, navig
     </form>}
     {mode === '' && <div className="factory-run-actions">
       {item.state === 'proposed' && <button className="btn btn-primary" type="button" disabled={busy} onClick={act('approve', item.key)}>Approve</button>}
+      {item.state === 'blocked' && <button className="btn btn-primary" type="button" disabled={busy} title="Start its work again as it was approved, from the start. To continue from what it already changed, reply in its thread." onClick={act('restart', item.key)}>Start again</button>}
       {item.messageId !== null && <a className="btn btn-secondary" href={`/inbox/${item.messageId}`} onClick={event => linkClick(event, navigate, `/inbox/${item.messageId}`)}>Open its thread</a>}
       {open && !!item.workflowName && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => setMode('edit')}>Change</button>}
       {canRevise && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => setMode('note')}>Ask Draken to revise</button>}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { route } from './http';
 import { HttpError } from '../errors';
-import { approve, approveAll, editItem, listPlans, moveItem, planImage, readPlan, removeItem, requestPlan, resumePlan, reviseItem, stopPlan } from '../plans';
+import { approve, approveAll, editItem, startAgain, listPlans, moveItem, planImage, readPlan, removeItem, requestPlan, resumePlan, reviseItem, stopPlan } from '../plans';
 import type { AuthenticatedRequest } from '../auth/middleware';
 
 const router = Router();
@@ -20,6 +20,7 @@ router.post('/:id/approve', route((req, res) => { approveAll(id(String(req.param
 router.post('/:id/stop', route((req, res) => { stopPlan(id(String(req.params.id))); res.status(204).end(); }));
 router.post('/:id/resume', route(async (req, res) => { await resumePlan(id(String(req.params.id))); res.status(204).end(); }));
 router.post('/:id/items/:key/approve', route((req, res) => { approve(id(String(req.params.id)), key(req.params.key)); res.status(204).end(); }));
+router.post('/:id/items/:key/restart', route((req, res) => { startAgain(id(String(req.params.id)), key(req.params.key)); res.status(204).end(); }));
 router.post('/:id/items/:key/remove', route((req, res) => { removeItem(id(String(req.params.id)), key(req.params.key)); res.status(204).end(); }));
 router.post('/:id/items/:key/edit', route(async (req, res) => { await editItem(id(String(req.params.id)), key(req.params.key), req.body); res.status(204).end(); }));
 router.post('/:id/items/:key/move', route(async (req, res) => {
