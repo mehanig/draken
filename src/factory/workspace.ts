@@ -209,6 +209,9 @@ export function recordPastRunRevisions(): void {
     recordRunRevision(run.workflowId!, run.graphRevision!, run.createdAt, true);
 }
 export async function startWorkspace(body: unknown, token = '', options: { signal?: AbortSignal; checkCurrent?: () => void; onFinished?: (run: WorkspaceRun) => void;
+  /** Set by Draken for the run of a plan item: files the run can read under /factory/given (name → file on this machine), and what
+   * the session is told about them before its first block. Never taken from a request body. */
+  given?: { files: Record<string, string>; preface: string };
   /** Set by Draken when a going run starts this one at a call block; never taken from a request body. `report` is that run's previous block's report. */
   parent?: { run: string; block: string; visit: number; workflowName: string; report: string;
     /** The Docker volume with that run's files; this run gets it as a folder it can read and cannot change. */
@@ -271,6 +274,11 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}),
       ...(options.parent ? { parent: { run: options.parent.run, block: options.parent.block, visit: options.parent.visit } } : {}) }; save(path.join(dir, 'request.json'), request);
     if (runGraph.whole) save(path.join(dir, 'whole-graph.json'), runGraph.whole);
+    if (options.given) {
+      // The container's user reads these through a read-only mount, so they are readable by others; the run's folder is not.
+      fs.mkdirSync(path.join(dir, 'given'), { mode: 0o755 });
+      for (const [name, file] of Object.entries(options.given.files)) { fs.copyFileSync(file, path.join(dir, 'given', path.basename(name)), fs.constants.COPYFILE_EXCL); fs.chmodSync(path.join(dir, 'given', path.basename(name)), 0o644); }
+    }
     // Copied as a file, byte for byte and whatever its size; it is never read into memory here.
     if (continued) { fs.copyFileSync(continued.patch, path.join(dir, 'continue.patch'), fs.constants.COPYFILE_EXCL); fs.chmodSync(path.join(dir, 'continue.patch'), 0o600); }
     recordRunRevision(proposal.id, runGraph.revision);
@@ -278,7 +286,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     for (const file of runGraph.files) fs.writeFileSync(path.join(dir, file.workflowId === proposal.id ? 'workflow.dot' : `workflow-${file.workflowId.slice(0, 8)}.dot`), file.text, { mode: 0o600, flag: 'wx' });
     for (const script of runGraph.scripts) { const file = path.join(dir, 'scripts', script.name); fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(file, script.text, { mode: 0o600, flag: 'wx' }); }
     const host = env.host, address = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
-    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, calls, ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}),
+    save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, calls, ...(options.given ? { preface: options.given.preface } : {}), ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}),
       ...(options.parent ? { parent: { run: options.parent.run, workflow: options.parent.workflowName, report: options.parent.report } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const releaseRun = release; release = undefined;
     launch(request, dir, { DRAKEN_FACTORY_THINKING: settings.thinking, DRAKEN_FACTORY_TOKEN: token, DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,

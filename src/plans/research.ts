@@ -64,7 +64,7 @@ Write the plan as files:
 - /factory/out/plan/items/<key>.json for each item: {"key":"...","title":"...","what":"...","decisions":[{"choice":"...","instead":"...","reason":"..."}],"workflow":"W1","missing":"","inputs":{"name":"value"},"allow":["id"],"dependsOn":[],"startsFrom":"","doneWhen":"...","evidence":[{"ref":"...","note":"..."}],"images":[]}
 Write one file at a time. Then run: node /factory/given/check-plan.cjs  It lists what is wrong with the plan's form. Repair and run it again until it prints "No problems." Then read your plan once more as its reviewer: is every item small, is its reason clear, is the order right?
 
-PICTURES, for items that change what a user sees. A person cannot judge a change to a screen from words. If the repository's instructions or files tell you how to build and run the application and how to take a screenshot (its browser tests usually show how), then for each such item make a quick DRAFT of the change in your checkout: its appearance only, in its real place with the application's real styling, with no working logic behind it. Take a screenshot of the screen with the draft and save it in /factory/out/plan/images/ as a .png file with a short name in lower-case letters, digits and hyphens. Name it in the item: "images":[{"file":"name.png","caption":"what the picture shows"}]. Keep the drafts of earlier items when a later item builds on them. A picture of the screen as it is now also helps when it is hard to say where a change goes; its caption says that it is the screen today. If the application cannot be built or run here, or the repository does not say how, do not spend long on it: give no pictures and say in unknown that none could be made, and why. An item that changes nothing a user sees has no pictures. In a revision, keep the "images" of an item whose appearance does not change exactly as they are in current-plan.json; those files are already kept.
+PICTURES, for items that change what a user sees. A person cannot judge a change to a screen from words. If the repository's instructions or files tell you how to build and run the application and how to take a screenshot (its browser tests usually show how), then for each such item make a quick DRAFT of the change in your checkout: its appearance only, in its real place with the application's real styling, with no working logic behind it. Take a screenshot of the screen with the draft and save it in /factory/out/plan/images/ as a .png file with a short name in lower-case letters, digits and hyphens. Name it in the item: "images":[{"file":"name.png","caption":"what the picture shows"}]. Draw each draft the way the finished work should look: the run that builds the item is given your pictures and is told that its result must look as finished as they do. In that item's inputs, also say the look in words (layout, sections, spacing, text sizes, what is hidden). Keep the drafts of earlier items when a later item builds on them. A picture of the screen as it is now also helps when it is hard to say where a change goes; its caption says that it is the screen today. If the application cannot be built or run here, or the repository does not say how, do not spend long on it: give no pictures and say in unknown that none could be made, and why. An item that changes nothing a user sees has no pictures. In a revision, keep the "images" of an item whose appearance does not change exactly as they are in current-plan.json; those files are already kept.
 
 Your checkout is a scratch copy. You may edit it to make drafts and to try things; everything in it is thrown away when this run ends. Do not commit, push or publish anything. You were given no credentials for that.`;
 
@@ -135,13 +135,13 @@ export async function research(id: number, onSaved: () => void, note?: { itemKey
 const read=name=>{try{return fs.readFileSync(path.join('/factory/out/plan',name),'utf8');}catch{return undefined;}};
 const given=name=>JSON.parse(fs.readFileSync(path.join(__dirname,name),'utf8')),{plan,problems}=assemble(read);
 let made=[];try{made=fs.readdirSync('/factory/out/plan/images');}catch{}
-const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json'),[...made,...given('kept-images.json')]):[])];
+const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json'),[...made,...given('kept-images.json')],given('started.json')):[])];
 console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.');process.exit(all.length?1:0);\n`;
     const names = new Map(listRepositories().map(saved => [saved.path, saved.name]));
     const runId = randomUUID();
     const run = await startResearchRun({ id: runId, plan: id, repository: repository.path, ref, preface,
       instruction: 'Research the request and write the plan as the files described above. Check it with node /factory/given/check-plan.cjs until it prints "No problems." Report in a few sentences what the plan is and what you could not find out.',
-      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'kept-images.json': JSON.stringify(keptImages(id)), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
+      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'kept-images.json': JSON.stringify(keptImages(id)), 'started.json': JSON.stringify(startedKeys(id)), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
         'workflows.json': JSON.stringify(workflows.map(workflow => ({ ref: workflow.ref, repository: names.get(workflow.repository) || workflow.repository, purpose: workflow.purpose, appliesWhen: workflow.appliesWhen, inputs: workflow.inputs, outside: workflow.outside })), null, 1),
         ...(saved ? { 'current-plan.json': JSON.stringify(saved, null, 1) } : {}) } },
       ended => { try { const wasStopped = stopped(); finish(id, ended, workflows, found.refs, !!agents, fail); if (wasStopped) setPlanStatus(id, 'stopped'); else if (planRow(id)?.status === 'ready') onSaved(); } catch (error) { logFailure('A plan could not be saved', { plan: id }, error); fail('The plan could not be saved. See the server log.'); } });
@@ -151,6 +151,8 @@ console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.'
     if (!(error instanceof HttpError) && !controller.signal.aborted) logFailure('Research for a plan could not start', { plan: id }, error);
   }
 }
+/** The items of a plan whose work has started. A revision leaves them as they are, so they are not checked against today's workflows. */
+const startedKeys = (id: number) => itemRows(id).filter(row => row.message_id !== null).map(row => row.key);
 /** The pictures a plan already keeps. A revision may name them again without making them again. */
 function keptImages(id: number): string[] { try { return fs.readdirSync(imageFolder(id)).filter(imageName); } catch { return []; } }
 /** Whether a file's first bytes are those of a PNG, JPEG or WebP picture. */
@@ -168,7 +170,7 @@ function finish(id: number, run: WorkspaceRun, workflows: PlanWorkflow[], refs: 
   // Pictures the run made, and those the plan already keeps (a revision names them again).
   const made = path.join(folder, 'images'), kept = keptImages(id);
   let fresh: string[] = []; try { fresh = fs.readdirSync(made).filter(imageName); } catch { /* the run made no pictures */ }
-  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs, [...fresh, ...kept]) : [])];
+  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs, [...fresh, ...kept], startedKeys(id)) : [])];
   for (const name of new Set(plan?.items.flatMap(item => (item.images || []).map(image => image.file)) || []))
     if (fresh.includes(name) && !isPicture(path.join(made, name))) all.push(`the picture ${name} is not a PNG, JPEG or WebP image`);
   if (all.length || !plan) return fail(`The research run wrote a plan that cannot be used: ${all.slice(0, 12).join('; ')}`);

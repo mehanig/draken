@@ -11,6 +11,7 @@ import type { WorkspaceRun } from '../factory/workspace-types';
 import { ACTIVE, addEvent, messagesIn, pendingAsk, queued, readEvents, readMessage, setStatus, type MessageRow, type Usage } from './store';
 import type { InboxEvent, InboxStatus } from './types';
 import { logFailure } from '../log';
+import { givenToRun } from '../plans/store';
 
 const selecting = new Map<number, AbortController>();
 let stopping = false, draining = false, again = false, unsubscribe: (() => void) | undefined;
@@ -118,7 +119,8 @@ async function startNext(): Promise<void> {
     try {
       // The run ID is chosen at selection, so starting again after a restart returns the same run instead of a second one.
       const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
-        generateToken(message.sender));
+        // The run of a plan item is also given the draft pictures its item was approved from.
+        generateToken(message.sender), (given => given ? { given } : {})(givenToRun(id)));
       addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);

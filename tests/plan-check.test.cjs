@@ -74,6 +74,15 @@ test('an item can name pictures: plain image file names with what they show; the
  assert.deepEqual(checkPlan(plan([item2]),workflows,history),[],'without the list of files only the names are checked');
  const {imageName}=require('../dist/plans/check');assert.deepEqual(['a.png','a-1.webp','0.jpg','x'.repeat(80)+'.png','x'.repeat(81)+'.png','-a.png','a.PNG',undefined].map(imageName),[true,true,true,true,false,false,false,false]);
 });
+test('an item whose work has started is checked for its form only: its workflow may have changed or be gone since it ran',()=>{
+ // The workflow renamed its input and dropped an action after these items ran.
+ const ran=item('layer',{inputs:{old_name:'x'},allow:['gone']}),missing=item('button',{workflow:'W9',dependsOn:['layer']});
+ assert.deepEqual(checkPlan(plan([ran,missing]),workflows,history).length,4);
+ assert.deepEqual(checkPlan(plan([ran,missing]),workflows,history,undefined,['layer','button']),[]);
+ assert.deepEqual(checkPlan(plan([ran,missing]),workflows,history,undefined,['layer']),['item button: workflow W9 is not one of the saved workflows that were given'],'an item that has not started is checked in full');
+ assert.deepEqual(checkItem(item('layer',{title:'',inputs:{old_name:'x'}}),workflows,history,undefined,true),['item layer: title must be 1 to 120 characters'],'its form is still checked');
+ assert.deepEqual(checkPlan(plan([ran,item('next',{dependsOn:['zz']})]),workflows,history,undefined,['layer']),['item next: depends on zz, which is not an earlier item']);
+});
 test('a plan has at least one item, each key once, and an item depends only on earlier items',()=>{
  const check=(value,expected)=>assert.deepEqual(checkPlan(value,workflows,history),expected);
  check(plan([]),['a plan needs at least one item']);check(plan('none'),['a plan needs at least one item']);

@@ -41,7 +41,7 @@ beforeEach(async()=>{
   agent:await prepared(saveWrittenWorkflow(implement.replace('Implement a change','Change the agent'),{},other).id)};
  started=[];researched=[];cancelled=[];
  service.searchPreparedHistory=async()=>{throw Error('History is not prepared');};
- workspace.startWorkspace=async body=>{const before=started.find(x=>x.body.requestId===body.requestId);if(before)return before.run;const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,run});return run;};
+ workspace.startWorkspace=async(body,_token,options)=>{const before=started.find(x=>x.body.requestId===body.requestId);if(before)return before.run;const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,run,options});return run;};
  workspace.readRun=async id=>{const found=started.find(x=>x.run.id===id)||researched.find(x=>x.run.id===id);if(!found)throw new HttpError(404,'Run not found.');return {...found.run,workflowName:'x',blocks:[],graph:null,allow:[],costUsd:found.run.costUsd??0.5,children:[]};};
  workspace.cancelWorkspace=id=>cancelled.push(id);workspace.onRunStopped=listener=>{stopListener=listener;return()=>{};};
  workspace.researchFolder=id=>path.join(root,'research',id);
@@ -82,7 +82,7 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.match(input.preface,/two pages that show the same component\), that is ONE item/);assert.match(input.preface,/Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller/);
  assert.match(input.preface,/do not make an item large because one run could do it all, and do not make it small by cutting one change in two\./);
  assert.match(input.preface,/The repository's rules \(AGENTS\.md\):\n<agents_md>\nMerging to main deploys the site\.\n<\/agents_md>/);assert.match(input.preface,/<request>\nAdd music layers\.\n<\/request>$/);
- assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','kept-images.json','workflows.json']);
+ assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','kept-images.json','started.json','workflows.json']);
  assert.deepEqual(JSON.parse(input.given['workflows.json']).map(w=>[w.ref,w.repository,w.purpose,w.inputs.map(i=>i.name),w.outside.map(o=>o.id)]),
   [['W1','agent','Change the agent',[],['open_pr']],['W2','app','Implement a change',['behaviour'],['open_pr']],['W3','app','Merge and verify',[],['merge']]],'the workflows of every repository, by short names');
  assert.equal(input.given['workflows.json'].includes(W.implement),false,'the research does not see workflow IDs');
@@ -214,6 +214,15 @@ test('an item whose work ended without success can be started again as it was ap
  // It ends well this time: the plan goes on.
  finish(started[1],{status:'completed',detail:'Done.'});await until(()=>started.length===3);assert.equal(started[2].body.inputs.behaviour,'Build button.');
 });
+test('a revision is not refused because a workflow changed after an item ran: started items are not checked against today\'s workflows',async()=>{
+ const id=await proposed([item('layer'),item('button')]);plans.approve(id,'layer');await until(()=>started.length===1);finish(started[0],{status:'completed',detail:'Done.'});await until(async()=>(await states(id))[0][1]==='done');
+ // The workflow is prepared again and its input has another name now.
+ db.prepare("UPDATE workflow_enrichments SET output_json=replace(output_json,'\"behaviour\"','\"wanted\"') WHERE workflow_id=?").run(W.implement);
+ await plans.reviseItem(id,'button','Make it round.');const {input}=researched[1];assert.deepEqual(JSON.parse(input.given['started.json']),['layer']);
+ assert.match(input.given['check-plan.cjs'],/given\('started\.json'\)/);
+ wrote(researched[1],[item('layer'),item('button',{inputs:{wanted:'A round button.'}})]);ended(researched[1]);
+ const plan=await plans.readPlan(id);assert.equal(plan.problem,null);assert.deepEqual(plan.items.map(i=>[i.key,i.state,i.inputs]),[['layer','done',{behaviour:'Build layer.'}],['button','proposed',{wanted:'A round button.'}]]);
+});
 test('a revision leaves an item whose work started as it is, even when the research changed it',async()=>{
  const id=await proposed([item('layer'),item('button')]);plans.approve(id,'layer');await until(()=>started.length===1);
  await plans.reviseItem(id,'button','Make it bigger.');assert.equal(JSON.parse(researched[1].input.given['current-plan.json']).items[0].started,true);
@@ -313,6 +322,20 @@ test('research is told to draft what a user would see and to save pictures of it
  assert.deepEqual(plan.items.map(i=>[i.key,i.state]),[['button','proposed'],['list','approved'],['plain','proposed']]);assert.equal(plan.items[0].images[1].file,button.images[1].file);
  assert.notEqual(plan.items[0].images[0].file,button.images[0].file);assert.deepEqual(fs.readFileSync(plans.planImage(id,plan.items[0].images[0].file)).subarray(-5).toString(),'round');
  assert.throws(()=>plans.planImage(id,button.images[0].file),e=>e.status===404,'a picture no item names any more is not served');
+});
+test('the run that builds an item is given the item\'s draft pictures and told that its result must look as finished as they do',async()=>{
+ const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
+ wrote(researched[0],[item('plain'),item('button',{images:[{file:'panel.png',caption:'The panel with the button.'},{file:'page.jpg',caption:'The page with the button.'}]})]);
+ pictures(researched[0],{'panel.png':PNG,'page.jpg':JPEG});ended(researched[0]);assert.match(researched[0].input.preface,/the run that builds the item is given your pictures and is told that its result must look as finished as they do/);
+ plans.approveAll(id);await until(()=>started.length===1);assert.deepEqual(started[0].options,{}, 'an item without pictures gives its run nothing more');
+ finish(started[0],{status:'completed',detail:'Done.'});await until(()=>started.length===2);
+ const stored=(await plans.readPlan(id)).items[1].images,{given}=started[1].options;
+ assert.deepEqual(Object.keys(given.files),stored.map(i=>i.file));assert.deepEqual(fs.readFileSync(given.files[stored[0].file]),PNG);assert.deepEqual(fs.readFileSync(given.files[stored[1].file]),JPEG);
+ assert.ok(given.preface.includes(`- /factory/given/${stored[0].file}: The panel with the button.\n- /factory/given/${stored[1].file}: The page with the button.`));
+ assert.match(given.preface,/^This work is one item of a plan\. The person approved it from DRAFT PICTURES of how the result should look\./);
+ assert.match(given.preface,/it must look as FINISHED as the draft does: its layout, its sections, its spacing and its text sizes/);
+ assert.match(given.preface,/take screenshots of the same screens in your real result, look at them beside the drafts, and repair what looks worse than the draft\.$/);
+ assert.equal(store.givenToRun(99999),undefined);
 });
 test('a plan that names a picture that is missing or is not an image is not saved, with the reason',async()=>{
  const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
