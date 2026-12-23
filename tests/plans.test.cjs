@@ -82,7 +82,7 @@ test('asking for a plan starts research with Draken\'s instruction, the reposito
  assert.match(input.preface,/two pages that show the same component\), that is ONE item/);assert.match(input.preface,/Never plan a switch, a flag, a restriction or temporary code whose only purpose is to make an item smaller/);
  assert.match(input.preface,/do not make an item large because one run could do it all, and do not make it small by cutting one change in two\./);
  assert.match(input.preface,/The repository's rules \(AGENTS\.md\):\n<agents_md>\nMerging to main deploys the site\.\n<\/agents_md>/);assert.match(input.preface,/<request>\nAdd music layers\.\n<\/request>$/);
- assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','kept-images.json','workflows.json']);
+ assert.deepEqual(Object.keys(input.given).sort(),['check-plan.cjs','check.js','history-refs.json','history.json','kept-images.json','started.json','workflows.json']);
  assert.deepEqual(JSON.parse(input.given['workflows.json']).map(w=>[w.ref,w.repository,w.purpose,w.inputs.map(i=>i.name),w.outside.map(o=>o.id)]),
   [['W1','agent','Change the agent',[],['open_pr']],['W2','app','Implement a change',['behaviour'],['open_pr']],['W3','app','Merge and verify',[],['merge']]],'the workflows of every repository, by short names');
  assert.equal(input.given['workflows.json'].includes(W.implement),false,'the research does not see workflow IDs');
@@ -213,6 +213,15 @@ test('an item whose work ended without success can be started again as it was ap
  assert.equal(message(earlier).status,'failed','the earlier thread stays as it ended');assert.equal((await inbox.readThread(earlier)).plan,null);
  // It ends well this time: the plan goes on.
  finish(started[1],{status:'completed',detail:'Done.'});await until(()=>started.length===3);assert.equal(started[2].body.inputs.behaviour,'Build button.');
+});
+test('a revision is not refused because a workflow changed after an item ran: started items are not checked against today\'s workflows',async()=>{
+ const id=await proposed([item('layer'),item('button')]);plans.approve(id,'layer');await until(()=>started.length===1);finish(started[0],{status:'completed',detail:'Done.'});await until(async()=>(await states(id))[0][1]==='done');
+ // The workflow is prepared again and its input has another name now.
+ db.prepare("UPDATE workflow_enrichments SET output_json=replace(output_json,'\"behaviour\"','\"wanted\"') WHERE workflow_id=?").run(W.implement);
+ await plans.reviseItem(id,'button','Make it round.');const {input}=researched[1];assert.deepEqual(JSON.parse(input.given['started.json']),['layer']);
+ assert.match(input.given['check-plan.cjs'],/given\('started\.json'\)/);
+ wrote(researched[1],[item('layer'),item('button',{inputs:{wanted:'A round button.'}})]);ended(researched[1]);
+ const plan=await plans.readPlan(id);assert.equal(plan.problem,null);assert.deepEqual(plan.items.map(i=>[i.key,i.state,i.inputs]),[['layer','done',{behaviour:'Build layer.'}],['button','proposed',{wanted:'A round button.'}]]);
 });
 test('a revision leaves an item whose work started as it is, even when the research changed it',async()=>{
  const id=await proposed([item('layer'),item('button')]);plans.approve(id,'layer');await until(()=>started.length===1);

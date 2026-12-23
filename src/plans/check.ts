@@ -50,7 +50,7 @@ const ITEM = ['key', 'title', 'what', 'decisions', 'workflow', 'missing', 'input
 
 /** What is wrong with one item on its own, in words its writer can act on. `history` holds the history references the plan may name;
  * `pictures` the picture files that exist (not given: the files are not checked here). */
-export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[]): string[] {
+export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[], started = false): string[] {
   if (!fields(value, ITEM)) return [`an item is an object with only these fields: ${ITEM.join(', ')}`];
   const item = value as Partial<PlanItem>, problems: string[] = [];
   if (typeof item.key !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(item.key)) return ['key must be a short name of lower-case letters, digits and hyphens that starts with a letter'];
@@ -71,6 +71,9 @@ export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], hi
   }
   if (!texts(item.dependsOn, 40) || new Set(item.dependsOn).size !== item.dependsOn.length) say('dependsOn must be a list of item keys, each once (empty when it depends on nothing)');
   if (typeof item.startsFrom !== 'string') say('startsFrom must be "" (the default branch) or the key of an earlier item');
+  // An item whose work has started is a record of what ran. Its workflow may have changed since (another input name, another
+  // action) or be gone; that is no fault of the plan, and a revision leaves the item as it is.
+  if (started) return problems;
   if (typeof item.workflow !== 'string' || typeof item.missing !== 'string') { say('workflow and missing must be text'); return problems; }
   if (!fields(item.inputs, Object.keys(item.inputs || {})) || Object.values(item.inputs).some(entry => typeof entry !== 'string')) { say('inputs must be an object of text values'); return problems; }
   if (!Array.isArray(item.allow) || item.allow.some(entry => typeof entry !== 'string') || new Set(item.allow).size !== item.allow.length) { say('allow must be a list of outside action ids, each once'); return problems; }
@@ -95,7 +98,8 @@ export function checkItem(value: unknown, workflows: readonly PlanWorkflow[], hi
 }
 
 /** What is wrong with a plan; an empty list when it can be saved. */
-export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[]): string[] {
+/** `started` are the keys of the items whose work has started: only their form is checked, not what their workflow accepts today. */
+export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], history: readonly string[], pictures?: readonly string[], started: readonly string[] = []): string[] {
   if (!fields(value, ['understood', 'notInPlan', 'unknown', 'items'])) return ['a plan is an object with only these fields: understood, notInPlan, unknown, items'];
   const plan = value as Partial<Plan>, problems: string[] = [];
   if (!text(plan.understood, 4000)) problems.push('understood must say the request as you understood it, in 1 to 4,000 characters');
@@ -104,7 +108,7 @@ export function checkPlan(value: unknown, workflows: readonly PlanWorkflow[], hi
   if (!Array.isArray(plan.items) || !plan.items.length) return [...problems, 'a plan needs at least one item'];
   const earlier: string[] = [];
   for (const entry of plan.items) {
-    const found = checkItem(entry, workflows, history, pictures); problems.push(...found);
+    const found = checkItem(entry, workflows, history, pictures, started.includes((entry as PlanItem)?.key)); problems.push(...found);
     const item = entry as PlanItem;
     if (typeof item?.key !== 'string' || found.some(problem => problem.startsWith('key ') || problem.startsWith('an item is'))) continue;
     if (earlier.includes(item.key)) { problems.push(`item ${item.key}: another item has this key`); continue; }

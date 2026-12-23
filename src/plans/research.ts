@@ -135,13 +135,13 @@ export async function research(id: number, onSaved: () => void, note?: { itemKey
 const read=name=>{try{return fs.readFileSync(path.join('/factory/out/plan',name),'utf8');}catch{return undefined;}};
 const given=name=>JSON.parse(fs.readFileSync(path.join(__dirname,name),'utf8')),{plan,problems}=assemble(read);
 let made=[];try{made=fs.readdirSync('/factory/out/plan/images');}catch{}
-const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json'),[...made,...given('kept-images.json')]):[])];
+const all=[...problems,...(plan?checkPlan(plan,given('workflows.json'),given('history-refs.json'),[...made,...given('kept-images.json')],given('started.json')):[])];
 console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.');process.exit(all.length?1:0);\n`;
     const names = new Map(listRepositories().map(saved => [saved.path, saved.name]));
     const runId = randomUUID();
     const run = await startResearchRun({ id: runId, plan: id, repository: repository.path, ref, preface,
       instruction: 'Research the request and write the plan as the files described above. Check it with node /factory/given/check-plan.cjs until it prints "No problems." Report in a few sentences what the plan is and what you could not find out.',
-      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'kept-images.json': JSON.stringify(keptImages(id)), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
+      given: { 'history.json': found.text, 'history-refs.json': JSON.stringify(found.refs), 'kept-images.json': JSON.stringify(keptImages(id)), 'started.json': JSON.stringify(startedKeys(id)), 'check-plan.cjs': check, 'check.js': fs.readFileSync(path.join(__dirname, 'check.js'), 'utf8'),
         'workflows.json': JSON.stringify(workflows.map(workflow => ({ ref: workflow.ref, repository: names.get(workflow.repository) || workflow.repository, purpose: workflow.purpose, appliesWhen: workflow.appliesWhen, inputs: workflow.inputs, outside: workflow.outside })), null, 1),
         ...(saved ? { 'current-plan.json': JSON.stringify(saved, null, 1) } : {}) } },
       ended => { try { const wasStopped = stopped(); finish(id, ended, workflows, found.refs, !!agents, fail); if (wasStopped) setPlanStatus(id, 'stopped'); else if (planRow(id)?.status === 'ready') onSaved(); } catch (error) { logFailure('A plan could not be saved', { plan: id }, error); fail('The plan could not be saved. See the server log.'); } });
@@ -151,6 +151,8 @@ console.log(all.length?all.map(problem=>'- '+problem).join('\\n'):'No problems.'
     if (!(error instanceof HttpError) && !controller.signal.aborted) logFailure('Research for a plan could not start', { plan: id }, error);
   }
 }
+/** The items of a plan whose work has started. A revision leaves them as they are, so they are not checked against today's workflows. */
+const startedKeys = (id: number) => itemRows(id).filter(row => row.message_id !== null).map(row => row.key);
 /** The pictures a plan already keeps. A revision may name them again without making them again. */
 function keptImages(id: number): string[] { try { return fs.readdirSync(imageFolder(id)).filter(imageName); } catch { return []; } }
 /** Whether a file's first bytes are those of a PNG, JPEG or WebP picture. */
@@ -168,7 +170,7 @@ function finish(id: number, run: WorkspaceRun, workflows: PlanWorkflow[], refs: 
   // Pictures the run made, and those the plan already keeps (a revision names them again).
   const made = path.join(folder, 'images'), kept = keptImages(id);
   let fresh: string[] = []; try { fresh = fs.readdirSync(made).filter(imageName); } catch { /* the run made no pictures */ }
-  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs, [...fresh, ...kept]) : [])];
+  const all = [...problems, ...(plan ? checkPlan(plan, workflows, refs, [...fresh, ...kept], startedKeys(id)) : [])];
   for (const name of new Set(plan?.items.flatMap(item => (item.images || []).map(image => image.file)) || []))
     if (fresh.includes(name) && !isPicture(path.join(made, name))) all.push(`the picture ${name} is not a PNG, JPEG or WebP image`);
   if (all.length || !plan) return fail(`The research run wrote a plan that cannot be used: ${all.slice(0, 12).join('; ')}`);
