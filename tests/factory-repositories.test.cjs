@@ -125,6 +125,24 @@ test('a run starts in its workflow’s repository with that repository’s addre
   } finally { childProcess.spawn = spawn; for (const { child } of spawned) child.emit('close', 0); }
 });
 
+test('a run can be given files to read and a text for its first prompt: the files are copied beside its brief for the container to read', async () => {
+  getDb(); const first = folder('first'); saveRepository({ path: first });
+  const workflow = await prepared(saveWrittenWorkflow(small('Tidy the first'), {}, first).id), spawned = [], spawn = childProcess.spawn;
+  const picture = path.join(root, 'kept.png'); fs.writeFileSync(picture, 'picture bytes', { mode: 0o600 });
+  childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
+  try {
+    const run = await workspace.startWorkspace({ requestId: '11111111-1111-4111-8111-111111111111', ref: 'main', workflowId: workflow, inputs: {} }, 'token', { given: { files: { 'abc.png': picture }, preface: 'The drafts are in /factory/given.' } });
+    const dir = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', run.id), brief = JSON.parse(fs.readFileSync(path.join(dir, 'brief.json'), 'utf8'));
+    assert.equal(brief.preface, 'The drafts are in /factory/given.'); assert.deepEqual(fs.readdirSync(path.join(dir, 'given')), ['abc.png']); assert.equal(fs.readFileSync(path.join(dir, 'given/abc.png'), 'utf8'), 'picture bytes');
+    assert.equal(fs.statSync(path.join(dir, 'given')).mode & 0o055, 0o055); assert.equal(fs.statSync(path.join(dir, 'given/abc.png')).mode & 0o044, 0o044, 'the container’s user can read them');
+    // The run's host process, which has the run's sign-in, reads the text from the brief.
+    process.env.DRAKEN_FACTORY_TOKEN = 'token';
+    const { loadBrief } = require('../scripts/factory-workspace/authorization.cjs'); assert.equal(loadBrief(path.join(dir, 'brief.json'), first, 'c'.repeat(40)).brief.preface, 'The drafts are in /factory/given.');
+    const plain = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'main', workflowId: workflow, inputs: {} }, 'token');
+    const other = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', plain.id); assert.equal(fs.existsSync(path.join(other, 'given')), false); assert.equal('preface' in JSON.parse(fs.readFileSync(path.join(other, 'brief.json'), 'utf8')), false);
+  } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
+});
+
 test('the answer to a going run’s question is written where the run waits for it, once, and only while the run is going', async () => {
   getDb(); const first = folder('first'); saveRepository({ path: first });
   const workflow = await prepared(saveWrittenWorkflow(small('Tidy the first'), {}, first).id), spawned = [], spawn = childProcess.spawn;

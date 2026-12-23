@@ -41,7 +41,7 @@ beforeEach(async()=>{
   agent:await prepared(saveWrittenWorkflow(implement.replace('Implement a change','Change the agent'),{},other).id)};
  started=[];researched=[];cancelled=[];
  service.searchPreparedHistory=async()=>{throw Error('History is not prepared');};
- workspace.startWorkspace=async body=>{const before=started.find(x=>x.body.requestId===body.requestId);if(before)return before.run;const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,run});return run;};
+ workspace.startWorkspace=async(body,_token,options)=>{const before=started.find(x=>x.body.requestId===body.requestId);if(before)return before.run;const run={id:body.requestId,workflowId:body.workflowId,ref:body.ref,status:'running',detail:''};started.push({body,run,options});return run;};
  workspace.readRun=async id=>{const found=started.find(x=>x.run.id===id)||researched.find(x=>x.run.id===id);if(!found)throw new HttpError(404,'Run not found.');return {...found.run,workflowName:'x',blocks:[],graph:null,allow:[],costUsd:found.run.costUsd??0.5,children:[]};};
  workspace.cancelWorkspace=id=>cancelled.push(id);workspace.onRunStopped=listener=>{stopListener=listener;return()=>{};};
  workspace.researchFolder=id=>path.join(root,'research',id);
@@ -313,6 +313,20 @@ test('research is told to draft what a user would see and to save pictures of it
  assert.deepEqual(plan.items.map(i=>[i.key,i.state]),[['button','proposed'],['list','approved'],['plain','proposed']]);assert.equal(plan.items[0].images[1].file,button.images[1].file);
  assert.notEqual(plan.items[0].images[0].file,button.images[0].file);assert.deepEqual(fs.readFileSync(plans.planImage(id,plan.items[0].images[0].file)).subarray(-5).toString(),'round');
  assert.throws(()=>plans.planImage(id,button.images[0].file),e=>e.status===404,'a picture no item names any more is not served');
+});
+test('the run that builds an item is given the item\'s draft pictures and told that its result must look as finished as they do',async()=>{
+ const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
+ wrote(researched[0],[item('plain'),item('button',{images:[{file:'panel.png',caption:'The panel with the button.'},{file:'page.jpg',caption:'The page with the button.'}]})]);
+ pictures(researched[0],{'panel.png':PNG,'page.jpg':JPEG});ended(researched[0]);assert.match(researched[0].input.preface,/the run that builds the item is given your pictures and is told that its result must look as finished as they do/);
+ plans.approveAll(id);await until(()=>started.length===1);assert.deepEqual(started[0].options,{}, 'an item without pictures gives its run nothing more');
+ finish(started[0],{status:'completed',detail:'Done.'});await until(()=>started.length===2);
+ const stored=(await plans.readPlan(id)).items[1].images,{given}=started[1].options;
+ assert.deepEqual(Object.keys(given.files),stored.map(i=>i.file));assert.deepEqual(fs.readFileSync(given.files[stored[0].file]),PNG);assert.deepEqual(fs.readFileSync(given.files[stored[1].file]),JPEG);
+ assert.ok(given.preface.includes(`- /factory/given/${stored[0].file}: The panel with the button.\n- /factory/given/${stored[1].file}: The page with the button.`));
+ assert.match(given.preface,/^This work is one item of a plan\. The person approved it from DRAFT PICTURES of how the result should look\./);
+ assert.match(given.preface,/it must look as FINISHED as the draft does: its layout, its sections, its spacing and its text sizes/);
+ assert.match(given.preface,/take screenshots of the same screens in your real result, look at them beside the drafts, and repair what looks worse than the draft\.$/);
+ assert.equal(store.givenToRun(99999),undefined);
 });
 test('a plan that names a picture that is missing or is not an image is not saved, with the reason',async()=>{
  const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
