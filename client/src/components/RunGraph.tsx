@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { GraphCanvas, BlockPanel, ScriptText, DOT_HEADER, labelDot, quoteDot, blockLink, shortName } from './GraphCanvas';
+import { GraphCanvas, BlockPanel, ScriptText, DOT_HEADER, INK, labelDot, quoteDot, blockLink, shortName } from './GraphCanvas';
 import { runScript } from '../api';
 import type { RunDetail } from '../../../src/factory/workspace-types';
 
-const STATUS_FILL: Record<string, string> = { success: '#dfeee4', fail: '#fbe0dc' };
+const STATUS_FILL: Record<string, string> = { success: INK.success, fail: INK.fail };
 /** The graph a run used, with its route: visited blocks by result, arrows taken in order, untouched parts greyed out. */
 function runDot(run: RunDetail): string {
   const graph = run.graph!, id = (block: string) => ['start', 'done'].includes(block) ? block : block === 'stop' ? 'stopped' : `b${graph.blocks.findIndex(b => b.id === block)}`;
@@ -16,9 +16,9 @@ function runDot(run: RunDetail): string {
   const last = run.blocks[run.blocks.length - 1], current = run.status === 'running' ? (last ? last.nextId : graph.start) : undefined;
   const reached = (block: string) => run.blocks.some(b => b.nextId === block);
   const lines = ['digraph run {', ...DOT_HEADER,
-    `  start [shape=Mdiamond, label="Start", fillcolor="#111111", fontcolor="white"]`,
-    `  done [shape=Msquare, label="Done", ${reached('done') ? 'fillcolor="#111111", fontcolor="white"' : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"'}]`];
-  if (reached('stop')) lines.push('  stopped [shape=octagon, label="Stopped", fillcolor="#fbe0dc", color="#e33b2e", penwidth=2]');
+    `  start [shape=Mdiamond, label="Start", fillcolor="${INK.end}", fontcolor="${INK.endText}"]`,
+    `  done [shape=Msquare, label="Done", ${reached('done') ? `fillcolor="${INK.end}", fontcolor="${INK.endText}"` : `fillcolor="${INK.unused}", fontcolor="${INK.unusedText}", color="${INK.unusedLine}"`}]`];
+  if (reached('stop')) lines.push(`  stopped [shape=octagon, label="Stopped", fillcolor="${INK.fail}", color="${INK.alarm}", penwidth=2]`);
   // A called workflow the run never entered is one box; only workflows the run went into show their blocks.
   const groups = [...run.calls].sort((a, b) => a.prefix.length - b.prefix.length);
   const entered = (prefix: string) => run.blocks.some(b => b.id.startsWith(prefix)) || !!current?.startsWith(prefix);
@@ -26,10 +26,10 @@ function runDot(run: RunDetail): string {
   const owner = (block: string) => closed.find(g => block.startsWith(g.prefix));
   const node = (block: string) => { const g = owner(block); return g ? `c${groups.indexOf(g)}` : id(block); };
   const nodes = new Map<string, string>();
-  for (const group of closed) nodes.set(group.prefix, `c${groups.indexOf(group)} [label=${labelDot(`→ ${shortName(group.name)}`)}, tooltip=${quoteDot(`Runs “${group.name}”. Not entered in this run.`)}, style="filled,dashed", fillcolor="#e5e4de", fontcolor="#8a887f", color="#9136d8"]`);
+  for (const group of closed) nodes.set(group.prefix, `c${groups.indexOf(group)} [label=${labelDot(`→ ${shortName(group.name)}`)}, tooltip=${quoteDot(`Runs “${group.name}”. Not entered in this run.`)}, style="filled,dashed", fillcolor="${INK.unused}", fontcolor="${INK.unusedText}", color="${INK.optional}"]`);
   for (const block of graph.blocks.filter(b => !owner(b.id))) {
     const visit = visits.get(block.id), now = current === block.id;
-    const style = now ? 'fillcolor="#fff0b8", penwidth=2.6' : visit ? `fillcolor="${STATUS_FILL[visit.status] || '#f2f0e9'}", penwidth=2.2` : 'fillcolor="#e5e4de", fontcolor="#8a887f", color="#a9a79f"';
+    const style = now ? `fillcolor="${INK.changed}", penwidth=2.6` : visit ? `fillcolor="${STATUS_FILL[visit.status] || INK.block}", penwidth=2.2` : `fillcolor="${INK.unused}", fontcolor="${INK.unusedText}", color="${INK.unusedLine}"`;
     const extra = [...(block.script ? [`script: ${block.script.split('/').pop()}`] : []), ...(visit && visit.count > 1 ? [`×${visit.count}`] : []), ...(now ? [run.current?.asking ? 'waiting for you' : 'running'] : [])];
     nodes.set(block.id, `${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(block.instruction)}, ${block.script ? 'shape=component, ' : ''}${block.start ? 'shape=cds, margin="0.3,0.12", ' : ''}${block.ask ? 'shape=hexagon, margin="0.2,0.1", ' : ''}${blockLink(block.id)}, ${style}]`);
   }
@@ -43,7 +43,7 @@ function runDot(run: RunDetail): string {
     for (const group of children) {
       // A few short left-aligned lines keep the name clear of the arrows through the middle of the frame.
       const name = labelDot(`→ ${shortName(group.name, 40)}`, [], 18).replace(/\\n/g, '\\l').replace(/"$/, '\\l"');
-      lines.push(`${pad}subgraph cluster_${groups.indexOf(group)} { label=${name}; tooltip=${quoteDot(group.name)}; style="dashed"; color="#9136d8"; fontcolor="#9136d8"; fontname="Helvetica"; fontsize=10; labeljust="l"; margin=40`);
+      lines.push(`${pad}subgraph cluster_${groups.indexOf(group)} { label=${name}; tooltip=${quoteDot(group.name)}; style="dashed"; color="${INK.optional}"; fontcolor="${INK.optional}"; fontname="Helvetica"; fontsize=10; labeljust="l"; margin=40`);
       emit(group.prefix, depth + 1); lines.push(`${pad}}`);
     }
   };
@@ -58,7 +58,7 @@ function runDot(run: RunDetail): string {
     if ((from === to && owner(edge.from)) || drawn.has(key)) continue;
     drawn.add(key);
     const order = steps.get(`${edge.from}>${edge.to}`);
-    const look = order ? `color="#9136d8", penwidth=3, fontcolor="#9136d8", xlabel=${quoteDot(order.join(', '))}` : `color="#b9b7af", ${edge.kind === 'main' ? 'penwidth=1.2' : 'style=dashed, penwidth=1'}`;
+    const look = order ? `color="${INK.optional}", penwidth=3, fontcolor="${INK.optional}", xlabel=${quoteDot(order.join(', '))}` : `color="${INK.unusedLine}", ${edge.kind === 'main' ? 'penwidth=1.2' : 'style=dashed, penwidth=1'}`;
     lines.push(`  ${from} -> ${to} [${look}${edge.kind === 'main' ? ', weight=10' : ', weight=1, constraint=false'}]`);
   }
   lines.push('}');

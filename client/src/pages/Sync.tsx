@@ -1,3 +1,4 @@
+import { statusClass } from '../status';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
 import * as api from '../api';
@@ -140,7 +141,7 @@ export function Sync({ id, chat = false, callIntent, consumeIntent, navigate, se
     {error && <div className="alert error" role="alert">{error}</div>}
     {!sync && !error && <p role="status">Opening sync…</p>}
     {sync && <>
-      <div className="page-heading"><div><span className="eyebrow">{conversationOpen ? 'LIVE CONVERSATION' : 'SAVED CONVERSATION'}</span><h1>Sync #{id}</h1><div className="info-row"><p className="muted">{new Date(sync.snapshot_at).toLocaleString()} · <span className={`status ${sync.status}`}>{sync.status === 'completed' ? 'reviewed' : conversationEnded && open ? 'session ended' : sync.status}</span></p><InfoDisclosure label="About this sync">
+      <div className="page-heading"><div><span className="tag">{conversationOpen ? 'Live conversation' : 'Saved conversation'}</span><h1>Sync #{id}</h1><div className="info-row"><p className="muted">{new Date(sync.snapshot_at).toLocaleString()} · <span className={statusClass(sync.status)}>{sync.status === 'completed' ? 'reviewed' : conversationEnded && open ? 'session ended' : sync.status}</span></p><InfoDisclosure label="About this sync">
         <p>{sync.item_count.toLocaleString()} entries in this sync.</p>
         {typeof sync.previously_included_count === 'number' && sync.previously_included_count > 0 && <p aria-label="Snapshot carry-forward">{(sync.item_count - sync.previously_included_count).toLocaleString()} newly included · {sync.previously_included_count.toLocaleString()} carried forward, unreviewed.</p>}
         {readiness?.before && <p>History prepared up to {new Date(readiness.before).toLocaleString()}.</p>}

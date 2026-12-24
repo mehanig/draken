@@ -1,3 +1,4 @@
+import { statusClass } from '../status';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { when } from '../when';
 import { factoryWorkspaces, runWorkspace, cancelWorkspace, workspaceLog, saveFactoryExecutionSettings } from '../api';
@@ -73,7 +74,7 @@ export function FactoryWorkspace({ state, workflowId, aliases = [], repository, 
     {error && <p role="alert">{error}</p>}
     {!!all.length && <p className="muted small">Latest run · <a href="/factory/runs" onClick={event => { event.preventDefault(); onAllRuns(); }}>All runs</a></p>}
     <div aria-live="polite">{runs.map(run => <section key={run.id} className="factory-run">
-      <div className="factory-line"><strong>{run.commit ? run.commit.slice(0, 12) : run.ref}</strong><span className={`factory-run-status factory-run-${run.status}`}>{run.status}</span>
+      <div className="factory-line"><strong>{run.commit ? run.commit.slice(0, 12) : run.ref}</strong><span className={statusClass(run.status)}>{run.status}</span>
         <time className="muted small" dateTime={run.createdAt}>{when(run.createdAt)}</time>
         {run.status === 'running' && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void cancel(run.id)}>Cancel run</button>}
       </div>

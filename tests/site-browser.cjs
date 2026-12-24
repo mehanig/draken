@@ -14,18 +14,18 @@ test('public release copy and documentation match the npm version',()=>{
  assert.ok(fs.readFileSync(path.join(__dirname,'../SETUP.md'),'utf8').includes(`**Draken ${version}**`));
  assert.ok(fs.readFileSync(path.join(__dirname,'../CHANGELOG.md'),'utf8').startsWith(`# Changelog\n\n## ${version}\n`));
 });
-const files=new Set(['/index.html','/site.css','/site.js','/img/logo.png','/img/dragon.webp']);
-const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.webp':'image/webp'};
+const files=new Set(['/index.html','/site.css','/site.js','/carton.css','/img/logo.png','/img/dragon.png','/img/grain.svg','/fonts/anton.woff2','/fonts/rokkitt.woff2','/fonts/sacramento.woff2','/fonts/plex-mono.woff2']);
+const types={'.html':'text/html','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2'};
 const unwantedGlyphs=/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u20E3\u2190-\u21FF\u2713\u2261\u25A1]/u;
 test('public assets use text and CSS instead of emoji and decorative text icons',()=>{
- for(const file of ['index.html','site.css','site.js'])assert.doesNotMatch(fs.readFileSync(path.join(root,file),'utf8'),unwantedGlyphs,file);
+ for(const file of ['index.html','carton.css','site.css','site.js'])assert.doesNotMatch(fs.readFileSync(path.join(root,file),'utf8'),unwantedGlyphs,file);
 });
 let server,browser,base;
 before(async()=>{
  server=http.createServer((req,res)=>{
   const name=req.url==='/'?'/index.html':req.url;
   if(req.method!=='GET'||!files.has(name)){res.writeHead(404).end();return;}
-  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'");
+  res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'");
   res.setHeader('Permissions-Policy','microphone=(), camera=()');
   res.setHeader('Content-Type',types[path.extname(name)]+'; charset=utf-8');
   res.end(fs.readFileSync(path.join(root,name)));
@@ -45,24 +45,20 @@ for(const width of [320,390,768,1440])test(`public page at ${width}px: readable 
   assert.doesNotMatch(await page.locator('body').innerText(),unwantedGlyphs);
   assert.ok((await page.locator('#get-started').innerText()).toLowerCase().includes(`version ${version} / available on npm`));
   assert.doesNotMatch(await page.locator('#get-started').innerText(),/not published|not been published|upcoming release/i);
-  assert.equal(await page.locator('.install-command').innerText(),'npm install -g draken\ndraken');
-  assert.equal(await page.getByRole('link',{name:'Release notes',exact:true}).getAttribute('href'),'#release-notes');
-  const notes=await page.locator('#release-notes').innerText();
-  assert.ok(notes.includes(version));assert.doesNotMatch(notes,/upcoming|not published|unreleased|current npm release/i);
+  assert.equal(await page.locator('#cmd').innerText(),'npm install -g draken\ndraken');
   assert.equal(await page.getByRole('link',{name:`Full ${version} notes`,exact:true}).getAttribute('href'),`https://github.com/mehanig/draken/blob/master/CHANGELOG.md#${anchor}`);
-  // Execution is a preview until a real-model run reaches a real endpoint; the page must not claim more.
-  const status=await page.locator('#status').innerText();
-  assert.match(status,/preview/i);assert.match(status,/not yet demonstrated/);
-  for(const link of await page.locator('#factory .research-grid a').all())assert.match(await link.getAttribute('href'),/^https:\/\//);
-  assert.match(await page.locator('.findings').innerText(),/Push the release and its tag/);
-  await page.getByRole('button',{name:'Inspect source T4',exact:true}).click();
-  assert.match(await page.locator('#source-quote').innerText(),/restart the local server/);
-  assert.equal(await page.getByRole('button',{name:'Inspect source T4',exact:true}).getAttribute('aria-pressed'),'true');
-  assert.equal(await page.getByRole('button',{name:'Inspect source T3',exact:true}).getAttribute('aria-pressed'),'false');
-  await page.getByRole('button',{name:'Inspect source T1',exact:true}).focus();await page.keyboard.press('Enter');
-  assert.match(await page.locator('#source-role').innerText(),/0\.15\.4 release/i);
+  // What is only on master must say so until npm has it.
+  assert.match(await page.locator('#plans .tag').innerText(),/not on npm yet/);
+  assert.match(await page.locator('#release-notes').innerText(),/npm has/);
+  assert.match(await page.locator('#status').innerText(),/not shown yet/i);
+  // The example plan: the third part asks again after the second one, and nothing runs before an approval.
+  const part=page.locator('.pi'),state=i=>part.nth(i).locator('.status');
+  assert.equal(await state(0).innerText(),'Waits for approval');
+  await page.getByRole('button',{name:'Approve all 3 items',exact:true}).click();
+  await page.locator('.chg:visible').waitFor({timeout:20000});
+  assert.equal(await state(1).innerText(),'Done');assert.equal(await state(2).innerText(),'Waits for approval');
   await page.getByText('Do I need voice or Docker?',{exact:true}).click();
-  assert.match(await page.locator('.faq details[open]').innerText(),/Docker is needed only to run workflows/);
+  await page.waitForFunction(()=>/Docker is needed only to run workflows/.test(document.querySelector('.faq details[open]')?.innerText));
   await page.locator('.faq details[open] summary').press('Enter');
   assert.equal(await page.locator('.faq details[open]').count(),0);
   assert.equal(await page.evaluate(()=>window.__captures),0);

@@ -11,8 +11,11 @@ export const labelDot = (text: string, extra: string[] = [], width = 26) => `"${
 }, []), ...extra].map(escapeDot).join('\\n')}"`;
 /** The first words of a long workflow name, to fit in a box; the full name goes in the tooltip. */
 export const shortName = (name: string, width = 36) => name.length <= width ? name : `${name.slice(0, name.lastIndexOf(' ', width) > 12 ? name.lastIndexOf(' ', width) : width)}…`;
+/** Colours of the drawings: Graphviz needs the values themselves. They repeat the tokens of site/carton.css and styles/index.css. */
+export const INK = { line: '#16281a', block: '#fffdf5', end: '#17512c', endText: '#f8f3e4', optional: '#17512c', alarm: '#c5281c', outside: '#f4e98f', call: '#dbead0',
+  changed: '#faf0ac', success: '#dbead0', fail: '#fbded5', unused: '#ece5cb', unusedText: '#6f6a4e', unusedLine: '#b9af8c', note: '#585640' };
 export const DOT_HEADER = ['  bgcolor="transparent"; rankdir=TB; nodesep=0.35; ranksep=0.45',
-  '  node [shape=box, fontname="Helvetica", fontsize=11, style="filled", fillcolor="#f2f0e9", color="#111111", fontcolor="#111111", penwidth=1.4, margin="0.15,0.08"]',
+  `  node [shape=box, fontname="Helvetica", fontsize=11, style="filled", fillcolor="${INK.block}", color="${INK.line}", fontcolor="${INK.line}", penwidth=1.4, margin="0.15,0.08"]`,
   '  edge [fontname="Helvetica", fontsize=9, arrowsize=0.7]'];
 
 let renderer: Promise<{ renderSVGElement(dot: string): SVGSVGElement }> | undefined;

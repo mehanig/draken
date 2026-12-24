@@ -81,7 +81,7 @@ Later history can inform follow-up answers without changing the initial snapshot
 | [Memory and history](MEMORY.md) | Preparation, retrieval, citations and review coverage |
 | [Factory](docs/factory-enrichment.md) | Saved workflows, graphs, execution and credentials |
 | [Voice](VOICE.md) / [Persona](PERSONA.md) | ChatGPT voice, trusted HTTPS and the animated dragon |
-| [Architecture](ARCHITECTURE.md) / [Visual guide](docs/architecture.html) | Code structure and design choices |
+| [Architecture](ARCHITECTURE.md) | Code structure and design choices |
 | [Contributing](CONTRIBUTING.md) / [Acceptance](ACCEPTANCE.md) | Source builds, tests and qualification |
 | [Changelog](CHANGELOG.md) / [Roadmap](ROADMAP.md) | Releases, limitations and planned work |
 

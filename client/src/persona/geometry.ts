@@ -66,30 +66,30 @@ export function createMaterials(a: StudioAssets) {
     }
     return a.texture(c.canvas);
   };
-  const knit = canvas(256); knit.ctx.fillStyle = '#bf9a52'; knit.ctx.fillRect(0, 0, 256, 256);
+  const knit = canvas(256); knit.ctx.fillStyle = '#d9a92c'; knit.ctx.fillRect(0, 0, 256, 256);
   for (let y = -16; y < 272; y += 16) for (let x = 0; x < 256; x += 16) {
-    knit.ctx.lineCap = 'round'; knit.ctx.strokeStyle = '#ab8849'; knit.ctx.lineWidth = 5;
+    knit.ctx.lineCap = 'round'; knit.ctx.strokeStyle = '#bd8f1f'; knit.ctx.lineWidth = 5;
     knit.ctx.beginPath(); knit.ctx.moveTo(x + 3, y + 2); knit.ctx.lineTo(x + 8, y + 14); knit.ctx.lineTo(x + 13, y + 2); knit.ctx.stroke();
-    knit.ctx.strokeStyle = '#cdae6d'; knit.ctx.lineWidth = 2;
+    knit.ctx.strokeStyle = '#ecc84a'; knit.ctx.lineWidth = 2;
     knit.ctx.beginPath(); knit.ctx.moveTo(x + 4, y + 2); knit.ctx.lineTo(x + 8, y + 12); knit.ctx.lineTo(x + 12, y + 2); knit.ctx.stroke();
   }
   const weave = a.texture(knit.canvas, 2.5);
-  const plaster = canvas(); const rand = random(71); plaster.ctx.fillStyle = '#7b8a7d'; plaster.ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 4000; i++) { plaster.ctx.fillStyle = rand() > 0.5 ? '#d3d3be' : '#6d8176'; plaster.ctx.globalAlpha = 0.025; plaster.ctx.fillRect(rand() * 512, rand() * 512, 1.5, 1.5); }
-  const oak = wood('#9c754b', '#352818'), redWood = wood('#934b39', '#331b12');
-  const blue = a.material({ color: '#486872', metalness: 0.35, roughness: 0.46, clearcoat: 0.18, clearcoatRoughness: 0.3 });
+  const plaster = canvas(); const rand = random(71); plaster.ctx.fillStyle = '#d8c878'; plaster.ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 4000; i++) { plaster.ctx.fillStyle = rand() > 0.5 ? '#f4e98f' : '#b7a65a'; plaster.ctx.globalAlpha = 0.025; plaster.ctx.fillRect(rand() * 512, rand() * 512, 1.5, 1.5); }
+  const oak = wood('#9c754b', '#352818'), redWood = wood('#b32a1e', '#4a120c');
+  const shell = a.material({ color: '#2c6b3f', metalness: 0.35, roughness: 0.46, clearcoat: 0.18, clearcoatRoughness: 0.3 });
   return {
-    blue, darkBlue: a.material({ color: '#273e48', metalness: 0.4, roughness: 0.43 }),
+    shell, joint: a.material({ color: '#17402a', metalness: 0.4, roughness: 0.43 }),
     red: a.material({ map: redWood, bumpMap: redWood, bumpScale: 0.0025, roughness: 0.65 }),
     oak: a.material({ map: oak, bumpMap: oak, bumpScale: 0.001, roughness: 0.72 }),
-    knit: a.material({ map: weave, bumpMap: weave, bumpScale: 0.008, roughness: 0.94, sheen: 0.55, sheenColor: '#dac594' }),
+    knit: a.material({ map: weave, bumpMap: weave, bumpScale: 0.008, roughness: 0.94, sheen: 0.55, sheenColor: '#f0d468' }),
     brass: a.material({ color: '#ba9661', metalness: 0.77, roughness: 0.36 }),
-    iron: a.material({ color: '#202b2e', metalness: 0.65, roughness: 0.46 }),
+    iron: a.material({ color: '#16281a', metalness: 0.65, roughness: 0.46 }),
     ivory: a.material({ color: '#ede1ba', roughness: 0.43 }),
     amber: a.material({ color: '#edc96b', roughness: 0.2, metalness: 0.16, clearcoat: 1, emissive: '#b88b36', emissiveIntensity: 0.12 }),
     black: a.material({ color: '#101718', roughness: 0.42 }),
     tongue: a.material({ color: '#9c6050', roughness: 0.7 }),
-    membrane: a.material({ color: '#bda064', roughness: 0.9, side: THREE.DoubleSide }),
+    membrane: a.material({ color: '#e0b92e', roughness: 0.9, side: THREE.DoubleSide }),
     wall: a.material({ map: a.texture(plaster.canvas, 2), roughness: 1 }),
     cream: a.material({ color: '#ded2b5', roughness: 0.86 }),
     green: a.material({ color: '#2d573d', roughness: 0.68, side: THREE.DoubleSide }),

@@ -183,7 +183,7 @@ export function VoiceCall({ sync, readiness, onPrepareHistory, disabled, beforeS
     </section>
 
     <dialog ref={dialog} className="voice-dialog" aria-labelledby="voice-title" onCancel={event => { event.preventDefault(); void close(); }}>
-      <div className="voice-dialog-header"><div><span className="eyebrow">DRAKEN / VOICE SYNC</span><h2 id="voice-title">Sync #{sync.id}</h2><ConversationInfo state={sync.conversation} unavailable={updatesUnavailable} /></div>
+      <div className="voice-dialog-header"><div><span className="tag">Voice sync</span><h2 id="voice-title">Sync #{sync.id}</h2><ConversationInfo state={sync.conversation} unavailable={updatesUnavailable} /></div>
         <span className="voice-clock" aria-label="Call duration">{clock(elapsed)}</span>
         <button className="icon-button" aria-label="Close call" onClick={() => void close()}><X size={18} /></button>
       </div>

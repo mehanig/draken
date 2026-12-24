@@ -236,7 +236,7 @@ test('a script block is drawn as a different shape that names its script, with a
   const script = page.getByRole('region', { name: 'Block Post comments' }); await expect(model).toHaveCount(0);
   // The open block, and only it, is marked in the drawing.
   await expect(drawing.locator('g.node.is-selected')).toHaveText(/Post comments/);
-  expect(await drawing.locator('g.node.is-selected polygon').first().evaluate(shape => getComputedStyle(shape).fill)).toBe('rgb(242, 194, 48)');
+  expect(await drawing.locator('g.node.is-selected polygon').first().evaluate(shape => getComputedStyle(shape).fill)).toBe('rgb(243, 211, 28)');
   await expect(script.getByText('Run by the script dependabot-comment.mjs, not by the model · outside action: runs only when a request allows it')).toBeVisible();
   await expect(script.getByLabel('Script dependabot-comment.mjs')).toHaveText('const REPO = "mehanig/draken";\n// <b>not markup</b>\n'); expect(asked).toEqual(['dependabot-comment.mjs']);
   await expect(page).toHaveURL(/\/factory$/);
@@ -316,9 +316,9 @@ test('blocks changed since the last run are marked new or updated in the graph, 
   await expect(page.getByRole('status').filter({ hasText: 'Changed since its last run' })).toHaveText('Changed since its last run: 1 new · 1 updated · removed: Install Rust toolchain, Attach binaries.');
   const drawing = page.getByRole('img', { name: /Workflow graph/ });
   const node = (label: string) => drawing.evaluate((svg, l) => { const g = [...svg.querySelectorAll('g.node')].find(n => n.textContent?.includes(l))!; return { text: [...g.querySelectorAll('text')].map(t => t.textContent).join(' '), fill: g.querySelector('polygon')?.getAttribute('fill') }; }, label);
-  expect(await node('Build the npm package')).toEqual({ text: 'Build the npm package new', fill: '#fff0b8' });
-  expect(await node('Prepare release')).toEqual({ text: 'Prepare release updated', fill: '#fff0b8' });
-  expect((await node('Publish')).fill).not.toBe('#fff0b8');
+  expect(await node('Build the npm package')).toEqual({ text: 'Build the npm package new', fill: '#faf0ac' });
+  expect(await node('Prepare release')).toEqual({ text: 'Prepare release updated', fill: '#faf0ac' });
+  expect((await node('Publish')).fill).not.toBe('#faf0ac');
   expect(await drawing.evaluate(svg => [...svg.querySelectorAll('a')].map(a => a.getAttributeNS('http://www.w3.org/1999/xlink', 'title')))).toContain('Prepare release. (Before: Prepare the Rust release.)');
   await expect(page.getByText('new or updated, not run yet')).toBeVisible();
   await page.screenshot({ path: '.test-artifacts/graph-not-run.png' });

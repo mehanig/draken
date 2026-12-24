@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { GraphCanvas, BlockPanel, ScriptText, DOT_HEADER, labelDot, quoteDot, blockLink, shortName } from './GraphCanvas';
+import { GraphCanvas, BlockPanel, ScriptText, DOT_HEADER, INK, labelDot, quoteDot, blockLink, shortName } from './GraphCanvas';
 import { rebuildWorkflowGraph, workflowScript } from '../api';
 import type { SavedGraph } from '../../../src/factory/types';
 
@@ -12,22 +12,22 @@ const rare = (edge: Ready['value']['edges'][number]) => edge.kind === 'optional'
 function displayDot(saved: Ready, all: boolean): string {
   const graph = saved.value, id = (block: string) => block === 'done' ? 'done' : `b${graph.blocks.findIndex(b => b.id === block)}`;
   const lines = ['digraph workflow {', ...DOT_HEADER,
-    '  start [shape=Mdiamond, label="Start", fillcolor="#111111", fontcolor="white", tooltip="Start"]',
-    '  done [shape=Msquare, label="Done", fillcolor="#111111", fontcolor="white", tooltip="Done"]'];
+    `  start [shape=Mdiamond, label="Start", fillcolor="${INK.end}", fontcolor="${INK.endText}", tooltip="Start"]`,
+    `  done [shape=Msquare, label="Done", fillcolor="${INK.end}", fontcolor="${INK.endText}", tooltip="Done"]`];
   for (const block of graph.blocks) {
     // Changed since the latest run: marked until a run uses this version.
     const added = saved.notRun?.added.includes(block.id), before = saved.notRun?.updated.find(u => u.id === block.id)?.before, mark = added ? 'new' : before !== undefined ? 'updated' : '';
     const called = block.call ? saved.calls[block.call] || 'a saved workflow' : '';
     const tip = (block.call ? `Runs “${called}”. Click to open it. ${block.instruction}` : block.script ? `Run by the script ${block.script}, not by the model. ${block.instruction}` : block.instruction) + (before !== undefined ? ` (Before: ${before})` : '');
     const extra = [...(block.call ? [`→ ${shortName(called)}`] : []), ...(block.skills || []).map(name => `skill: ${name}`), ...(block.script ? [`script: ${block.script}`] : []), ...(block.start ? ['sends an Inbox message'] : []), ...(block.ask ? ['asks a person'] : []), ...(mark ? [mark] : [])];
-    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? ', shape=component' : ''}${block.start ? ', shape=cds, margin="0.3,0.12"' : ''}${block.ask ? ', shape=hexagon, margin="0.2,0.1"' : ''}${block.call ? '' : `, ${blockLink(block.id)}`}${block.external ? ', fillcolor="#d9e4f7"' : ''}${block.call ? `, fillcolor="#e6d6f5", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? ', fillcolor="#fff0b8", penwidth=2.6' : ''}]`);
+    lines.push(`  ${id(block.id)} [label=${labelDot(block.label, extra)}, tooltip=${quoteDot(tip)}${block.script ? ', shape=component' : ''}${block.start ? ', shape=cds, margin="0.3,0.12"' : ''}${block.ask ? ', shape=hexagon, margin="0.2,0.1"' : ''}${block.call ? '' : `, ${blockLink(block.id)}`}${block.external ? `, fillcolor="${INK.outside}"` : ''}${block.call ? `, fillcolor="${INK.call}", style="filled,dashed", href=${quoteDot(`#workflow-${block.call}`)}, target="_self"` : ''}${mark ? `, fillcolor="${INK.changed}", penwidth=2.6` : ''}]`);
   }
-  lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="#111111", weight=10]`);
+  lines.push(`  start -> ${id(graph.start)} [penwidth=2.4, color="${INK.line}", weight=10]`);
   for (const edge of graph.edges.filter(edge => all || !rare(edge))) {
     // A workflow written by hand has no past tasks, so its arrows carry no counts and none is marked as not seen.
-    const main = edge.kind === 'main', counted = graph.tasks > 0, colour = counted && !edge.support ? '#c0392b' : main ? '#111111' : '#9136d8';
+    const main = edge.kind === 'main', counted = graph.tasks > 0, colour = counted && !edge.support ? INK.alarm : main ? INK.line : INK.optional;
     const tip = main ? 'Main path' : edge.when;
-    lines.push(`  ${id(edge.from)} -> ${id(edge.to)} [${main ? 'penwidth=2.4, weight=10' : 'style=dashed, penwidth=1.1, weight=1, constraint=false'}, color="${colour}", fontcolor="${edge.support ? '#6b6962' : '#c0392b'}"${counted ? `, xlabel=${quoteDot(edge.support ? `${edge.support}/${graph.tasks}` : 'not seen')}` : ''}, tooltip=${quoteDot(tip)}]`);
+    lines.push(`  ${id(edge.from)} -> ${id(edge.to)} [${main ? 'penwidth=2.4, weight=10' : 'style=dashed, penwidth=1.1, weight=1, constraint=false'}, color="${colour}", fontcolor="${edge.support ? INK.note : INK.alarm}"${counted ? `, xlabel=${quoteDot(edge.support ? `${edge.support}/${graph.tasks}` : 'not seen')}` : ''}, tooltip=${quoteDot(tip)}]`);
   }
   lines.push('}');
   return lines.join('\n');

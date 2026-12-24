@@ -1,3 +1,4 @@
+import { statusClass } from '../status';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { factoryRuns } from '../api';
 import { RunView } from './RunView';
@@ -32,7 +33,7 @@ export function FactoryRuns({ openWorkflow, severalRepositories }: { openWorkflo
     {loading ? <p role="status">Loading…</p> : !runs.length && <p className="muted">No runs yet. Start one from a workflow.</p>}
     <ol className="factory-run-list">{nested(runs).map(run => <li key={run.id} className={`${open === run.id ? 'is-open' : ''}${run.parent ? ' is-child' : ''}`}>
       <button type="button" className="factory-run-row" aria-expanded={open === run.id} onClick={() => setOpen(current => current === run.id ? null : run.id)}>
-        <span className={`factory-run-status factory-run-${run.status}`}>{run.status}</span>
+        <span className={statusClass(run.status)}>{run.status}</span>
         <span className="factory-run-name">{run.parent && <span className="muted" title="Started by the run above, at a call block">↳ </span>}{run.workflowName}{(severalRepositories || run.parent) && run.repository && <span className="muted small"> · {run.repository.split('/').pop()}</span>}</span>
         <span className="factory-run-ref muted small">{run.ref}{run.commit ? ` · ${run.commit.slice(0, 7)}` : ''}</span>
         <time className="muted small" dateTime={run.createdAt}>{when(run.createdAt)}</time>
