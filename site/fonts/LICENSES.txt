@@ -1,0 +1,5 @@
+Anton, Copyright 2020 The Anton Project Authors (https://github.com/googlefonts/AntonFont). SIL Open Font License 1.1, https://openfontlicense.org
+Rokkitt, Copyright 2016 The Rokkitt Project Authors (https://github.com/googlefonts/RokkittFont). SIL Open Font License 1.1.
+Sacramento, Copyright 2012 The Sacramento Project Authors, from Astigmatic (https://fonts.google.com/specimen/Sacramento). SIL Open Font License 1.1.
+IBM Plex Mono, Copyright 2017 IBM Corp. with Reserved Font Name "Plex" (https://github.com/IBM/plex). SIL Open Font License 1.1.
+Roboto Slab, Copyright 2018 The Roboto Slab Project Authors (https://github.com/googlefonts/robotoslab). Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0

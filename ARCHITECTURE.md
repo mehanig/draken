@@ -1,6 +1,6 @@
 # How Draken is built
 
-This guide describes Draken 0.8.1, not the older Docker/task dashboard or a claim of live deployment. The diagrams are plain text so they also work in a terminal. For a browser-friendly version, open the self-contained [visual architecture guide](docs/architecture.html). It needs no app login and contains no live data or executable controls.
+The diagrams are plain text so they also work in a terminal.
 
 ## 1. What Draken does
 
@@ -69,7 +69,7 @@ client/ -- Vite build --> public/ -- Express --> local or LAN Draken app
 
 The existing deployment gate (`scripts/site-release.cjs`) checks that website copy matches the root package version and withholds deployment until npm `latest` matches it. Copy describes the version after release; editing it does not merge, publish or deploy anything. npm publication is a separate authorized step.
 
-The landing page uses images in `site/img/`, including `scene1-web.jpg` and `logo.png`. The animated call dragon is built separately in `client/src/persona/`. Editing its 3D materials does not edit the website artwork.
+The landing page and the app share `site/carton.css`: fonts, colours and elements, described in [DESIGN.md](DESIGN.md). The client build bundles that file, its fonts and `site/img/dragon.png`, so changing one of them changes both. Everything else in `site/` belongs to the landing page only. The animated call dragon is built separately in `client/src/persona/`. Editing its 3D materials does not edit the website artwork.
 
 ## 3. What happens when you click “Sync with Draken”
 

@@ -24,7 +24,7 @@ export function Login() {
   };
 
   return (
-    <div className="login-page">
+    <div className="login-page on-red">
       <div className="login-card">
         <div className="login-header">
           <img src="/favicon.png" alt="Draken" className="login-logo" />

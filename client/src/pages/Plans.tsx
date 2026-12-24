@@ -1,3 +1,4 @@
+import { statusClass } from '../status';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Plus } from 'lucide-react';
 import { factoryRepositories, plan as readPlan, planAction, plans as listPlans, requestPlan } from '../api';
@@ -11,9 +12,9 @@ import '../styles/inbox.css';
 import '../styles/plans.css';
 
 const PLAN_LABEL: Record<PlanState, string> = { researching: 'Researching', failed: 'Research failed', stopped: 'Stopped', review: 'Needs you', running: 'Working', done: 'Done' };
-const PLAN_TONE: Record<PlanState, string> = { researching: 'running', failed: 'failed', stopped: 'cancelled', review: 'failed', running: 'running', done: 'completed' };
+const PLAN_TONE: Record<PlanState, string> = { researching: 'running', failed: 'failed', stopped: 'cancelled', review: 'asking', running: 'running', done: 'completed' };
 const ITEM_LABEL: Record<ItemState, string> = { proposed: 'Waits for approval', no_workflow: 'No workflow for this', approved: 'Approved', waiting: 'Starting', running: 'Running', needs_you: 'Needs you', done: 'Done', blocked: 'Blocked', removed: 'Removed' };
-const ITEM_TONE: Record<ItemState, string> = { proposed: 'failed', no_workflow: 'blocked', approved: 'cancelled', waiting: 'running', running: 'running', needs_you: 'failed', done: 'completed', blocked: 'blocked', removed: 'cancelled' };
+const ITEM_TONE: Record<ItemState, string> = { proposed: 'asking', no_workflow: 'blocked', approved: 'cancelled', waiting: 'running', running: 'running', needs_you: 'asking', done: 'completed', blocked: 'blocked', removed: 'cancelled' };
 const usd = (value: number | null) => value === null ? '' : `$${value.toFixed(2)}`;
 const firstLine = (text: string) => text.split('\n')[0].slice(0, 160);
 
@@ -37,7 +38,7 @@ export function Plans({ selected, navigate }: { selected: number | 'new' | null;
       : <ol className="plans-list">{all.map(item => <li key={item.id}><a className="plans-row" href={`/plans/${item.id}`} onClick={go(`/plans/${item.id}`)}>
         <span className="plans-row-title">{firstLine(item.request)}</span>
         <span className="muted small">{item.repositoryName}{item.itemCount ? ` · ${item.doneCount} of ${item.itemCount} done` : ''}</span>
-        <span className="plans-row-foot"><span className={`factory-run-status factory-run-${PLAN_TONE[item.state]}`}>{PLAN_LABEL[item.state]}</span><time dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
+        <span className="plans-row-foot"><span className={statusClass(PLAN_TONE[item.state])}>{PLAN_LABEL[item.state]}</span><time dateTime={item.updatedAt}>{when(item.updatedAt)}</time></span>
       </a></li>)}</ol>}
   </main>;
 }
@@ -95,7 +96,7 @@ function Plan({ id, navigate }: { id: number; navigate: (to: string) => void }) 
   const titleOf = (key: string) => plan.items.find(item => item.key === key)?.title || key;
   return <article className="plan">
     <header className="plan-head">
-      <div className="factory-line"><h1>Plan {plan.id}</h1><span className={`factory-run-status factory-run-${PLAN_TONE[plan.state]}`}>{PLAN_LABEL[plan.state]}</span></div>
+      <div className="factory-line"><h1>Plan {plan.id}</h1><span className={statusClass(PLAN_TONE[plan.state])}>{PLAN_LABEL[plan.state]}</span></div>
       <p className="muted small">{plan.repositoryName}{plan.itemCount ? ` · ${plan.doneCount} of ${plan.itemCount} done` : ''}{plan.totalUsd !== null ? ` · ${usd(plan.totalUsd)} so far` : ''}</p>
     </header>
     <p className="plan-request">{plan.request}</p>
@@ -128,7 +129,7 @@ function Item({ plan, item, number, busy, earlier, titleOf, act, up, down, navig
   const [draft, setDraft] = useState({ title: item.title, what: item.what, doneWhen: item.doneWhen, inputs: item.inputs, allow: item.allow, startsFrom: item.startsFrom });
   const open = item.messageId === null, canRevise = open || item.state === 'blocked';
   return <li className={`plan-item is-${item.state}`} aria-label={item.title}>
-    <div className="factory-line plan-item-head"><h3><span className="plan-item-number">{number}</span> {item.title}</h3><span className={`factory-run-status factory-run-${ITEM_TONE[item.state]}`}>{ITEM_LABEL[item.state]}</span></div>
+    <div className="factory-line plan-item-head"><h3><span className="plan-item-number">{number}</span> {item.title}</h3><span className={statusClass(ITEM_TONE[item.state])}>{ITEM_LABEL[item.state]}</span></div>
     <p className="muted small">{item.workflowName ? <>{item.workflowName} · {item.repositoryName}</> : <>No saved workflow can do this yet</>}{item.costUsd !== null && ` · ${usd(item.costUsd)}`}</p>
     {item.change && <p className="plan-change"><strong>Changed since you saw it:</strong> {item.change}</p>}
     {item.missing && <p className="plan-change"><strong>Missing:</strong> {item.missing}</p>}

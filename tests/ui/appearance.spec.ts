@@ -15,7 +15,7 @@ for (const width of [1440, 390, 320]) {
   });
 }
 
-test('GifGun signature: square surfaces, shared palette, readable text and keyboard focus', async ({ page }) => {
+test('Draken carton: shared inks and letters, square surfaces, readable text and keyboard focus', async ({ page }) => {
   const externalRequests: string[] = [];
   page.on('request', request => {
     if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== 'http://127.0.0.1:41889') externalRequests.push(request.url());
@@ -23,17 +23,19 @@ test('GifGun signature: square surfaces, shared palette, readable text and keybo
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Pick up where you left off.' })).toBeVisible();
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(199, 198, 192)');
-  await expect(page.locator('body')).toHaveCSS('color', 'rgb(17, 17, 17)');
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(248, 243, 228)');
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(22, 40, 26)');
   const card = page.locator('.card').first();
   await expect(card).toHaveCSS('border-radius', '0px');
   await expect(card).toHaveCSS('border-top-width', '2px');
-  await expect(card).toHaveCSS('background-color', 'rgb(222, 221, 215)');
-  await expect(card).toHaveCSS('box-shadow', 'rgb(145, 54, 216) 8px 8px 0px 0px');
+  await expect(card).toHaveCSS('box-shadow', 'none');
+  await expect(page.locator('.header')).toHaveCSS('background-color', 'rgb(23, 81, 44)');
+  await expect(page.locator('.home-face')).toHaveCSS('background-color', 'rgb(197, 40, 28)');
+  // The letters come with the app, Cyrillic included, and are really loaded.
+  expect(await page.evaluate(async () => (await Promise.all([document.fonts.load('16px "Rokkitt Text"', 'a'), document.fonts.load('16px "Rokkitt Text"', 'ж'), document.fonts.load('16px Anton', 'A')])).map(faces => faces.length))).toEqual([1, 1, 1]);
   const primary = page.locator('.btn-primary').first();
-  await expect(primary).toHaveCSS('background-color', 'rgb(145, 54, 216)');
+  await expect(primary).toHaveCSS('background-color', 'rgb(243, 211, 28)');
   await expect(primary).toHaveCSS('border-radius', '0px');
-  await expect(primary).toHaveCSS('text-transform', 'uppercase');
   await expect(page.locator('.brand img')).toHaveAttribute('src', '/favicon.png');
 
   await page.keyboard.press('Tab');
@@ -41,7 +43,7 @@ test('GifGun signature: square surfaces, shared palette, readable text and keybo
   await expect(homeLink).toBeFocused();
   await expect(homeLink).toHaveCSS('outline-width', '3px');
   await expect(homeLink).toHaveCSS('outline-style', 'solid');
-  await expect(homeLink).toHaveCSS('outline-color', 'rgb(145, 54, 216)');
+  await expect(homeLink).toHaveCSS('outline-color', 'rgb(243, 211, 28)');
 
   const contrastRatios = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
@@ -51,7 +53,7 @@ test('GifGun signature: square surfaces, shared palette, readable text and keybo
       return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
     };
     const color = (value: string) => luminance(value.startsWith('--') ? style.getPropertyValue(value) : value);
-    return [['--muted', '--paper'], ['--muted', '--panel'], ['#ffffff', '--accent'], ['--blue', '--panel']]
+    return [['--muted', '--cream'], ['--muted', '--panel'], ['--muted', '--recipe'], ['--red', '--cream'], ['--cream', '--red'], ['--cream', '--green'], ['--green', '--panel'], ['--ink', '--crest']]
       .map(([foreground, background]) => {
         const a = color(foreground), b = color(background);
         return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
@@ -59,12 +61,12 @@ test('GifGun signature: square surfaces, shared palette, readable text and keybo
   });
   for (const ratio of contrastRatios) expect(ratio).toBeGreaterThanOrEqual(4.5);
   await page.getByRole('heading', { name: 'Pick up where you left off.' }).click();
-  await page.screenshot({ path: '.test-artifacts/bauhaus-desktop.png', fullPage: true });
+  await page.screenshot({ path: '.test-artifacts/carton-desktop.png', fullPage: true });
   for (const width of [1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   }
-  await page.screenshot({ path: '.test-artifacts/bauhaus-mobile.png', fullPage: true });
+  await page.screenshot({ path: '.test-artifacts/carton-mobile.png', fullPage: true });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(primary).toHaveCSS('transition-duration', '0s');
   expect(externalRequests).toEqual([]);
@@ -78,18 +80,17 @@ test('authenticated login uses the same theme, visible focus and readable errors
   await expect(username).toBeFocused();
   await expect(username).toHaveCSS('outline-width', '3px');
   await expect(page.locator('.login-card')).toHaveCSS('border-radius', '0px');
-  await expect(page.locator('.login-card')).toHaveCSS('box-shadow', 'rgb(145, 54, 216) 10px 10px 0px 0px');
+  await expect(page.locator('.login-card')).toHaveCSS('background-color', 'rgb(248, 243, 228)');
   await username.fill('demo');
   await page.getByLabel('Password', { exact: true }).fill('synthetic-example');
-  await page.screenshot({ path: '.test-artifacts/bauhaus-login.png' });
+  await page.screenshot({ path: '.test-artifacts/carton-login.png' });
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('Invalid credentials');
-  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(251, 224, 220)');
+  await expect(page.getByRole('alert')).toHaveCSS('background-color', 'rgb(251, 222, 213)');
   await page.setViewportSize({ width: 320, height: 700 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.emulateMedia({ forcedColors: 'active' });
-  await expect(page.locator('body')).toHaveCSS('background-image', 'none');
-  await expect(page.locator('.login-card')).toHaveCSS('box-shadow', 'none');
+  await expect(page.locator('.login-page')).toHaveCSS('background-image', 'none');
 });
 
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
@@ -100,7 +101,6 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     // This actual application page is deliberately shorter than the viewport.
     expect(await page.locator('.app-container').evaluate(element => element.getBoundingClientRect().height))
       .toBeLessThan(viewport.height);
-    await expect(page.locator('body')).not.toHaveCSS('background-image', 'none');
     const expectBackgroundCoverage = async () => {
       const geometry = await page.evaluate(() => ({
         bodyBottom: document.body.getBoundingClientRect().bottom + window.scrollY,

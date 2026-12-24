@@ -23,7 +23,7 @@ export function createPersonaScene(canvas: HTMLCanvasElement): PersonaScene {
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    backdrop.background = new THREE.Color('#849087');
+    backdrop.background = new THREE.Color('#cdbf74');
     const generator = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
     try { environment = generator.fromScene(room, 0.04); scene.environment = environment.texture; scene.environmentIntensity = 0.30; }
     finally { room.dispose(); generator.dispose(); }
@@ -32,7 +32,7 @@ export function createPersonaScene(canvas: HTMLCanvasElement): PersonaScene {
     const key = new THREE.DirectionalLight('#ffead0', 2.1); key.position.set(-3, 6, 4); key.castShadow = true;
     key.shadow.mapSize.set(software ? 512 : 1024, software ? 512 : 1024); key.shadow.camera.left = -4; key.shadow.camera.right = 4; key.shadow.camera.top = 5; key.shadow.camera.bottom = -3;
     key.shadow.camera.near = 0.5; key.shadow.camera.far = 18; key.shadow.normalBias = 0.035; key.shadow.bias = -0.0001; scene.add(key);
-    const fill = new THREE.DirectionalLight('#a3cad6', 1.0); fill.position.set(3.5, 3.8, -0.8); scene.add(fill);
+    const fill = new THREE.DirectionalLight('#e6ecd0', 1.0); fill.position.set(3.5, 3.8, -0.8); scene.add(fill);
     const front = new THREE.DirectionalLight('#ffe7c4', 0.45); front.position.set(0.5, 3, 5); scene.add(front);
     const materials = createMaterials(assets);
     if (software) assets.materials.forEach(material => {

@@ -1,3 +1,4 @@
+import { statusClass } from '../status';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings, User } from 'lucide-react';
 import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, answerInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
@@ -16,7 +17,7 @@ const LABEL: Record<InboxStatus, string> = { new: 'New', selecting: 'Choosing wo
   cannot_start: 'Can’t start', declined: 'Declined', queued: 'Queued', running: 'Running', completed: 'Completed', blocked: 'Blocked', failed: 'Failed',
   cancelled: 'Cancelled', interrupted: 'Interrupted' };
 const FILTER_LABEL: Record<InboxFilter, string> = { needs_you: 'Needs you', working: 'Working', stopped: 'Stopped', done: 'Done', periodic: 'Periodic' };
-const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'failed', needs_workflow: 'failed', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
+const TONE: Partial<Record<InboxStatus, string>> = { needs_reply: 'asking', needs_workflow: 'asking', cannot_start: 'failed', interrupted: 'failed', failed: 'failed',
   completed: 'completed', selecting: 'running', queued: 'running', running: 'running', new: 'running', blocked: 'blocked', declined: 'cancelled', cancelled: 'cancelled' };
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
 const ConnectorIcon = ({ id }: { id: string }) => id === 'inboxManual' ? <PenLine size={14} aria-hidden="true" />
@@ -46,7 +47,7 @@ function Repeating({ periodic, onChange }: { periodic: Periodic; onChange: () =>
 }
 
 function Status({ item }: { item: Pick<InboxItem, 'status' | 'place'> }) {
-  return <span className={`factory-run-status factory-run-${TONE[item.status] || 'cancelled'} inbox-status`}>
+  return <span className={`${statusClass(TONE[item.status] || '')} inbox-status`}>
     {item.status === 'selecting' && <span className="spinner inbox-spinner" aria-hidden="true" />}
     {LABEL[item.status]}{item.status === 'queued' && item.place ? ` · ${ordinal(item.place)}` : ''}</span>;
 }

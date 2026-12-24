@@ -40,7 +40,7 @@ test('Plans lists each plan with where it is; a new plan asks for the request an
   await page.goto('/'); await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Plans' }).click();
   await expect(page).toHaveURL(/\/plans$/); await expect(page.getByRole('link', { name: 'Plans' })).toHaveAttribute('aria-current', 'page');
   const row = page.locator('.plans-row'); await expect(row).toHaveCount(1);
-  await expect(row.locator('.plans-row-title')).toHaveText('Add music layers.'); await expect(row).toContainText('app · 1 of 2 done'); await expect(row.locator('.factory-run-status')).toHaveText('Needs you');
+  await expect(row.locator('.plans-row-title')).toHaveText('Add music layers.'); await expect(row).toContainText('app · 1 of 2 done'); await expect(row.locator('.status')).toHaveText('Needs you');
   await page.getByRole('link', { name: 'New plan' }).click();
   const send = page.getByRole('button', { name: 'Research and propose' }); await expect(send).toBeDisabled();
   await page.getByLabel('What should be planned?').fill('Add captions export.'); await expect(send).toBeDisabled();
@@ -52,13 +52,13 @@ test('a plan shows each item with its reasons, what it may do and where it start
   const sent = await fakePlans(page, [item('layer', 'Add the layer', 'proposed'), item('button', 'Add the button', 'proposed', { dependsOn: ['layer'], startsFrom: 'layer', change: 'The layer was built without a panel, so the button needs one.' }),
     item('docs', 'Publish the documentation', 'no_workflow', { workflow: '', workflowName: '', missing: 'A workflow that publishes the documentation site.', inputs: {}, inputFields: [], allow: [], outside: [], decisions: [], evidence: [] })]);
   await page.setViewportSize({ width: 1280, height: 1100 }); await page.goto('/plans/3');
-  await expect(page.getByRole('heading', { name: 'Plan 3' })).toBeVisible(); await expect(page.locator('.plan-head .factory-run-status')).toHaveText('Needs you');
+  await expect(page.getByRole('heading', { name: 'Plan 3' })).toBeVisible(); await expect(page.locator('.plan-head .status')).toHaveText('Needs you');
   await expect(page.locator('.plan-request')).toHaveText('Add music layers.\nFrom Strudel code.'); await expect(page.getByText('app · 0 of 3 done · $0.81 so far')).toBeVisible();
   const understood = page.getByRole('region', { name: 'As understood' });
   await expect(understood).toContainText('Add a Music layer that is made from Strudel code.'); await expect(understood).toContainText('Voiceover changes: not asked for.'); await expect(understood).toContainText('Whether Safari plays wavetables.');
   const items = page.locator('.plan-items > li'); await expect(items).toHaveCount(3);
   const first = items.nth(0);
-  await expect(first.getByRole('heading', { level: 3 })).toHaveText('1 Add the layer'); await expect(first.locator('.factory-run-status')).toHaveText('Waits for approval'); await expect(first).toContainText('Implement a change · app');
+  await expect(first.getByRole('heading', { level: 3 })).toHaveText('1 Add the layer'); await expect(first.locator('.status')).toHaveText('Waits for approval'); await expect(first).toContainText('Implement a change · app');
   await expect(first.locator('.plan-decisions li')).toHaveText(['Store the rendered fileNot: Render again when the project opensWhy: Two renders are not the same bytes.']);
   await expect(first.locator('.plan-facts').last()).toContainText('Open a pull request · not allowed: Merge'); await expect(first.locator('.plan-facts').last()).toContainText('The default branch');
   // What the run will be told is there, and closed until asked for.
@@ -69,9 +69,9 @@ test('a plan shows each item with its reasons, what it may do and where it start
   await expect(second.locator('.plan-facts').last()).toContainText('The branch of “Add the layer” · after Add the layer');
   // No saved workflow can do the third: it says what is missing and cannot be approved or changed, only revised or removed.
   const third = items.nth(2);
-  await expect(third.locator('.factory-run-status')).toHaveText('No workflow for this'); await expect(third.locator('.plan-change')).toHaveText('Missing: A workflow that publishes the documentation site.');
+  await expect(third.locator('.status')).toHaveText('No workflow for this'); await expect(third.locator('.plan-change')).toHaveText('Missing: A workflow that publishes the documentation site.');
   await expect(third.getByRole('button')).toHaveText(['Ask Draken to revise', 'Remove', '']);
-  await first.getByRole('button', { name: 'Approve' }).click(); await expect(first.locator('.factory-run-status')).toHaveText('Approved'); await expect(first.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await first.getByRole('button', { name: 'Approve' }).click(); await expect(first.locator('.status')).toHaveText('Approved'); await expect(first.getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Approve all/ })).toHaveCount(0);
   expect(sent).toEqual([['approve layer', null]]);
   await page.locator('.plan').screenshot({ path: '.test-artifacts/plan-page.png' });
@@ -114,14 +114,14 @@ test('an item is changed by the person, revised by a note, moved and removed; a 
   await items.nth(1).getByRole('button', { name: 'Move down' }).click(); expect(sent.at(-1)).toEqual(['move button', {}]);
   await expect(items.nth(0).getByRole('button', { name: 'Move up' })).toHaveCount(0); await expect(items.nth(2).getByRole('button', { name: 'Move down' })).toHaveCount(0);
   await items.nth(2).getByRole('button', { name: 'Remove' }).click(); await expect(items).toHaveCount(2); await expect(page.getByText('Removed: Let Pi make it')).toBeVisible();
-  await page.getByRole('button', { name: 'Approve all 2 items' }).click(); await expect(items.locator('.factory-run-status')).toHaveText(['Approved', 'Approved']); expect(sent.at(-1)).toEqual(['approve', null]);
+  await page.getByRole('button', { name: 'Approve all 2 items' }).click(); await expect(items.locator('.status')).toHaveText(['Approved', 'Approved']); expect(sent.at(-1)).toEqual(['approve', null]);
 });
 
 test('an item at work links to its thread and cannot be changed; research in progress and a failed research are said; a stopped plan can go on', async ({ page }) => {
   const working = [item('layer', 'Add the layer', 'done', { messageId: 11, costUsd: 0.42 }), item('button', 'Add the button', 'running', { messageId: 12, costUsd: 0.1 }), item('pi', 'Let Pi make it', 'approved')];
   const sent = await fakePlans(page, working, 'running');
   await page.goto('/plans/3'); const items = page.locator('.plan-items > li');
-  await expect(items.locator('.factory-run-status')).toHaveText(['Done', 'Running', 'Approved']); await expect(items.nth(0)).toContainText('Implement a change · app · $0.42');
+  await expect(items.locator('.status')).toHaveText(['Done', 'Running', 'Approved']); await expect(items.nth(0)).toContainText('Implement a change · app · $0.42');
   await expect(items.nth(1).getByRole('link', { name: 'Open its thread' })).toHaveAttribute('href', '/inbox/12'); await expect(items.nth(1).getByRole('button')).toHaveCount(0);
   // An item whose work ended without success can be started again as approved, or revised, or removed.
   working[2] = item('pi', 'Let Pi make it', 'blocked', { messageId: 13 }); await page.reload();

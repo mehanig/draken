@@ -1,3 +1,5 @@
+import dragon from '../../../site/img/dragon.png';
+import { statusClass } from '../status';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, MessageSquare, Phone } from 'lucide-react';
 import * as api from '../api';
@@ -45,8 +47,8 @@ export function Home({ navigate }: { navigate: Navigate }) {
   };
   const disabled = Boolean(!setupReady || work || home?.busy || home?.active_call);
   return <main className="sync-home">
-    <div className="page-heading"><div><h1>Pick up where you left off.</h1>
-      <p className="muted">New activity. A little memory. One conversation.</p></div>
+    <div className="page-heading home-face on-red"><div><h1>Pick up where you left off.</h1>
+      <p>New activity. A little memory. One conversation.</p></div>
       <div className="conversation-actions"><button className="btn btn-secondary" disabled={!home || !textReady || Boolean(work || home?.busy || home?.active_call)} onClick={() => void start('chat')}><MessageSquare size={17} />Chat instead</button>
       {secureUrl ? <a className="btn btn-primary" href={secureUrl}>Open secure Draken<ArrowRight size={17} /></a> : <button className="btn btn-primary" disabled={!home || disabled || !window.isSecureContext} onClick={() => void start()}><Phone size={17} />Sync with Draken</button>}</div></div>
     {!window.isSecureContext && <p className="small muted">Use trusted HTTPS or localhost for the combined sync and call.</p>}
@@ -63,12 +65,12 @@ export function Home({ navigate }: { navigate: Navigate }) {
     <SetupPanel firstRun={Boolean(home && !home.syncs.length)} onReady={setSetupReady} onTextReady={setTextReady} />
     <section className="sync-feed" aria-label="Sync history">
       {home?.syncs.map(item => <a className="card sync-tile" key={item.id} href={`/syncs/${item.id}`} onClick={event => linkClick(event, navigate, `/syncs/${item.id}`)}>
-        <div className="sync-tile-heading"><strong>Sync #{item.id}</strong><span className={`status ${item.status}`}>{item.busy ? 'working' : item.active_call ? 'in call' : item.needs_retry ? 'needs retry' : item.status === 'completed' ? 'reviewed' : item.status === 'open' ? item.conversation?.ended_at ? 'session ended' : 'open' : 'discarded'}</span><ArrowRight size={17} aria-hidden="true" /></div>
+        <div className="sync-tile-heading"><strong>Sync #{item.id}</strong><span className={statusClass(item.status)}>{item.busy ? 'working' : item.active_call ? 'in call' : item.needs_retry ? 'needs retry' : item.status === 'completed' ? 'reviewed' : item.status === 'open' ? item.conversation?.ended_at ? 'session ended' : 'open' : 'discarded'}</span><ArrowRight size={17} aria-hidden="true" /></div>
         <div className="small muted">{when(item.created_at)} · {item.item_count} {item.item_count === 1 ? 'entry' : 'entries'} · {item.calls} {item.calls === 1 ? 'call' : 'calls'}{item.aggregation_cost && <> · <SyncCost cost={item.aggregation_cost} /></>}</div>
         <p className="sync-tile-preview">{item.preview || (item.needs_retry ? 'Preparation stopped. Open this sync to retry; its entries and cached work are retained.' : item.busy ? 'Bringing the new activity together. Open this sync to follow preparation.' : item.conversation?.ended_at ? 'Session ended. Its transcript is retained; start a new sync to continue.' : 'No recap yet. Open this sync to continue the conversation.')}</p>
         <span className="sync-tile-kind small muted">{item.preview_kind === 'recap' ? 'Recap' : item.preview_kind === 'previous_recap' ? 'Earlier recap' : item.preview_kind === 'briefing' ? 'Briefing' : 'Sync'}</span>
       </a>)}
-      {home && !home.syncs.length && <div className="card welcome"><h2>Your next conversation starts here.</h2><p>Start a chat or call to discuss your work.</p></div>}
+      {home && !home.syncs.length && <div className="card welcome"><h2>Your next conversation starts here.</h2><p>Start a chat or call to discuss your work.</p><img src={dragon} width="2100" height="1146" alt="" /></div>}
     </section>
     {home?.next_cursor && <button className="btn btn-secondary" onClick={async () => {
       try { const older = await api.home(home.next_cursor!); setHome(current => current ? { ...current, syncs: [...current.syncs, ...older.syncs.filter(item => !current.syncs.some(old => old.id === item.id))], next_cursor: older.next_cursor } : older); }

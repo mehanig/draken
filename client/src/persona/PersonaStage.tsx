@@ -79,7 +79,7 @@ export function PersonaStage({ mode, playback, studioControls = false }: Persona
     aria-label="Draken, a friendly mechanical dragon in a mustard beanie, seated at a wooden desk in a warmly lit workshop. Animated 3D illustration, not camera video.">
     <img className="dp-poster" src="/persona/call-poster.webp" alt="" onError={event => { if (!event.currentTarget.src.endsWith('/persona/reference.jpg')) event.currentTarget.src = '/persona/reference.jpg'; }} />
     <canvas key={retry} ref={canvas} className={`dp-canvas ${ready ? 'is-ready' : ''}`} aria-hidden="true" />
-    {studioControls && <><figcaption className="dp-caption"><span className="dp-dot" />DRAKEN’S WORKSHOP<span className="dp-caption-sub">LOCAL 3D · NO CAMERA</span></figcaption>
+    {studioControls && <><figcaption className="dp-caption"><span className="dp-dot" />Draken’s workshop<span className="dp-caption-sub">Local 3D, no camera</span></figcaption>
     <div className="dp-tools">
       {failed ? <button type="button" onClick={() => setRetry(n => n + 1)}>Retry 3D scene</button> :
         <button type="button" disabled={reduced} aria-pressed={paused} onClick={() => setPaused(value => !value)}>{reduced ? 'Reduced motion' : paused ? 'Resume animation' : 'Pause animation'}</button>}

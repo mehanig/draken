@@ -28,7 +28,7 @@ function PersonaPreview() {
     } catch (e) { if (alive.current && current === version.current) { setError(e instanceof Error ? e.message : 'Sample playback failed'); setMode('idle'); cue.current = null; } }
   };
   return <main className="dp-preview">
-    <header className="dp-preview-heading"><div><span className="eyebrow">DRAKEN / PERSONA STUDIO</span><h1>A little warmth.<br />A clear head.</h1></div><a className="btn btn-secondary" href="/">Back to Draken</a></header>
+    <header className="dp-preview-heading"><div><span className="tag">Persona studio</span><h1>A little warmth.<br />A clear head.</h1></div><a className="btn btn-secondary" href="/">Back to Draken</a></header>
     <div className="dp-preview-scene"><PersonaStage mode={mode} playback={cue} studioControls /></div>
     <section className="dp-preview-controls" aria-label="Persona preview controls">
       {(['idle', 'listening', 'thinking'] as const).map(state => <button key={state} className="btn btn-secondary" aria-pressed={mode === state} onClick={() => { stop(); setMode(state); }}>{state}</button>)}

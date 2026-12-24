@@ -163,7 +163,7 @@ test('an inspected run draws the graph it used with its route: blocks by result,
     for (const text of ['Start', 'Change and check', '×2', 'Publish notes', 'Notify owners', 'Stopped', '1', '2', '3', '4']) await expect(drawing.locator('text', { hasText: text }).first()).toBeAttached();
     const fill = (name: string) => drawing.evaluate((svg, n) => [...svg.querySelectorAll('g.node')].find(g => g.textContent?.includes(n))?.querySelector('polygon')?.getAttribute('fill'), name);
     expect(await drawing.locator('g.node').count()).toBe(6, 'Start, three blocks, Stopped and Done: no stray nodes');
-    expect(await fill('Publish notes')).toBe('#fbe0dc'); expect(await fill('Notify owners')).toBe('#e5e4de'); expect(await fill('Stopped')).toBe('#fbe0dc');
+    expect(await fill('Publish notes')).toBe('#fbded5'); expect(await fill('Notify owners')).toBe('#ece5cb'); expect(await fill('Stopped')).toBe('#fbded5');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     // Clicking a block shows what it was asked and each result it had in this run; an unused block says so.
     await drawing.locator('g.node', { hasText: 'Change and check' }).locator('a').click();
