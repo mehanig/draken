@@ -138,6 +138,8 @@ test('a run can be given files to read and a text for its first prompt: the file
     // The run's host process, which has the run's sign-in, reads the text from the brief.
     process.env.DRAKEN_FACTORY_TOKEN = 'token';
     const { loadBrief } = require('../scripts/factory-workspace/authorization.cjs'); assert.equal(loadBrief(path.join(dir, 'brief.json'), first, 'c'.repeat(40)).brief.preface, 'The drafts are in /factory/given.');
+    const told = await workspace.startWorkspace({ requestId: '33333333-3333-4333-8333-333333333333', ref: 'main', workflowId: workflow, inputs: {} }, 'token', { given: { files: {}, preface: 'Approved.' } });
+    const toldDir = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', told.id); assert.equal(JSON.parse(fs.readFileSync(path.join(toldDir, 'brief.json'), 'utf8')).preface, 'Approved.'); assert.equal(fs.existsSync(path.join(toldDir, 'given')), false, 'no folder when there is no file to give');
     const plain = await workspace.startWorkspace({ requestId: '22222222-2222-4222-8222-222222222222', ref: 'main', workflowId: workflow, inputs: {} }, 'token');
     const other = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', plain.id); assert.equal(fs.existsSync(path.join(other, 'given')), false); assert.equal('preface' in JSON.parse(fs.readFileSync(path.join(other, 'brief.json'), 'utf8')), false);
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }

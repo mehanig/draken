@@ -326,13 +326,13 @@ test('research is told to draft what a user would see and to save pictures of it
 test('the run that builds an item is given the item\'s draft pictures and told that its result must look as finished as they do',async()=>{
  const {id}=await plans.requestPlan('Add a sign-in button.',repo,'admin');
  wrote(researched[0],[item('plain'),item('button',{images:[{file:'panel.png',caption:'The panel with the button.'},{file:'page.jpg',caption:'The page with the button.'}]})]);
- pictures(researched[0],{'panel.png':PNG,'page.jpg':JPEG});ended(researched[0]);assert.match(researched[0].input.preface,/the run that builds the item is given your pictures and is told that its result must look as finished as they do/);
- plans.approveAll(id);await until(()=>started.length===1);assert.deepEqual(started[0].options,{}, 'an item without pictures gives its run nothing more');
+ pictures(researched[0],{'panel.png':PNG,'page.jpg':JPEG});ended(researched[0]);assert.match(researched[0].input.preface,/the run that builds the item is given your pictures and is told that its result must look as finished as they do/);assert.match(researched[0].input.preface,/Do not write a condition into an item's inputs that its run cannot check, such as "require the person's acceptance of the earlier items"/);
+ plans.approveAll(id);await until(()=>started.length===1);assert.deepEqual(started[0].options.given.files,{});assert.match(started[0].options.given.preface,/^This work is one item of a plan\. The person read this item and APPROVED it in the plan, and Draken started it only after the items it depends on had finished\./);assert.match(started[0].options.given.preface,/Where the inputs ask for the person's acceptance or approval, of this item or of the earlier items, that approval is it: do not look for other proof \(a pull-request review, a comment\), and do not stop to ask for it\.$/,'an item without pictures is told only that it was approved');
  finish(started[0],{status:'completed',detail:'Done.'});await until(()=>started.length===2);
  const stored=(await plans.readPlan(id)).items[1].images,{given}=started[1].options;
  assert.deepEqual(Object.keys(given.files),stored.map(i=>i.file));assert.deepEqual(fs.readFileSync(given.files[stored[0].file]),PNG);assert.deepEqual(fs.readFileSync(given.files[stored[1].file]),JPEG);
  assert.ok(given.preface.includes(`- /factory/given/${stored[0].file}: The panel with the button.\n- /factory/given/${stored[1].file}: The page with the button.`));
- assert.match(given.preface,/^This work is one item of a plan\. The person approved it from DRAFT PICTURES of how the result should look\./);
+ assert.ok(given.preface.startsWith(started[0].options.given.preface+'\nThe person approved it from DRAFT PICTURES of how the result should look.'));
  assert.match(given.preface,/it must look as FINISHED as the draft does: its layout, its sections, its spacing and its text sizes/);
  assert.match(given.preface,/take screenshots of the same screens in your real result, look at them beside the drafts, and repair what looks worse than the draft\.$/);
  assert.equal(store.givenToRun(99999),undefined);
