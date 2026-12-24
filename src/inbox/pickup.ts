@@ -119,7 +119,7 @@ async function startNext(): Promise<void> {
     try {
       // The run ID is chosen at selection, so starting again after a restart returns the same run instead of a second one.
       const run = await startWorkspace({ requestId: selected.runId, workflowId: selected.workflowId, ref: selected.ref, inputs: selected.inputs, allow: selected.allow, ...(selected.continueFrom ? { continueFrom: selected.continueFrom } : {}) },
-        // The run of a plan item is also given the draft pictures its item was approved from.
+        // The run of a plan item is also told that the person approved the item, and given the draft pictures it was approved from.
         generateToken(message.sender), (given => given ? { given } : {})(givenToRun(id)));
       addEvent(id, 'factory', 'started', `Started run ${run.id.slice(0, 8)}.`, { runId: run.id }); setStatus(id, 'running', { run_id: run.id });
     } catch (error) {

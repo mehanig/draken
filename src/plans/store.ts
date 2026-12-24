@@ -99,14 +99,17 @@ export function workRows(plan: number) {
     { kind: 'search' | 'research' | 'check'; item_key: string | null; run_id: string | null; usage_json: string | null; note: string | null; created_at: string }[])
     .map(row => ({ kind: row.kind, itemKey: row.item_key, runId: row.run_id, note: row.note, createdAt: row.created_at, usd: row.usage_json ? recordedCost(JSON.parse(row.usage_json)).usd : null }));
 }
-/** What the run of a plan item is given beside its inputs: the draft pictures that the person approved the item from, and what the
- * run is told about them. Undefined for a message that is no plan item, and for an item without pictures. */
+/** What the run of a plan item is told before its first block, and the files it is given beside its inputs: that the person approved
+ * the item, and the draft pictures the person approved it from. Undefined for a message that is no plan item. */
 export function givenToRun(message: number): { files: Record<string, string>; preface: string } | undefined {
   const row = getDb().prepare('SELECT plan_id,body_json FROM plan_items WHERE message_id=?').get(message) as { plan_id: number; body_json: string } | undefined;
-  const images = row ? bodyOf(row).images || [] : [];
-  if (!row || !images.length) return undefined;
+  if (!row) return undefined;
+  const images = bodyOf(row).images || [];
+  const approved = `This work is one item of a plan. The person read this item and APPROVED it in the plan, and Draken started it only after the items it depends on had finished. That approval is the person's go-ahead for this work and for the actions it allows. Where the inputs ask for the person's acceptance or approval, of this item or of the earlier items, that approval is it: do not look for other proof (a pull-request review, a comment), and do not stop to ask for it.`;
+  if (!images.length) return { files: {}, preface: approved };
   return { files: Object.fromEntries(images.map(image => [image.file, path.join(imageFolder(row.plan_id), image.file)])),
-    preface: `This work is one item of a plan. The person approved it from DRAFT PICTURES of how the result should look. They are image files in /factory/given:
+    preface: `${approved}
+The person approved it from DRAFT PICTURES of how the result should look. They are image files in /factory/given:
 ${images.map(image => `- /factory/given/${image.file}: ${image.caption}`).join('\n')}
 Look at them before you start (read the image files). The result does not have to match a draft line for line, but it must look as FINISHED as the draft does: its layout, its sections, its spacing and its text sizes, in the application's own style. A control that works but looks unfinished, or looks like a debug page, is not done. Before you finish, run the application, take screenshots of the same screens in your real result, look at them beside the drafts, and repair what looks worse than the draft.` };
 }

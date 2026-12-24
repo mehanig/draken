@@ -274,7 +274,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     const request: Request = { id: input.requestId, ref: input.ref, location: location.key, repository: repository.path, createdAt: new Date().toISOString(), workflowId: plan.workflow.id, revision: plan.workflow.revision, task: plan.task, inputs: execution.inputs, maxCalls: plan.policy.maxCalls, graphRevision: runGraph.revision, allow, ...(continued ? { continueFrom: continued.run } : {}),
       ...(options.parent ? { parent: { run: options.parent.run, block: options.parent.block, visit: options.parent.visit } } : {}) }; save(path.join(dir, 'request.json'), request);
     if (runGraph.whole) save(path.join(dir, 'whole-graph.json'), runGraph.whole);
-    if (options.given) {
+    if (options.given && Object.keys(options.given.files).length) {
       // The container's user reads these through a read-only mount, so they are readable by others; the run's folder is not.
       fs.mkdirSync(path.join(dir, 'given'), { mode: 0o755 });
       for (const [name, file] of Object.entries(options.given.files)) { fs.copyFileSync(file, path.join(dir, 'given', path.basename(name)), fs.constants.COPYFILE_EXCL); fs.chmodSync(path.join(dir, 'given', path.basename(name)), 0o644); }
