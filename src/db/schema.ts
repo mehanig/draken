@@ -42,6 +42,7 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   workflowStates,
   plans,
   sites,
+  siteVersions,
 ];
 
 /** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
@@ -338,6 +339,17 @@ function sites(database: Database.Database): void {
   database.exec(`
     CREATE TABLE sites (name TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE, online INTEGER NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE site_domains (domain TEXT PRIMARY KEY, site TEXT NOT NULL REFERENCES sites(name));
+  `);
+}
+
+/** 9: a version of a site that a run hands over waits until the user publishes it. `draft_at` is when a version began to wait,
+ * `published_at` when the user last published one; a site that was never published is not shown. */
+function siteVersions(database: Database.Database): void {
+  database.exec(`
+    ALTER TABLE sites ADD COLUMN draft_at TEXT;
+    ALTER TABLE sites ADD COLUMN published_at TEXT;
+    UPDATE sites SET published_at=updated_at;
+    ALTER TABLE sites DROP COLUMN updated_at;
   `);
 }
 

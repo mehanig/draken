@@ -165,12 +165,12 @@ test('the answer to a going run’s question is written where the run waits for 
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
 });
 
-test('a going run publishes the website copied from it, only at its publish block and when allowed, as the site of its piece of work', async () => {
+test('a going run hands over the website copied from it, only at its publish block and when allowed, as a version of its work’s site that waits for the user', async () => {
   process.env.DRAKEN_SITES_PORT = '1'; getDb(); require('../dist/sites/store').setSitesAddress('*-draken.example.com');
   const first = folder('first'), git = (...args) => childProcess.execFileSync('git', ['-C', first, '-c', 'user.name=F', '-c', 'user.email=f@localhost', ...args], { encoding: 'utf8' }).trim();
   git('commit', '-q', '--allow-empty', '-m', 'Start'); saveRepository({ path: first });
   const dot = small('Build a site').replace('act -> done', 'put [label="Publish", prompt="Publish it.", draken_publish="works"]\n  act -> put\n  put -> done');
-  const workflow = await prepared(saveWrittenWorkflow(dot, {}, first).id), spawned = [], spawn = childProcess.spawn, runs = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces'), sites = path.join(process.env.DRAKEN_DATA_DIR, 'sites');
+  const workflow = await prepared(saveWrittenWorkflow(dot, {}, first).id), spawned = [], spawn = childProcess.spawn, runs = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces'), sites = path.join(process.env.DRAKEN_DATA_DIR, 'sites'), waiting = path.join(sites, '.waiting');
   childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
   const start = (digit, extra) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-1111-4111-8111-111111111111`, ref: 'main', workflowId: workflow, inputs: {}, allow: ['put'], ...extra }, 'token');
   const copied = (run, visit, name, text) => { const to = path.join(runs, run.id, `work/publish-${visit}`, name); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'index.html'), text); };
@@ -182,11 +182,12 @@ test('a going run publishes the website copied from it, only at its publish bloc
     assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
     // The same visit publishes once: asked again, it answers what it did and copies nothing.
     copied(run, 2, 'bakery', 'changed'); assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
-    assert.equal(fs.readFileSync(path.join(sites, 'bakery/index.html'), 'utf8'), 'one');
-    // Other work that chose the same name gets a site of its own; a later run of the first work replaces the first site.
+    assert.equal(fs.readFileSync(path.join(waiting, 'bakery/index.html'), 'utf8'), 'one');
+    // Other work that chose the same name gets a site of its own; a later run of the first work hands its site a newer version.
     const other = await start('3'); copied(other, 2, 'bakery', 'other'); assert.equal(workspace.publishFromRun(other.id, 'put', 2, 'message:2').url, 'https://bakery-2-draken.example.com');
     const next = await start('4'); copied(next, 2, 'renamed', 'two'); assert.equal(workspace.publishFromRun(next.id, 'put', 2, 'message:1').url, 'https://bakery-draken.example.com');
-    assert.deepEqual(fs.readdirSync(sites).sort().map(name => [name, fs.readFileSync(path.join(sites, name, 'index.html'), 'utf8')]), [['bakery', 'two'], ['bakery-2', 'other']]);
+    assert.deepEqual(fs.readdirSync(waiting).sort().map(name => [name, fs.readFileSync(path.join(waiting, name, 'index.html'), 'utf8')]), [['bakery', 'two'], ['bakery-2', 'other']]);
+    assert.deepEqual(fs.readdirSync(sites), ['.waiting'], 'nothing is public until the user publishes it');
     spawned[0].emit('close', 0); await new Promise(resolve => setImmediate(resolve)); refuses([run.id, 'put', 3], 409);
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
 });

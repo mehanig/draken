@@ -25,6 +25,7 @@ import { startInbox, stopInbox } from './inbox';
 import { startSites, stopSites } from './sites/listener';
 import { answerAt } from './sites/store';
 import sitesRouter from './routes/sites';
+import { previewRouter } from './sites/preview';
 import { ORDERS_NAME, ordersRouter } from './connectors/website';
 import plansRouter from './routes/plans';
 import { startPlans, stopPlans } from './plans';
@@ -77,6 +78,7 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api/connectors/inbox-periodic', authMiddleware, inboxPeriodicRouter);
   app.use('/api', authMiddleware, syncRouter);
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found' }));
+  app.use('/site-preview', previewRouter());
   app.use(express.static(staticDir));
   app.get('*', (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
   app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
