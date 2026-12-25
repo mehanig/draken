@@ -1,11 +1,12 @@
-// A workflow for website orders (docs/sites.md): build a static site, let a person look at it, publish it.
+// A workflow for website orders (docs/sites.md): build a static site and hand it to Draken. It is public only after the
+// user has looked at it in Settings → Sites and published it there, so the workflow itself asks nobody.
 // The site is left uncommitted: the repository is shared by every order, and a committed site would be shown to the
-// next order's run. Later runs of the same Inbox thread still start with this run's files and publish to the same site.
+// next order's run. Later runs of the same Inbox thread still start with this run's files and hand new versions to the same site.
 digraph workflow {
   graph [
-    label="Build a static website from an order and publish it",
+    label="Build a static website from an order and hand it over for publishing",
     draken_applies_when="When a message orders a website to be built and published.",
-    draken_done="The report gives the address the site was published at."
+    draken_done="The report gives the address the site will have once the user publishes it."
   ]
   node [shape=box]
   start [shape=Mdiamond, label="Start"]
@@ -16,24 +17,18 @@ digraph workflow {
     prompt="Build the ordered website as static files in works/<name>/, where <name> is a short name for the site in a-z, 0-9 and hyphens. works/ must hold this one folder only, and the site needs an index.html. Use plain files, no links. If the checkout already has a site in works/, change that one and keep its folder. Do not commit or push.",
     draken_check="works/ holds one folder with an index.html, and git status shows it as uncommitted."
   ]
-  review [
-    label="Review the site",
-    prompt="A person decides whether the site may be published.",
-    draken_ask="The site is built; the report above says what is in it. May it be published?"
-  ]
   publish [
-    label="Publish the site",
-    prompt="Draken publishes the site in works/.",
+    label="Hand the site to Draken",
+    prompt="Draken takes the site in works/. The user publishes it.",
     draken_publish="works"
   ]
   report [
     label="Report",
-    prompt="Give the address the site was published at and say in two sentences what the site shows."
+    prompt="Say that the site waits for the user in Settings → Sites, give the address it will have, and say in two sentences what the site shows."
   ]
 
   start -> build
-  build -> review
-  review -> publish
+  build -> publish
   publish -> report
   report -> done
 }

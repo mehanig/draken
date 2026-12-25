@@ -149,9 +149,9 @@ test('the Factory API disables, enables and deletes: 204, 404 when the workflow 
 
 test('an existing database gets the table and the two lists on upgrade, with every workflow still enabled', () => {
   const saved = saveWrittenWorkflow(small('Old workflow'));
-  // As it was before change 6: the changes after it (the plans of change 7, the sites of change 8) are not made yet either.
+  // As it was before change 6: the changes after it (the plans of change 7, the sites of changes 8 and 9) are not made yet either.
   db.exec('DROP VIEW listed_workflow_discoveries; DROP VIEW known_workflow_discoveries; DROP TABLE workflow_states; DROP TABLE plan_work; DROP TABLE plan_items; DROP TABLE plans; DROP TABLE site_domains; DROP TABLE sites'); db.pragma('user_version=5'); closeDb(); db = getDb();
-  assert.equal(db.pragma('user_version', { simple: true }), 8);
+  assert.equal(db.pragma('user_version', { simple: true }), 9);
   for (const view of ['listed_workflow_discoveries', 'known_workflow_discoveries']) assert.deepEqual(db.prepare(`SELECT id FROM ${view}`).all().map(row => row.id), [saved.id]);
   assert.throws(() => db.prepare("INSERT INTO workflow_states VALUES (?,'removed','now')").run(saved.id), /CHECK constraint failed/);
 });

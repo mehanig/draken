@@ -3,8 +3,8 @@ import { getDb } from '../db/schema';
 import { HttpError } from '../errors';
 import type { PublicSite } from './types';
 
-/** The saved records of public websites (Settings → Sites): each site's name, the piece of work that owns it, whether it is
- * online, and its own domains. The shared address is a setting. Files are in `publish.ts`; nothing here reads them. */
+/** The saved records of public websites (Settings → Sites): each site's name, the piece of work that owns it, whether a version
+ * waits for the user, when it was published, whether it is online, and its own domains. The shared address is a setting. Files are in `publish.ts`; nothing here reads them. */
 const ADDRESS = 'sites_address';
 
 export const sitesAddress = () => (getDb().prepare('SELECT value FROM sync_settings WHERE key=?').get(ADDRESS) as { value: string } | undefined)?.value || '';
@@ -34,32 +34,39 @@ export function hostTarget(host: string): RequestHandler | string | undefined {
   const shared = nameAt(host), handler = answered.get(shared);
   if (handler) return handler;
   const name = shared || (getDb().prepare('SELECT site FROM site_domains WHERE domain=?').get(host) as { site: string } | undefined)?.site;
-  return name && getDb().prepare('SELECT 1 FROM sites WHERE name=? AND online=1').get(name) ? name : undefined;
+  return name && getDb().prepare('SELECT 1 FROM sites WHERE name=? AND online=1 AND published_at IS NOT NULL').get(name) ? name : undefined;
 }
 
-/** The site of a piece of work, made on its first publication. A new site gets a name no other site has (a taken name gets a
- * number), and keeps it: only the work that owns a site publishes to it. */
+/** The site of a piece of work, made when the work first hands a version over, and noted as having a version that waits for the
+ * user. A new site gets a name no other site has (a taken name gets a number), and keeps it: only the work that owns a site
+ * hands versions to it. */
 export function siteOfWork(owner: string, wanted: string): { name: string; url: string } {
   if (!addressEnd()) throw new HttpError(409, 'Publishing is not set up: give the sites’ address in Settings → Sites.');
   if (!siteName(wanted)) throw new HttpError(400, `${wanted} cannot be an address: use a-z, 0-9 and hyphens, at most 50 characters.`);
   const db = getDb(), now = new Date().toISOString();
   const name = db.transaction(() => {
     const own = (db.prepare('SELECT name FROM sites WHERE owner=?').get(owner) as { name: string } | undefined)?.name;
-    if (own) { db.prepare('UPDATE sites SET updated_at=? WHERE name=?').run(now, own); return own; }
+    if (own) { db.prepare('UPDATE sites SET draft_at=? WHERE name=?').run(now, own); return own; }
     let free = wanted;
     for (let n = 2; answered.has(free) || db.prepare('SELECT 1 FROM sites WHERE name=?').get(free); n++) free = `${wanted.slice(0, 45)}-${n}`;
-    db.prepare('INSERT INTO sites(name,owner,online,updated_at) VALUES (?,?,1,?)').run(free, owner, now);
+    db.prepare('INSERT INTO sites(name,owner,online,draft_at) VALUES (?,?,1,?)').run(free, owner, now);
     return free;
   })();
   return { name, url: urlOf(name) };
 }
+/** Whether a version of the site waits for the user. */
+export const waits = (name: string) => !!(getDb().prepare('SELECT draft_at FROM sites WHERE name=?').get(name) as { draft_at: string | null } | undefined)?.draft_at;
+/** The waiting version became the published one (`published`), or was discarded. */
+export function draftGone(name: string, published: boolean): void {
+  getDb().prepare(`UPDATE sites SET draft_at=NULL${published ? ',published_at=?' : ''} WHERE name=?`).run(...(published ? [new Date().toISOString()] : []), name);
+}
 
 export function listSites(): PublicSite[] {
   const domains = getDb().prepare('SELECT site,domain FROM site_domains ORDER BY domain').all() as { site: string; domain: string }[];
-  return (getDb().prepare('SELECT name,online,updated_at FROM sites ORDER BY name').all() as { name: string; online: number; updated_at: string }[])
-    .map(row => ({ name: row.name, url: urlOf(row.name), domains: domains.filter(d => d.site === row.name).map(d => d.domain), online: !!row.online, updatedAt: row.updated_at }));
+  return (getDb().prepare('SELECT name,online,draft_at,published_at FROM sites ORDER BY name').all() as { name: string; online: number; draft_at: string | null; published_at: string | null }[])
+    .map(row => ({ name: row.name, url: urlOf(row.name), domains: domains.filter(d => d.site === row.name).map(d => d.domain), waitingSince: row.draft_at, publishedAt: row.published_at, online: !!row.online }));
 }
-function existing(name: string): void {
+export function existing(name: string): void {
   if (!getDb().prepare('SELECT 1 FROM sites WHERE name=?').get(name)) throw new HttpError(404, 'There is no such site.');
 }
 export function setOnline(name: string, online: unknown): void {

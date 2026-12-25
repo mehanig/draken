@@ -45,6 +45,9 @@ export const saveFactoryRepository = (repository: Omit<FactoryRepository, 'name'
 export const sitesPage = (signal?: AbortSignal) => request<SitesPage>('/sites', 'GET', undefined, signal);
 export const saveSitesAddress = (address: string) => request<void>('/sites/address', 'PUT', { address });
 export const setSiteOnline = (name: string, online: boolean) => request<void>(`/sites/${name}`, 'PUT', { online });
+export const publishSite = (name: string) => request<void>(`/sites/${name}/publish`, 'POST');
+export const discardSiteVersion = (name: string) => request<void>(`/sites/${name}/discard`, 'POST');
+export const sitePreview = (name: string) => request<{ path: string }>(`/sites/${name}/preview`, 'POST');
 export const deleteSite = (name: string) => request<void>(`/sites/${name}`, 'DELETE');
 export const addSiteDomain = (name: string, domain: string) => request<void>(`/sites/${name}/domains`, 'POST', { domain });
 export const removeSiteDomain = (name: string, domain: string) => request<void>(`/sites/${name}/domains/${encodeURIComponent(domain)}`, 'DELETE');

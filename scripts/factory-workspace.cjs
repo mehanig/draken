@@ -124,7 +124,7 @@ async function main(){
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:text}));fs.renameSync(file+'.tmp',file);
  };
  // A publish block: the folder its workflow names is copied out of the container as it is, links staying links, and the Draken server
- // publishes the website in it. Nothing in the container can change the copy.
+ // keeps the website in it until the user publishes it. Nothing in the container can change the copy.
  const publish=async event=>{
   const block=authorization.brief.graph.blocks.find(b=>b.id===event.block&&b.publish),file=path.join(agentDirectory,`script-${event.id}.json`);
   if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file)||!authorization.brief.allow.includes(block.id))return;
@@ -136,7 +136,7 @@ async function main(){
    const response=await fetch(new URL(`/api/factory/workspaces/${path.basename(path.dirname(output))}/publications`,authorization.origin),{method:'POST',signal:controller.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DRAKEN_FACTORY_TOKEN},
     body:JSON.stringify({block:event.block,visit:event.id})});
    const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||`The server answered ${response.status}.`);
-   text=`Published at ${body.url}`;
+   text=`Draken has the site. It is not public yet: the user looks at it in Settings → Sites and publishes it there. Its address will be ${body.url}`;
   }catch(error){if(controller.signal.aborted)return;code=1;text=error.message;}
   record({type:'publish-result',block:event.block,code,detail:text});
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:text}));fs.renameSync(file+'.tmp',file);

@@ -1,6 +1,6 @@
 # Public sites
 
-Draken can serve websites to the public, each at its own address or domain. A site is a folder of static files that a Factory run published. Sites are a feature of their own (`src/sites/`): Factory only hands over a folder to publish, and the Website connector only takes orders on the same listener.
+Draken can serve websites to the public, each at its own address or domain. A site is a folder of static files that a Factory run built and that you published. Sites are a feature of their own (`src/sites/`): Factory only hands over a folder to publish, and the Website connector only takes orders on the same listener.
 
 ## Set up
 
@@ -10,7 +10,7 @@ Draken can serve websites to the public, each at its own address or domain. A si
 
 `DRAKEN_SITES_DIR` optionally names the folder for the sites' files; otherwise it is `sites/` in the data directory.
 
-Settings → Sites lists every site. There a site gets domains of its own (`cafe.com`), is taken down (nothing is shown; files and domains are kept), put online again, or deleted with its files.
+Settings → Sites lists every site. There you look at a site and publish it, give it domains of its own (`cafe.com`), take it down (nothing is shown; files and domains are kept), put it online again, or delete it with its files.
 
 ### Cloudflare Tunnel
 
@@ -20,9 +20,16 @@ A tunnel only routes host names of zones in your own Cloudflare account. A site'
 
 ## Publishing
 
-A workflow written by hand publishes with a publish block (`draken_publish="works"`, see `docs/factory-plan.md` and `docs/workflows/site-order.dot`). The folder it names must hold exactly one folder, the site, with an `index.html`. The site's folder name becomes the site's name: `a-z`, `0-9` and hyphens, at most 50 characters. A name that another site has gets a number (`cafe-2`).
+Nothing a run built is public until you publish it.
 
-A site belongs to the piece of work that first published it: an Inbox thread, or a run started outside the Inbox. Later runs of the same thread replace that site's files. No other work can publish to it.
+1. **A run hands a site over** at a publish block of a workflow written by hand (`draken_publish="works"`, see `docs/factory-plan.md` and `docs/workflows/site-order.dot`). The folder it names must hold exactly one folder, the site, with an `index.html`. The site's folder name becomes the site's name: `a-z`, `0-9` and hyphens, at most 50 characters. A name that another site has gets a number (`cafe-2`).
+2. **The version waits.** Settings → Sites shows the site as "Waits for you". The public sees nothing of it.
+3. **You look at it** with "Look at it". It opens in a new tab at an address of Draken with a random key, good for an hour. The browser is told to treat the page as a foreign one, so the site's scripts cannot read your sign-in or use Draken as you.
+4. **You press Publish.** The version becomes public at the site's addresses.
+
+A later version of a published site waits the same way: the public keeps seeing the published one until you publish the new one, or you discard it.
+
+A site belongs to the piece of work that first handed it over: an Inbox thread, or a run started outside the Inbox. Later runs of the same thread hand new versions to that site. No other work can.
 
 ## Sites of different people
 
@@ -30,9 +37,9 @@ Sites may be ordered by people who do not trust each other. This is what keeps t
 
 - **Files are static.** Nothing in a site runs on this machine, so a site's content cannot read another site's files. The listener chooses the folder from the host name alone, and a site with a link or special file is refused when it is published. This is why sites do not run in containers of their own; a site with its own server code would need one, and Draken does not serve such sites.
 - **Each site is its own host**, so a browser keeps their pages and storage apart. But every site under the shared address can set cookies for the parent domain (`example.com`), which the other sites and anything else on that domain receive. Use a domain for the shared address that hosts nothing with a sign-in, or give sites their own domains.
-- **Only the owning work publishes to a site.** After a site is deleted its name is free, and the work that owned it would get a new site.
+- **Only the owning work hands versions to a site.** After a site is deleted its name is free, and the work that owned it would get a new site.
 - **Builds share the repository.** Each run has its own container, but every order is built in the same repository. A workflow that commits a site's sources there shows them to the next order's run. The example workflow leaves the site uncommitted; later runs of the same thread still get it.
-- **Nobody looks at a site before it is public** unless the workflow asks. Approving an order approves its text, not what was built from it. Put a question block before the publish block, as the example does.
+- **A run can put what its container holds into a site**: the repository, its credentials file, the model sign-in. Text in an order can talk a model into that. This is why you look at every version before it is public; look at the page's source too when an order was odd. Build orders in a repository with no credentials file and nothing private, because a run with network access can also send such things elsewhere without any site.
 
 ## Website orders
 
