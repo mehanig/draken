@@ -5,13 +5,15 @@ import { receive } from '../inbox';
 import { getAuthConfig } from '../auth/middleware';
 import { WEBSITE_CONNECTOR } from './index';
 
+/** The site name at the shared address of public sites (Settings → Sites) where orders are sent. */
+export const ORDERS_NAME = 'orders';
 /** website: an order from the form of the website named by DRAKEN_ORDERS_ORIGIN becomes an Inbox message that waits for the user's
  * approval. Anyone can send one, so the task is written here and the visitor's words are given in it as a quotation. */
 const LIMITS = { name: 60, wish: 900, contact: 200 };
 /** Orders taken in an hour: from one address, and in all. Counted while the server runs. */
 const HOUR = 3_600_000, PER_VISITOR = 5, ALL = 30;
 
-export function orderMessage({ name, wish, contact }: Record<keyof typeof LIMITS, string>): { title: string; request: string } {
+function orderMessage({ name, wish, contact }: Record<keyof typeof LIMITS, string>): { title: string; request: string } {
   const line = (value: string) => value.replace(/\s+/g, ' ');
   const order = `Name: ${line(name) || 'not given'}\nWhat it should do: ${wish}\nContact: ${line(contact)}`;
   return { title: `Order: ${line(name) || line(wish).slice(0, 60)}`,

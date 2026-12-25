@@ -41,6 +41,7 @@ const MIGRATIONS: ((database: Database.Database) => void)[] = [
   repositoryWorktrees,
   workflowStates,
   plans,
+  sites,
 ];
 
 /** Returns the changes it made to a database that already held data, so the caller can give freed space back to the disk. */
@@ -328,6 +329,15 @@ function plans(database: Database.Database): void {
     CREATE TABLE plan_work (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL REFERENCES plans(id),
       kind TEXT NOT NULL CHECK(kind IN ('search','research','check')), item_key TEXT, run_id TEXT, usage_json TEXT, note TEXT, created_at TEXT NOT NULL);
     CREATE INDEX plan_work_plan ON plan_work(plan_id,id);
+  `);
+}
+
+/** 8: public websites (`src/sites/`). A site belongs to the piece of work that first published it (`owner`): an Inbox message, or
+ * a run started outside the Inbox. Only that work publishes to it. Its files are a folder of its name, not in the database. */
+function sites(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE sites (name TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE, online INTEGER NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE site_domains (domain TEXT PRIMARY KEY, site TEXT NOT NULL REFERENCES sites(name));
   `);
 }
 

@@ -94,16 +94,9 @@ Only the paths of the two files are saved; their contents are read by Docker whe
 
 The `.draken/environment.json` file remains required on the selected commit. Missing tools or credentials are specific prerequisites to report, not unsupported Factory action types. No automatic image inference or credential discovery occurs. The execution scripts and the pinned Pi manifest are included in the package file list; execution still requires the above configuration.
 
-## Public websites and orders
+## Public sites
 
-A workflow with a publish block can put a website online. Set these for the server and restart it:
-
-- `DRAKEN_SITES_PORT`: port of the public listener, for example 40380. It listens on 127.0.0.1 and serves published sites and orders only. Unset means off.
-- `DRAKEN_SITES_ADDRESS`: the address of a site, with `*` for its name. With `*-draken.example.com` the site `cafe` is at `cafe-draken.example.com`, and the listener answers no name without `-draken`.
-- `DRAKEN_SITES_DIR`: optional folder for the sites; otherwise `sites/` in the data directory. One folder is one site. Delete a folder to take its site down.
-- `DRAKEN_ORDERS_ORIGIN`: optional website, such as `https://example.com`, whose form may send orders: a `POST` to the site name `orders`, such as `https://orders-draken.example.com/`, with JSON `name`, `wish` and `contact`. An order is an Inbox message that waits for Approve.
-
-With Cloudflare Tunnel on the same machine, add the public hostname `*.example.com` to `http://127.0.0.1:<DRAKEN_SITES_PORT>`. A wildcard stands for a whole label, so Cloudflare cannot match `*-draken` itself; Draken answers 404 to every other name. A name with a DNS record of its own keeps that record, now or later. If the dashboard makes no DNS record for the wildcard, add a proxied CNAME `*` to `<tunnel id>.cfargotunnel.com`. **Never point a public hostname at `DRAKEN_PORT`.** Cloudflare's free certificate covers `*.example.com` but not `*.works.example.com`; that needs its Advanced Certificate Manager.
+Publish blocks need public sites turned on, and website orders are taken on the same listener: see [`sites.md`](sites.md).
 
 ## Results and ownership
 

@@ -17,3 +17,6 @@
 .repository-form { display: grid; gap: 12px; }
 .repository-form label { display: grid; gap: 4px; font-weight: 700; }
 .repository-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.repository-form form { display: grid; gap: 12px; }
+.site-domains { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.site-domains li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }

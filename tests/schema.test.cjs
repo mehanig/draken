@@ -42,10 +42,10 @@ test('a sync item is saved once however many syncs include it, reads back exactl
     const before = [[first, 'a', item('a', 'E1')], [first, 'b', item('b', 'E2')], [second, 'b', item('b', 'E1')], [second, 'a', item('a', 'E2')], [second, 'c', item('c')],
       [third, 'a', item('a', 'E7')], [third, 'b', item('b', 'E8', { agent: 'codex' })], [third, 'c', item('c')]];
     for (const row of before) db.prepare('INSERT INTO sync_items VALUES (?,?,?)').run(...row);
-    // The database is as it was after change 3: the later changes (this one, the worktree folders of change 5, the workflow states of change 6 and the plans of change 7) are not made yet.
-    db.exec('DROP TABLE repository_worktrees; DROP VIEW listed_workflow_discoveries; DROP VIEW known_workflow_discoveries; DROP TABLE workflow_states; DROP TABLE plan_work; DROP TABLE plan_items; DROP TABLE plans');
+    // The database is as it was after change 3: the later changes (this one, the worktree folders of change 5, the workflow states of change 6, the plans of change 7 and the sites of change 8) are not made yet.
+    db.exec('DROP TABLE repository_worktrees; DROP VIEW listed_workflow_discoveries; DROP VIEW known_workflow_discoveries; DROP TABLE workflow_states; DROP TABLE plan_work; DROP TABLE plan_items; DROP TABLE plans; DROP TABLE site_domains; DROP TABLE sites');
     db.pragma('user_version=3'); const made = initSchema(db);
-    assert.equal(made.length, 4, 'the caller is told which changes were made to existing data'); assert.equal(db.pragma('user_version', { simple: true }), 7);
+    assert.equal(made.length, 5, 'the caller is told which changes were made to existing data'); assert.equal(db.pragma('user_version', { simple: true }), 8);
     assert.deepEqual(db.prepare('PRAGMA table_info(repository_worktrees)').all().map(column => column.name), ['folder', 'repository']);
     assert.deepEqual(rows().map(row => [row.sync_id, row.event_key, row.evidence_json]), before, 'every saved item reads back exactly, in the order it was saved');
     assert.equal(count('sync_item_links'), 8); assert.equal(count('saved_evidence'), 4, 'a, b, b as another agent saw it, and c: each once');

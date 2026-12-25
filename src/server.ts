@@ -23,6 +23,9 @@ import inboxPeriodicRouter, { startPeriodic, stopPeriodic } from './connectors/i
 import githubRouter, { startGithub, stopGithub } from './connectors/github';
 import { startInbox, stopInbox } from './inbox';
 import { startSites, stopSites } from './sites/listener';
+import { answerAt } from './sites/store';
+import sitesRouter from './routes/sites';
+import { ORDERS_NAME, ordersRouter } from './connectors/website';
 import plansRouter from './routes/plans';
 import { startPlans, stopPlans } from './plans';
 import { stopWorkspaces, recordPastRunRevisions } from './factory/workspace';
@@ -66,6 +69,7 @@ export function createApp(options: { staticDir?: string; instanceId?: string } =
   app.use('/api/factory', authMiddleware, factoryRouter);
   app.use('/api/inbox', authMiddleware, inboxRouter);
   app.use('/api/plans', authMiddleware, plansRouter);
+  app.use('/api/sites', authMiddleware, sitesRouter);
   app.get('/api/connectors', authMiddleware, (_req, res) => res.json(connectorSettings()));
   app.use('/api/connectors/inbox-manual', authMiddleware, inboxManualRouter);
   app.use('/api/connectors/github', authMiddleware, githubRouter);
@@ -122,7 +126,7 @@ export function startServer(trayOwned = false, options: { historyDays?: number |
       if (tls) console.log(`Draken voice page: ${display.map(host => `https://${host}:${httpsPort}`).join(', ')}`);
       console.log((trayOwned ? 'Managed by Draken tray. Use its menu to stop the server; closing the browser does not.\n' : 'Keep this terminal open. Ctrl+C stops the server; closing the browser does not.\n') + 'First use / missing pi: draken setup → draken login (inside pi, type /login, then /quit).\nAlready have pi? Keep your configured installation; draken doctor checks summary setup.\nVoice: draken voice setup → draken voice login (separate ChatGPT sign-in).\nUse the same server user and environment for these commands. Select history in Settings → Agents & sessions, then Sync with Draken.\nCheck server connectivity with draken status. No startup login, model download, provider call or microphone capture is performed.');
       startBackgroundIndexing();
-      void startInbox().then(() => { startPeriodic(); startGithub(); startPlans(); startSites(); }).catch(error => logFailure('Inbox could not resume', {}, error));
+      void startInbox().then(() => { startPeriodic(); startGithub(); startPlans(); answerAt(ORDERS_NAME, ordersRouter()); startSites(); }).catch(error => logFailure('Inbox could not resume', {}, error));
     } catch (error) { console.error(error instanceof Error ? error.message : 'Draken startup failed'); shutdown(1); }
   };
   const secureServers = tls ? hosts.map(host => https.createServer(tls, app).listen(httpsPort, host, bound)) : [];

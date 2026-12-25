@@ -67,6 +67,12 @@ export function callFromRun(runId: string, blockId: string, visit: number, input
     }
   });
 }
+/** The piece of work a run belongs to: the Inbox message whose thread it is in, or the run itself when it was started outside the
+ * Inbox. A site that a run publishes belongs to this, so later runs of the same thread publish to the same site. */
+export function workOfRun(runId: string): string {
+  const first = firstRun(runId), thread = threadOf(first);
+  return thread && thread.connector !== RUN_CONNECTOR ? `message:${thread.id}` : `run:${first}`;
+}
 /** The person's answer to the question a run waits at: approved lets the run go on and gives it the note; rejected stops it.
  * For a message that waits for approval, approved makes its request the person's own and picks it up; rejected declines it. */
 export function answer(id: number, approved: boolean, note: string): void {

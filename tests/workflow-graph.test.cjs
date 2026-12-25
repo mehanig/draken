@@ -78,6 +78,9 @@ test('a publish block is written to the file and read back; it is always an outs
  assert.deepEqual(parseGraphDot(renderGraphDot(graph,{label:'Site',workflowId:'abc'})).blocks,graph.blocks);
  for(const wrong of ['draken_publish=""','draken_publish="../x"','draken_publish="a/b"','draken_publish="works", draken_ask="May I?"','draken_publish="works", draken_script="a.mjs"'])assert.throws(()=>parseGraphDot(file(wrong)),/block put draken_publish must name a folder/,wrong);
  assert.throws(()=>parseGraphDot(file('draken_publish="works"','put -> build [draken_optional=true, draken_when="Again"]')),/publish block put cannot have optional arrows out/);
+ // The example for website orders asks a person before it publishes.
+ const order=require('../dist/workflow-learning').parseWrittenWorkflow(require('node:fs').readFileSync(require('node:path').join(__dirname,'../docs/workflows/site-order.dot'),'utf8'));
+ assert.deepEqual(order.blocks.map(b=>[b.id,!!b.ask,b.publish,b.external]),[['build',false,undefined,false],['review',true,undefined,false],['publish',false,'works',true],['report',false,undefined,false]]);assert.deepEqual(order.mainPath,['build','review','publish','report']);
 });
 test('a question block is written to the file and read back; it stands alone, has one arrow out, and a repository update keeps it',()=>{
  const b=(id,extra={})=>({id,label:id,instruction:id+'.',external:false,...extra}),e=(from,to,kind='main',when='')=>({from,to,kind,when});

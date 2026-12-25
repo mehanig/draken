@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { HttpError } from '../errors';
-import { callFromRun } from '../inbox';
+import { callFromRun, workOfRun } from '../inbox';
 import { route, connected } from './http';
 import { readFactory } from '../factory/service';
 import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, publishFromRun, workspaceLog, runScript, removeRepository } from '../factory/workspace';
@@ -40,7 +40,7 @@ router.post('/workspaces/:id/calls', route((req, res) => {
 router.post('/workspaces/:id/publications', route((req, res) => {
   const body = req.body as { block?: unknown; visit?: unknown } | null;
   if (!body || typeof body.block !== 'string' || !Number.isInteger(body.visit)) throw new HttpError(400, 'A publish block and the visit number are required.');
-  res.status(201).json(publishFromRun(String(req.params.id), body.block, body.visit as number));
+  res.status(201).json(publishFromRun(String(req.params.id), body.block, body.visit as number, workOfRun(String(req.params.id))));
 }));
 router.post('/workspaces/:id/cancel', route((req, res) => { cancelWorkspace(String(req.params.id)); res.status(204).end(); }));
 router.get('/', route((req, res) => connected(res, async signal => {

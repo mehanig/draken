@@ -3,6 +3,7 @@ import { PERIODIC_CONNECTOR, activePeriodicCount } from './periodic-store';
 import { GITHUB_CONNECTOR, githubSettings } from './github-store';
 
 import { config } from '../config';
+import { sitesAddress } from '../sites/store';
 
 export const WEBSITE_CONNECTOR = 'website';
 export const WORKFLOW_CONNECTOR = 'inboxWorkflow';
@@ -53,5 +54,5 @@ const CONNECTORS: ConnectorSettings[] = [{
 export const connectorName = (id: string) => CONNECTORS.find(connector => connector.id === id)?.name || id;
 export const connectorSettings = (): ConnectorSettings[] => CONNECTORS.map(connector => connector.id === PERIODIC_CONNECTOR
   ? { ...connector, settings: [{ label: 'Repeating now', value: String(activePeriodicCount()) }] }
-  : connector.id === WEBSITE_CONNECTOR ? { ...connector, settings: [{ label: 'Takes orders from', value: config.sitesPort && config.sitesAddress && config.ordersOrigin || 'Off: set DRAKEN_SITES_PORT, DRAKEN_SITES_ADDRESS and DRAKEN_ORDERS_ORIGIN.' }] }
+  : connector.id === WEBSITE_CONNECTOR ? { ...connector, settings: [{ label: 'Takes orders from', value: config.sitesPort && sitesAddress() && config.ordersOrigin || 'Off: turn on public sites in Settings → Sites and set DRAKEN_ORDERS_ORIGIN.' }] }
   : connector.id === GITHUB_CONNECTOR ? { ...connector, ...githubSettings() } : connector);
