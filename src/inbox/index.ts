@@ -6,7 +6,7 @@ import { getDb } from '../db/schema';
 import { cleanText } from '../sync/normalize';
 import { RUN_CONNECTOR } from '../connectors';
 import type { IncomingMessage } from '../connectors/types';
-import { ACTIVE, addEvent, insertMessage, item, listMessages, pendingAsk, readEvents, readMessage, setStatus, summary, type MessageRow } from './store';
+import { ACTIVE, addEvent, awaitsApproval, insertForApproval, insertMessage, item, listMessages, pendingAsk, readEvents, readMessage, setStatus, summary, type MessageRow } from './store';
 import { cancel, pickUp, startInbox, stopInbox } from './pickup';
 import type { InboxThread } from './types';
 import { planOfMessage } from '../plans/store';
@@ -14,10 +14,11 @@ import { planOfMessage } from '../plans/store';
 export { listMessages, summary, cancel, startInbox, stopInbox };
 const RETRY = ['needs_workflow', 'cannot_start', 'interrupted', 'failed'];
 
-/** The one way connectors deliver work. A repeated delivery returns the existing message and starts nothing new. */
+/** The one way connectors deliver work. A repeated delivery returns the existing message and starts nothing new.
+ * A message that needs approval waits in its thread; picking it up is the person's answer there. */
 export function receive(message: IncomingMessage, onCreated?: () => void): number {
-  const { id, created } = insertMessage(message);
-  if (created) { onCreated?.(); pickUp(id); }
+  const { id, created } = message.needsApproval ? insertForApproval(message, 'Start this work? It was sent from outside. Nothing has been done with it yet.') : insertMessage(message);
+  if (created) { onCreated?.(); if (!message.needsApproval) pickUp(id); }
   return id;
 }
 function existing(id: number) {
@@ -29,6 +30,7 @@ export function reply(id: number, text: string): void {
   const message = existing(id);
   if (ACTIVE.includes(message.status)) throw new HttpError(409, 'Factory is working on this message. Cancel it first to change the request.');
   if (pendingAsk(message)) throw new HttpError(409, 'A run is waiting for your answer here. Approve or reject it.');
+  if (awaitsApproval(message)) throw new HttpError(409, 'This message waits for your approval. Approve or reject it.');
   addEvent(id, 'user', 'reply', text); pickUp(id);
 }
 const threadOf = (runId: string) => getDb().prepare('SELECT * FROM inbox_messages WHERE run_id=?').get(runId) as MessageRow | undefined;
@@ -65,9 +67,22 @@ export function callFromRun(runId: string, blockId: string, visit: number, input
     }
   });
 }
-/** The person's answer to the question a run waits at: approved lets the run go on and gives it the note; rejected stops it. */
+/** The piece of work a run belongs to: the Inbox message whose thread it is in, or the run itself when it was started outside the
+ * Inbox. A site that a run publishes belongs to this, so later runs of the same thread publish to the same site. */
+export function workOfRun(runId: string): string {
+  const first = firstRun(runId), thread = threadOf(first);
+  return thread && thread.connector !== RUN_CONNECTOR ? `message:${thread.id}` : `run:${first}`;
+}
+/** The person's answer to the question a run waits at: approved lets the run go on and gives it the note; rejected stops it.
+ * For a message that waits for approval, approved makes its request the person's own and picks it up; rejected declines it. */
 export function answer(id: number, approved: boolean, note: string): void {
-  const ask = pendingAsk(existing(id));
+  const message = existing(id);
+  if (awaitsApproval(message)) {
+    addEvent(id, 'user', 'reply', approved ? `Approved. Start the work this message asks for.${note ? ` ${note}` : ''}` : `Rejected${note ? `: ${note}` : '.'}`, { approved });
+    if (approved) pickUp(id); else setStatus(id, 'declined');
+    return;
+  }
+  const ask = pendingAsk(message);
   if (!ask) throw new HttpError(409, 'No run is waiting for an answer in this thread.');
   answerRunQuestion(ask.runId, ask.visit, approved, note);
   addEvent(id, 'user', 'reply', `${approved ? 'Approved' : 'Rejected'}${note ? `: ${note}` : '.'}`, { runId: ask.runId, approved });
@@ -85,5 +100,5 @@ export async function readThread(id: number): Promise<InboxThread> {
   const waitingFor = page ? { places: page.parallelRuns, runs: await Promise.all(active.map(async r => ({ id: r.id, workflowName: (await readRun(r.id).catch(() => null))?.workflowName || 'another workflow' }))) } : null;
   const ask = pendingAsk(message);
   const plan = planOfMessage(id);
-  return { ...item(message), request: message.request, context: message.context, events: readEvents(id), runId: message.run_id, waitingFor, plan: plan ? { id: plan.plan, key: plan.key } : null, ask: ask && { label: ask.label } };
+  return { ...item(message), request: message.request, context: message.context, events: readEvents(id), runId: message.run_id, waitingFor, plan: plan ? { id: plan.plan, key: plan.key } : null, ask: ask ? { label: ask.label } : awaitsApproval(message) ? { label: 'Start this work' } : null };
 }

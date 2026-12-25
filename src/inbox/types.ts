@@ -40,6 +40,8 @@ export interface InboxEvent {
     continueFrom?: string;
     /** On a question from a run (`runId`): the question block that waits for an answer, and which visit of it. On the reply to it: what was decided. */
     ask?: { block: string; label: string; visit: number }; approved?: boolean;
+    /** On the question of a message that starts nothing until the user approves it. */
+    beforeStart?: boolean;
     /** On an entry about a run that the message's run started in another repository at a call block (`runId`): the message's run.
      * Such a run's `queued`, `started`, `finished` and `failed` entries say what happened to it; the thread's state follows the message's run. */
     firstRun?: string };
@@ -49,7 +51,7 @@ export type InboxThread = InboxItem & { request: string; events: InboxEvent[];
   context: string | null;
   /** The message's latest run; the page shows it as the Runs tab does. */
   runId: string | null;
-  /** Set while a going run waits at a question block: the thread is answered with Approve or Reject, not with a reply. */
+  /** Set while a going run waits at a question block, or while the message waits for approval before any work: the thread is answered with Approve or Reject, not with a reply. */
   ask: { label: string } | null;
   /** Set when the message does an item of a plan. */
   plan: { id: number; key: string } | null;

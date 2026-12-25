@@ -10,6 +10,8 @@ export interface IncomingMessage {
   context?: string;
   /** The folder of the repository the work is for, when the connector knows it. Only that repository's workflows are offered. */
   repository?: string;
+  /** The text may come from someone other than the user: nothing is done, and no model is asked, until the user approves the message in its thread. */
+  needsApproval?: boolean;
 }
 
 /** Public configuration summary. Never include credentials or message content. */

@@ -295,6 +295,17 @@ test('a question block asks a person, not the model: the run waits for the answe
  assert.match(rejected.summary,/^Rejected at "Confirm the release"\. Rejected by a person\. They wrote: Not before Monday\./);
  assert.deepEqual(rejected.path.map(step=>[step.block,step.status,step.next]),[['look','success','follow_up'],['follow_up','fail','stop']]);
 }));
+test('a publish block is done by Draken: the run asks for it only when allowed, gives the address to the next block and stops when publishing fails',async()=>inTemp(async dir=>{
+ const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
+ const draken=(directory,answer)=>event=>{if(event.type!=='publish-request')return;seen.push([event.id,event.block]);fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(answer));};
+ const done=await run(dir,'done',{graph:graphs.withPublish(),allow:['follow_up'],record:draken(path.join(dir,'done'),{code:0,output:'Published at https://bakery-draken.example.com'})});
+ assert.equal(done.status,'completed');assert.deepEqual(seen,[[2,'follow_up']]);
+ const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.match(prompts[0],/"label":"Publish the site","runBy":"Draken, not you"/);
+ assert.match(prompts[1],/The block "Publish the site" was done by Draken, not by you: Published at https:\/\/bakery-draken\.example\.com/);
+ const failed=await run(dir,'failed',{graph:graphs.withPublish(),allow:['follow_up'],record:draken(path.join(dir,'failed'),{code:1,output:'The site has no index.html.'})});
+ assert.equal(failed.status,'blocked');assert.match(failed.summary,/^"Publish the site" could not publish\. The site has no index\.html\./);
+ seen.length=0;await run(dir,'refused',{graph:graphs.withPublish(),allow:[],record:draken(path.join(dir,'refused'),{code:0,output:''})});assert.deepEqual(seen,[],'not allowed: nothing is published');
+}));
 test('a request the provider refuses as overloaded is sent again and the run goes on; the refused call is counted and costs nothing',async()=>inTemp(async dir=>{
  const overloaded='Our servers are currently overloaded. Please try again later.',events=[];
  process.env.FIXTURE_REFUSALS=JSON.stringify({1:{error:overloaded},3:{error:overloaded},4:{error:overloaded}});

@@ -31,6 +31,14 @@ export function insertMessage(message: IncomingMessage, run?: { id: string; work
   if (result.changes) return { id: Number(result.lastInsertRowid), created: true };
   return { id: (db.prepare('SELECT id FROM inbox_messages WHERE connector=? AND source_ref=?').get(message.connector, message.sourceRef) as { id: number }).id, created: false };
 }
+/** A message that waits for approval gets its question in the same transaction, so it is never found without it. */
+export function insertForApproval(message: IncomingMessage, question: string): { id: number; created: boolean } {
+  return getDb().transaction(() => {
+    const inserted = insertMessage(message);
+    if (inserted.created) { addEvent(inserted.id, 'factory', 'question', question, { beforeStart: true }); setStatus(inserted.id, 'needs_reply'); }
+    return inserted;
+  })();
+}
 export const readMessage = (id: number) => getDb().prepare('SELECT * FROM inbox_messages WHERE id=?').get(id) as MessageRow | undefined;
 export function setStatus(id: number, status: InboxStatus, extra: { workflow_id?: string; workflow_name?: string; run_id?: string } = {}): void {
   getDb().prepare(`UPDATE inbox_messages SET status=?,updated_at=?,workflow_id=COALESCE(?,workflow_id),workflow_name=COALESCE(?,workflow_name),run_id=COALESCE(?,run_id) WHERE id=?`)
@@ -45,11 +53,18 @@ export function readEvents(messageId: number): InboxEvent[] {
     id: row.id, author: row.author, kind: row.kind, text: row.text, data: JSON.parse(row.data_json), createdAt: row.created_at,
     costUsd: row.usage_json ? recordedCost(JSON.parse(row.usage_json)).usd : null }));
 }
+/** What is recorded with the thread's latest entry when that is a question the person has not answered; otherwise empty. */
+function openQuestion(message: MessageRow): InboxEvent['data'] {
+  if (message.status !== 'needs_reply') return {};
+  const last = getDb().prepare('SELECT kind,data_json FROM inbox_events WHERE message_id=? ORDER BY id DESC LIMIT 1').get(message.id) as Pick<EventRow, 'kind' | 'data_json'> | undefined;
+  return last?.kind === 'question' ? JSON.parse(last.data_json) : {};
+}
+/** The message waits for the person's approval before any work. */
+export const awaitsApproval = (message: MessageRow) => !!openQuestion(message).beforeStart;
 /** The question a going run of this message waits at: the thread needs the person, and its latest entry is that run's question. */
 export function pendingAsk(message: MessageRow): { runId: string; block: string; label: string; visit: number } | null {
-  if (message.status !== 'needs_reply' || !message.run_id) return null;
-  const last = getDb().prepare('SELECT kind,data_json FROM inbox_events WHERE message_id=? ORDER BY id DESC LIMIT 1').get(message.id) as Pick<EventRow, 'kind' | 'data_json'> | undefined;
-  const data: InboxEvent['data'] = last?.kind === 'question' ? JSON.parse(last.data_json) : {};
+  if (!message.run_id) return null;
+  const data = openQuestion(message);
   // The run that asks is the message's run, or a run that it started at a call block (`firstRun` then names the message's run).
   return data.ask && data.runId && (data.firstRun || data.runId) === message.run_id ? { runId: data.runId, ...data.ask } : null;
 }

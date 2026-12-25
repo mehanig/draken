@@ -406,6 +406,7 @@ Live speech supplies received audio energy, not exact word or mouth timing. The 
 | Factory page, graph drawing and Run form | [`client/src/pages/Factory.tsx`](client/src/pages/Factory.tsx), [`WorkflowGraphDrawing.tsx`](client/src/components/WorkflowGraphDrawing.tsx), [`FactoryWorkspace.tsx`](client/src/components/FactoryWorkspace.tsx) |
 | Starting a run, its files and history | [`src/factory/workspace.ts`](src/factory/workspace.ts); from chat or voice [`start-from-chat.ts`](src/factory/start-from-chat.ts); choosing the workflow (chat and Inbox) [`select-workflow.ts`](src/factory/select-workflow.ts) |
 | Inbox: messages, pickup, queue and threads | [`src/inbox/`](src/inbox/), page [`client/src/pages/Inbox.tsx`](client/src/pages/Inbox.tsx), shared run view [`RunView.tsx`](client/src/components/RunView.tsx) |
+| Public sites: their listener, records and Settings tab | [`src/sites/`](src/sites/), [`client/src/components/Sites.tsx`](client/src/components/Sites.tsx), [`docs/sites.md`](docs/sites.md); orders from a website's form [`src/connectors/website.ts`](src/connectors/website.ts) |
 | Workflows written by hand | [`src/factory/written-workflow.ts`](src/factory/written-workflow.ts), examples in [`docs/workflows/`](docs/workflows/) |
 | Connectors that send messages to the Inbox | [`src/connectors/`](src/connectors/) (`inboxManual`, the New message form; `inboxPeriodic`, the same form set to repeat) |
 | The run itself: images, container, model login, skills | [`scripts/factory-workspace.cjs`](scripts/factory-workspace.cjs), [`host-pi.cjs`](scripts/factory-workspace/host-pi.cjs) |
@@ -471,7 +472,7 @@ queued ──when no run is active──> Factory run ──result──> the me
 ```
 
 - **Connectors only deliver.** Each lives in `src/connectors/`, calls `receive()` and records its name on the message. The same connector item never makes a second message.
-- **Every message is picked up automatically.** Adding a connector is the user's decision to let its messages start work. Selection can still ask, decline, or say that no workflow fits or Factory is not set up; each has its own status.
+- **Every message is picked up automatically.** Adding a connector is the user's decision to let its messages start work. A message the connector marks as needing approval (a website order) waits for Approve in its thread first. Selection can still ask, decline, or say that no workflow fits or Factory is not set up; each has its own status.
 - **Several runs at the same time** (Execution settings, 12 unless changed). Chosen work beyond that waits in order and starts automatically when a place frees. The run gets a sign-in token for the sender at launch.
 - **The thread is the record:** questions and replies, the chosen workflow and its cost, the run (the same view as the Runs tab) and its result. The list and topbar count read the database only.
 - **After a restart** a cut-off selection waits for Retry (paid work is not replayed), ended runs are recorded and the queue continues.

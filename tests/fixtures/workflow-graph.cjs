@@ -13,6 +13,8 @@ module.exports={
  // look (model) > follow_up (sends an Inbox message) > report (model)
  withStart:()=>({start:'look',tasks:0,mainPath:['look','follow_up','report'],blocks:[block('look','Look'),{...block('follow_up','Start the release',true),start:'Release the new version.'},block('report','Report')],
   edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
+ // look (model) > follow_up (Draken publishes a folder) > report (model)
+ withPublish:()=>{const graph=module.exports.withAsk(),{ask,...rest}=graph.blocks[1];graph.blocks[1]={...rest,label:'Publish the site',external:true,publish:'works'};return graph;},
  withAsk:()=>({start:'look',tasks:0,mainPath:['look','follow_up','report'],blocks:[block('look','Look'),{...block('follow_up','Confirm the release'),ask:'May the new version be released?'},block('report','Report')],
   edges:[edge('look','follow_up'),edge('follow_up','report'),edge('report','done')]}),
  // look (model) > release (a run of another workflow in another repository) > report (model); `retry` adds an arrow for a run that did not succeed

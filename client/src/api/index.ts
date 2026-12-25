@@ -6,6 +6,7 @@ import type { HistoryPage, HistoryProgress, HistoryQuery, HistoryResults } from 
 
 import { authorizationHeaders, clearSession } from '../auth/session';
 import type { FactoryPage } from '../../../src/factory/types';
+import type { SitesPage } from '../../../src/sites/types';
 import type { WorkspacePage, WorkspaceRun, RunsPage, RunDetail, FactoryRepository } from '../../../src/factory/workspace-types';
 import type { InboxFilter, InboxPage, InboxSummary, InboxThread, PeriodicSchedule } from '../../../src/inbox/types';
 
@@ -41,6 +42,12 @@ export const setWorkflowState = (id: string, action: 'disable' | 'enable' | 'del
 export const addWrittenWorkflow = (dot: string, scripts: Record<string, string>, repository?: string) => request<{ id: string; created: boolean; file: string }>('/factory/workflows', 'POST', { dot, scripts, repository });
 export const factoryRepositories = (signal?: AbortSignal) => request<FactoryRepository[]>('/factory/repositories', 'GET', undefined, signal);
 export const saveFactoryRepository = (repository: Omit<FactoryRepository, 'name'>) => request<FactoryRepository>('/factory/repositories', 'POST', repository);
+export const sitesPage = (signal?: AbortSignal) => request<SitesPage>('/sites', 'GET', undefined, signal);
+export const saveSitesAddress = (address: string) => request<void>('/sites/address', 'PUT', { address });
+export const setSiteOnline = (name: string, online: boolean) => request<void>(`/sites/${name}`, 'PUT', { online });
+export const deleteSite = (name: string) => request<void>(`/sites/${name}`, 'DELETE');
+export const addSiteDomain = (name: string, domain: string) => request<void>(`/sites/${name}/domains`, 'POST', { domain });
+export const removeSiteDomain = (name: string, domain: string) => request<void>(`/sites/${name}/domains/${encodeURIComponent(domain)}`, 'DELETE');
 export const removeFactoryRepository = (path: string) => request<void>('/factory/repositories/remove', 'POST', { path });
 export const cancelWorkspace = (id: string) => request<void>(`/factory/workspaces/${encodeURIComponent(id)}/cancel`, 'POST');
 export const setup = (refresh = false) => request<{ pi: PiSetupStatus; data_dir: string }>(`/setup${refresh ? '?refresh=1' : ''}`);

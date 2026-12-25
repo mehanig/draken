@@ -55,6 +55,12 @@ export const config = {
   },
   /** A GitHub token for the GitHub connector; without it the connector uses the GitHub CLI's sign-in on this machine. */
   get githubToken() { return read('DRAKEN_GITHUB_TOKEN') || ''; },
+  /** Public websites (src/sites/): their own port on this machine (0 means off) and the folder that holds their files, which is
+   * sites/ in the data directory unless set. Their addresses are saved in Settings → Sites. */
+  get sitesPort() { return Number(read('DRAKEN_SITES_PORT') || 0); },
+  get sitesDir() { return read('DRAKEN_SITES_DIR'); },
+  /** The website whose order form may send orders, such as https://example.com. Unset: no orders are taken. */
+  get ordersOrigin() { return read('DRAKEN_ORDERS_ORIGIN') || ''; },
   get dockerBin() { return read('DRAKEN_DOCKER_BIN'); },
   get dockerHost() { return read('DRAKEN_DOCKER_HOST'); },
   get factoryPiSdk() { return read('DRAKEN_FACTORY_PI_SDK'); },
