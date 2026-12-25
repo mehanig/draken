@@ -116,8 +116,9 @@ test('the user looks at a site before publishing it, at an address with a key, a
     // With no version waiting it shows the published one; the same key follows the site.
     publishWaiting('bakery'); assert.equal((await get(address)).text, 'waiting'); receiveSite(made('bakery', { 'index.html': 'next' }), 'message:1'); assert.equal((await get(address)).text, 'next');
     refused(() => previewPath('none'), 404, /no such site/);
-    // A key ends after an hour, and with the site.
-    const now = Date.now; Date.now = () => now() + 3_600_001; try { assert.equal((await get(address)).status, 404); } finally { Date.now = now; }
+    // A key is good for 7 days, and ends with the site.
+    const now = Date.now, after = days => { Date.now = () => now() + days * 24 * 3_600_000; };
+    try { after(6.9); assert.equal((await get(address)).text, 'next'); after(7.1); assert.equal((await get(address)).status, 404); } finally { Date.now = now; }
     const cafe = previewPath('cafe'); deleteSite('cafe'); assert.equal((await get(cafe)).status, 404);
   } finally { dashboard.closeAllConnections(); await new Promise(resolve => dashboard.close(resolve)); }
 });

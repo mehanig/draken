@@ -24,7 +24,7 @@ Nothing a run built is public until you publish it.
 
 1. **A run hands a site over** at a publish block of a workflow written by hand (`draken_publish="works"`, see `docs/factory-plan.md` and `docs/workflows/site-order.dot`). The folder it names must hold exactly one folder, the site, with an `index.html`. The site's folder name becomes the site's name: `a-z`, `0-9` and hyphens, at most 50 characters. A name that another site has gets a number (`cafe-2`).
 2. **The version waits.** Settings → Sites shows the site as "Waits for you". The public sees nothing of it.
-3. **You look at it** with "Look at it". It opens in a new tab at an address of Draken with a random key, good for an hour. The browser is told to treat the page as a foreign one, so the site's scripts cannot read your sign-in or use Draken as you.
+3. **You look at it** with "Look at it". It opens in a new tab at an address of Draken with a random key, good for 7 days or until Draken restarts. It is an address of your dashboard, so it is for you, not for clients. The browser is told to treat the page as a foreign one, so the site's scripts cannot read your sign-in or use Draken as you.
 4. **You press Publish.** The version becomes public at the site's addresses.
 
 A later version of a published site waits the same way: the public keeps seeing the published one until you publish the new one, or you discard it.
