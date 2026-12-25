@@ -123,6 +123,24 @@ async function main(){
   record({type:'start-result',block:event.block,code,detail:text});
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:text}));fs.renameSync(file+'.tmp',file);
  };
+ // A publish block: the folder its workflow names is copied out of the container as it is, links staying links, and the Draken server
+ // publishes the website in it. Nothing in the container can change the copy.
+ const publish=async event=>{
+  const block=authorization.brief.graph.blocks.find(b=>b.id===event.block&&b.publish),file=path.join(agentDirectory,`script-${event.id}.json`);
+  if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file)||!authorization.brief.allow.includes(block.id))return;
+  let code=0,text;
+  try{
+   if(!authorization.origin)throw Error('Publishing needs a run started by the Draken server.');
+   const copy=path.join(output,`publish-${event.id}`);fs.mkdirSync(copy,{mode:0o700});
+   await docker(['cp',`${container}:/workspace/repo/${block.publish}/.`,copy],{signal:controller.signal,timeout:300000});
+   const response=await fetch(new URL(`/api/factory/workspaces/${path.basename(path.dirname(output))}/publications`,authorization.origin),{method:'POST',signal:controller.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DRAKEN_FACTORY_TOKEN},
+    body:JSON.stringify({block:event.block,visit:event.id})});
+   const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||`The server answered ${response.status}.`);
+   text=`Published at ${body.url}`;
+  }catch(error){if(controller.signal.aborted)return;code=1;text=error.message;}
+  record({type:'publish-result',block:event.block,code,detail:text});
+  fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:text}));fs.renameSync(file+'.tmp',file);
+ };
  // A question block: the Draken server puts the question in the run's Inbox thread and, when a person answers, writes the answer where
  // the runner waits for it. It takes the question from this run's saved workflow; from here it gets only which block was reached
  // and the previous block's report.
@@ -153,6 +171,7 @@ async function main(){
   if(event.type==='call-request'){record({type:'call-request',id:event.id,block:event.block,inputs:event.inputs});void call(event);return;}
   if(event.type==='ask-request'){record({type:'ask-request',id:event.id,block:event.block});void ask(event).catch(error=>{if(controller.signal.aborted)return;denied=`A question could not be asked: ${error.message}`;requestStop();});return;}
   if(event.type==='start-request'){record({type:'start-request',id:event.id,block:event.block});void startWork(event).catch(error=>{denied=`A start block could not be run: ${error.message}`;requestStop();});return;}
+  if(event.type==='publish-request'){record({type:'publish-request',id:event.id,block:event.block});void publish(event).catch(error=>{denied=`A publish block could not be run: ${error.message}`;requestStop();});return;}
   if(event.type==='script-request'){record({type:'script-request',id:event.id,block:event.block});void runScript(event).catch(error=>{denied=`A script block could not be run: ${error.message}`;requestStop();});return;}
   record(event);if(event.type==='error')workerError=event.message;if(event.type==='stage-result'&&event.name==='Check out repository'&&event.commit===source.commit&&event.code===0)checkoutComplete=true;
   // The run must still be allowed each time the agent starts a block; if it is not, the run is stopped.

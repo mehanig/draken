@@ -72,6 +72,13 @@ test('the DOT file follows the Attractor subset, escapes text, keeps counts out,
  const back=parseGraphDot(dot);assert.equal(back.workflowId,'abc');assert.deepEqual(back.blocks,graph.blocks);assert.deepEqual(back.mainPath,graph.mainPath);
  assert.deepEqual(back.edges,graph.edges.map(({support,...e})=>e));
 });
+test('a publish block is written to the file and read back; it is always an outside action, stands alone and has one arrow out',()=>{
+ const file=(attrs,extra='')=>`digraph w { graph [draken_workflow="abc"] start [shape=Mdiamond] done [shape=Msquare] build [label="Build", prompt="Build."] put [label="Publish", prompt="Publish.", ${attrs}] start -> build build -> put put -> done ${extra} }`;
+ const graph=parseGraphDot(file('draken_publish="works"'));assert.deepEqual([graph.blocks[1].publish,graph.blocks[1].external],['works',true]);
+ assert.deepEqual(parseGraphDot(renderGraphDot(graph,{label:'Site',workflowId:'abc'})).blocks,graph.blocks);
+ for(const wrong of ['draken_publish=""','draken_publish="../x"','draken_publish="a/b"','draken_publish="works", draken_ask="May I?"','draken_publish="works", draken_script="a.mjs"'])assert.throws(()=>parseGraphDot(file(wrong)),/block put draken_publish must name a folder/,wrong);
+ assert.throws(()=>parseGraphDot(file('draken_publish="works"','put -> build [draken_optional=true, draken_when="Again"]')),/publish block put cannot have optional arrows out/);
+});
 test('a question block is written to the file and read back; it stands alone, has one arrow out, and a repository update keeps it',()=>{
  const b=(id,extra={})=>({id,label:id,instruction:id+'.',external:false,...extra}),e=(from,to,kind='main',when='')=>({from,to,kind,when});
  const graph={start:'change',blocks:[b('change'),b('confirm',{ask:'May "it" be merged?'}),b('merge',{external:true})],edges:[e('change','confirm'),e('confirm','merge'),e('merge','done')]};

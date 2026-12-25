@@ -3,7 +3,7 @@ import { HttpError } from '../errors';
 import { callFromRun } from '../inbox';
 import { route, connected } from './http';
 import { readFactory } from '../factory/service';
-import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, workspaceLog, runScript, removeRepository } from '../factory/workspace';
+import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, publishFromRun, workspaceLog, runScript, removeRepository } from '../factory/workspace';
 import { listRepositories, saveRepository } from '../factory/repositories';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
 import { requestGraphRebuild, savedScript } from '../factory/graph-store';
@@ -35,6 +35,12 @@ router.post('/workspaces/:id/calls', route((req, res) => {
   if (!body || typeof body.block !== 'string' || !Number.isInteger(body.visit)) throw new HttpError(400, 'A call block and the visit number are required.');
   callFromRun(String(req.params.id), body.block, body.visit as number, body.inputs, typeof body.report === 'string' ? body.report : '', req.headers.authorization?.replace(/^Bearer /, '') || '');
   res.status(202).end();
+}));
+/** The run's host process calls this when the run reaches a publish block. */
+router.post('/workspaces/:id/publications', route((req, res) => {
+  const body = req.body as { block?: unknown; visit?: unknown } | null;
+  if (!body || typeof body.block !== 'string' || !Number.isInteger(body.visit)) throw new HttpError(400, 'A publish block and the visit number are required.');
+  res.status(201).json(publishFromRun(String(req.params.id), body.block, body.visit as number));
 }));
 router.post('/workspaces/:id/cancel', route((req, res) => { cancelWorkspace(String(req.params.id)); res.status(204).end(); }));
 router.get('/', route((req, res) => connected(res, async signal => {

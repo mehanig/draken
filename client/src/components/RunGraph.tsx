@@ -72,7 +72,7 @@ export function RunGraph({ run }: { run: RunDetail }) {
   const shown = run.graph.blocks.find(block => block.id === open), results = run.blocks.filter(block => block.id === open);
   return <figure className="workflow-graph-drawing run-graph">
     <GraphCanvas onBlock={setOpen} selected={open} panel={shown && <BlockPanel title={shown.label} onClose={() => setOpen('')}>
-      <p className="muted small">{shown.call ? 'Runs another workflow in its own repository and waits for its report' : shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : shown.start ? 'Sends an Inbox message; no model is asked' : shown.ask ? 'Waits for a person’s approval in the Inbox; no model is asked' : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
+      <p className="muted small">{shown.call ? 'Runs another workflow in its own repository and waits for its report' : shown.script ? `Run by the script ${shown.script.split('/').pop()}, not by the model` : shown.start ? 'Sends an Inbox message; no model is asked' : shown.ask ? 'Waits for a person’s approval in the Inbox; no model is asked' : shown.publish ? `Draken publishes the website in ${shown.publish}/; no model is asked` : 'Done by the model'}{shown.external ? ' · outside action' : ''}</p>
       <p>{shown.instruction}</p>
       {results.length ? results.map((result, i) => <div className="graph-block-result" key={i}>
         <p className="small"><strong>{result.status === 'success' ? 'Succeeded' : 'Failed'}</strong>{results.length > 1 ? ` (time ${i + 1} of ${results.length})` : ''}, then {result.next}{result.why ? `: ${result.why}` : ''}</p>

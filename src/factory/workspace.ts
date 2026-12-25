@@ -21,6 +21,7 @@ import { deleteRepository, listRepositories } from './repositories';
 import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspace-types';
 import { config as env } from '../config';
 import { logFailure } from '../log';
+import { publishSite } from '../sites/publish';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[]; continueFrom?: string;
   /** Set on a run that another run started at a call block: that run, the call block and which visit of it. */
   parent?: { run: string; block: string; visit: number };
@@ -343,6 +344,27 @@ export function startChildRun(parentId: string, blockId: string, visit: number, 
       }
     }
   })().catch(error => logFailure('A run in another repository could not be started', { factory_run: parentId }, error));
+}
+/** A going run reached a publish block. Its files were copied out of the container into the run's folder; the one website in them is
+ * published. Work that continues an earlier run replaces the site that run published. The same visit publishes once. */
+export function publishFromRun(id: string, blockId: string, visit: number): { url: string } {
+  if (!validId(id) || !Number.isInteger(visit) || visit < 1 || visit > 100) throw new HttpError(400, 'Invalid publication.');
+  if (!jobs.has(id)) throw new HttpError(409, 'Only a going run can publish.');
+  const dir = path.join(root(), id), request = read<Request>(path.join(dir, 'request.json'))!;
+  const block = read<{ graph?: WorkflowGraph }>(path.join(dir, 'brief.json'))?.graph?.blocks.find(b => b.id === blockId && b.publish);
+  if (!block) throw new HttpError(404, 'This run has no such publish block.');
+  if (!request.allow?.includes(block.id)) throw new HttpError(403, `This run was not allowed to "${block.label}".`);
+  const record = path.join(dir, `published-${visit}.json`), done = read<{ name: string; url: string }>(record);
+  if (done) return { url: done.url };
+  const files = path.join(dir, 'work', `publish-${visit}`);
+  if (!fs.existsSync(files)) throw new HttpError(409, 'The files to publish were not copied from the run.');
+  let earlier: string | undefined;
+  for (let run: string | undefined = id, hops = 0; run && !earlier && hops < 50; hops++) {
+    const folder = path.join(root(), run), last = fs.readdirSync(folder).find(name => /^published-\d+\.json$/.test(name));
+    earlier = last && read<{ name: string }>(path.join(folder, last))?.name; run = read<Request>(path.join(folder, 'request.json'))?.continueFrom;
+  }
+  const published = publishSite(files, earlier); save(record, published);
+  return { url: published.url };
 }
 /** The run a person's request started: this run, or the one that started it at a call block, and so on up. */
 export function firstRun(id: string): string {

@@ -6,12 +6,12 @@ import { config } from '../config';
 import { receive } from '../inbox';
 import { logFailure } from '../log';
 import { getAuthConfig } from '../auth/middleware';
-import { GITHUB_ASK_LABEL, GITHUB_CONNECTOR, GITHUB_LABEL, githubEnabled, githubRepositories, lastCheck, setGithubEnabled } from './github-store';
+import { GITHUB_CONNECTOR, GITHUB_LABEL, githubEnabled, githubRepositories, lastCheck, setGithubEnabled } from './github-store';
 
 /** github: an open issue of a repository Factory runs in becomes an Inbox message for that repository, once. It is taken only when it
  * carries the label and was opened by someone who can write to the repository: on a public repository anyone can open
  * an issue, and an issue's text is a request for work on this machine. The issue's title and text are the message;
- * comments are not read. An issue labelled draken-ask starts nothing until the user approves it in the Inbox. Turned on in Settings; checked every two minutes; nothing is written to GitHub. */
+ * comments are not read. Turned on in Settings; checked every two minutes; nothing is written to GitHub. */
 const CHECK_MS = 120_000, WRITERS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 let timer: NodeJS.Timeout | undefined, checking = false;
 
@@ -35,11 +35,10 @@ export async function checkGithub(fetchIssues = issues): Promise<void> {
     for (const repository of repositories) {
       // One repository that cannot be read does not stop the others.
       try {
-        // An issue with both labels waits for approval: its message is made by the first pass, and the second makes no other.
-        for (const label of [GITHUB_ASK_LABEL, GITHUB_LABEL]) for (const issue of await fetchIssues(repository.name, label)) {
+        for (const issue of await fetchIssues(repository.name)) {
           if (issue.pull_request || !WRITERS.includes(issue.author_association)) continue;
           const before = lastCheck.delivered!;
-          receive({ connector: GITHUB_CONNECTOR, sourceRef: issue.html_url, sender, title: issue.title.slice(0, 200), request: (issue.body?.trim() || issue.title).slice(0, 20000), repository: repository.path, ...(label === GITHUB_ASK_LABEL ? { needsApproval: true } : {}),
+          receive({ connector: GITHUB_CONNECTOR, sourceRef: issue.html_url, sender, title: issue.title.slice(0, 200), request: (issue.body?.trim() || issue.title).slice(0, 20000), repository: repository.path,
             context: `GitHub issue #${issue.number} of ${repository.name}, opened by ${issue.user?.login || 'unknown'}: ${issue.html_url}` }, () => { lastCheck.delivered = before + 1; });
         }
       } catch (error) { problems.push(error instanceof Error ? error.message : String(error)); logFailure('GitHub issues could not be checked', { repository: repository.name }, error); }
@@ -48,9 +47,9 @@ export async function checkGithub(fetchIssues = issues): Promise<void> {
   } catch (error) { lastCheck.problem = error instanceof Error ? error.message : String(error); logFailure('GitHub issues could not be checked', {}, error); }
   finally { checking = false; }
 }
-async function issues(repository: string, label: string): Promise<Issue[]> {
+async function issues(repository: string): Promise<Issue[]> {
   const { token, from } = await signIn(); lastCheck.signIn = from;
-  const response = await fetch(`https://api.github.com/repos/${repository}/issues?state=open&labels=${encodeURIComponent(label)}&per_page=50&sort=created&direction=asc`,
+  const response = await fetch(`https://api.github.com/repos/${repository}/issues?state=open&labels=${encodeURIComponent(GITHUB_LABEL)}&per_page=50&sort=created&direction=asc`,
     { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw Error(`GitHub answered ${response.status} for the issues of ${repository}.`);
   return await response.json() as Issue[];
