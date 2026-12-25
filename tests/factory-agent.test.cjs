@@ -298,10 +298,10 @@ test('a question block asks a person, not the model: the run waits for the answe
 test('a publish block is done by Draken: the run asks for it only when allowed, gives the address to the next block and stops when publishing fails',async()=>inTemp(async dir=>{
  const log=path.join(dir,'prompts.jsonl'),seen=[];process.env.FIXTURE_PROMPT_LOG=log;
  const draken=(directory,answer)=>event=>{if(event.type!=='publish-request')return;seen.push([event.id,event.block]);fs.writeFileSync(path.join(directory,`script-${event.id}.json`),JSON.stringify(answer));};
- const done=await run(dir,'done',{graph:graphs.withPublish(),allow:['follow_up'],record:draken(path.join(dir,'done'),{code:0,output:'Published at https://bakery.works.example.com'})});
+ const done=await run(dir,'done',{graph:graphs.withPublish(),allow:['follow_up'],record:draken(path.join(dir,'done'),{code:0,output:'Published at https://bakery-draken.example.com'})});
  assert.equal(done.status,'completed');assert.deepEqual(seen,[[2,'follow_up']]);
  const prompts=fs.readFileSync(log,'utf8').trim().split('\n').map(JSON.parse);assert.match(prompts[0],/"label":"Publish the site","runBy":"Draken, not you"/);
- assert.match(prompts[1],/The block "Publish the site" was done by Draken, not by you: Published at https:\/\/bakery\.works\.example\.com/);
+ assert.match(prompts[1],/The block "Publish the site" was done by Draken, not by you: Published at https:\/\/bakery-draken\.example\.com/);
  const failed=await run(dir,'failed',{graph:graphs.withPublish(),allow:['follow_up'],record:draken(path.join(dir,'failed'),{code:1,output:'The site has no index.html.'})});
  assert.equal(failed.status,'blocked');assert.match(failed.summary,/^"Publish the site" could not publish\. The site has no index\.html\./);
  seen.length=0;await run(dir,'refused',{graph:graphs.withPublish(),allow:[],record:draken(path.join(dir,'refused'),{code:0,output:''})});assert.deepEqual(seen,[],'not allowed: nothing is published');

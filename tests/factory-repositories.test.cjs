@@ -166,7 +166,7 @@ test('the answer to a going run’s question is written where the run waits for 
 });
 
 test('a going run publishes the website copied from it, only at its publish block and when allowed; work that continues it replaces that site', async () => {
-  Object.assign(process.env, { DRAKEN_SITES_PORT: '1', DRAKEN_SITES_DOMAIN: 'works.example.com' });
+  Object.assign(process.env, { DRAKEN_SITES_PORT: '1', DRAKEN_SITES_ADDRESS: '*-draken.example.com' });
   getDb(); const first = folder('first'), git = (...args) => childProcess.execFileSync('git', ['-C', first, '-c', 'user.name=F', '-c', 'user.email=f@localhost', ...args], { encoding: 'utf8' }).trim();
   git('commit', '-q', '--allow-empty', '-m', 'Start'); saveRepository({ path: first });
   const dot = small('Build a site').replace('act -> done', 'put [label="Publish", prompt="Publish it.", draken_publish="works"]\n  act -> put\n  put -> done');
@@ -179,11 +179,11 @@ test('a going run publishes the website copied from it, only at its publish bloc
     const run = await start('1'), denied = await start('2', { allow: [] });
     refuses([run.id, 'put', 2], 409); copied(run, 'bakery', 'one'); copied(denied, 'bakery', 'no');
     refuses([denied.id, 'put', 2], 403); refuses([run.id, 'act', 2], 404); refuses(['../x', 'put', 2], 400); refuses([run.id, 'put', 0], 400);
-    assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2), { url: 'https://bakery.works.example.com' }); assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2), { url: 'https://bakery.works.example.com' });
+    assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2), { url: 'https://bakery-draken.example.com' }); assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2), { url: 'https://bakery-draken.example.com' });
     // Other work that chose the same name gets a name of its own.
-    const other = await start('3'); copied(other, 'bakery', 'other'); assert.equal(workspace.publishFromRun(other.id, 'put', 2).url, 'https://bakery-2.works.example.com');
+    const other = await start('3'); copied(other, 'bakery', 'other'); assert.equal(workspace.publishFromRun(other.id, 'put', 2).url, 'https://bakery-2-draken.example.com');
     const work = path.join(runs, run.id, 'work'), commit = git('rev-parse', 'HEAD'); fs.writeFileSync(path.join(work, 'source.json'), JSON.stringify({ commit })); fs.writeFileSync(path.join(work, 'changes.patch'), 'x');
-    const next = await start('4', { ref: commit, continueFrom: run.id }); copied(next, 'bakery', 'two'); assert.equal(workspace.publishFromRun(next.id, 'put', 2).url, 'https://bakery.works.example.com');
+    const next = await start('4', { ref: commit, continueFrom: run.id }); copied(next, 'bakery', 'two'); assert.equal(workspace.publishFromRun(next.id, 'put', 2).url, 'https://bakery-draken.example.com');
     assert.deepEqual(fs.readdirSync(sites).sort().map(name => [name, fs.readFileSync(path.join(sites, name, 'index.html'), 'utf8')]), [['bakery', 'two'], ['bakery-2', 'other']]);
     spawned[0].emit('close', 0); await new Promise(resolve => setImmediate(resolve)); refuses([run.id, 'put', 3], 409);
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
