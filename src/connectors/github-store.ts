@@ -5,6 +5,9 @@ import { listRepositories } from '../factory/repositories';
 export const GITHUB_CONNECTOR = 'github';
 /** An issue is taken only when it carries this label. Only people who may write to the repository can set labels. */
 export const GITHUB_LABEL = 'draken';
+/** An issue with this label becomes a message that waits for the user's approval: for text written by someone else, such as an
+ * order from a website's form. A label of its own, so that a Draken that does not know it leaves the issue alone. */
+export const GITHUB_ASK_LABEL = 'draken-ask';
 const KEY = 'github_connector';
 
 /** The repositories Factory runs in whose saved address is on GitHub: each one's owner/name there and its folder here. */
@@ -25,7 +28,7 @@ export function githubSettings(): { enabled: boolean; settings: { label: string;
   return { enabled, settings: [
     { label: 'State', value: enabled ? 'On: checked every two minutes' : 'Off' },
     { label: 'Repositories', value: repositories.map(r => r.name).join(', ') || 'None: give a repository its GitHub address in Settings → Repositories.' },
-    { label: 'Takes', value: `Open issues labelled “${GITHUB_LABEL}” that were opened by someone who can write to the repository` },
+    { label: 'Takes', value: `Open issues labelled “${GITHUB_LABEL}” that were opened by someone who can write to the repository. Those labelled “${GITHUB_ASK_LABEL}” wait for your approval in the Inbox` },
     ...(lastCheck.signIn ? [{ label: 'Sign-in', value: lastCheck.signIn }] : []),
     ...(enabled && lastCheck.at ? [{ label: 'Last check', value: lastCheck.problem ? `${lastCheck.at}: ${lastCheck.problem}` : `${lastCheck.at}: ${lastCheck.delivered ? `${lastCheck.delivered} new` : 'nothing new'}` }] : []),
   ] };
