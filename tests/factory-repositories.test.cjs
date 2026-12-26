@@ -249,6 +249,7 @@ test('with sites turned on Draken has its own folder and workflow for building w
     try {
       const begin = (digit, id) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-2222-4222-8222-222222222222`, ref: 'main', workflowId: id, inputs: id === workflow.id ? { brief: 'A site.' } : {}, allow: [] }, 'token');
       assert.equal(sitesModel(), ''); assert.equal(workflowModel(workflow.id), ''); await begin('a', workflow.id);
+      assert.equal(require('../dist/factory/written-workflow').writtenWorkflowId(builds, workflow.task.workflow.purpose), workflow.id);
       for (const wrong of ['fable', 'anthropic/', 7, null]) assert.throws(() => setSitesModel(wrong), error => error.status === 400 && /provider\/model/.test(error.message));
       setSitesModel(' anthropic/claude-fable-5-2 '); assert.equal(sitesModel(), 'anthropic/claude-fable-5-2'); assert.equal(workflowModel(workflow.id), 'anthropic/claude-fable-5-2'); await begin('b', workflow.id);
       getDb().prepare("UPDATE sync_settings SET value='an older version' WHERE key='site_builds'").run(); await ensureSiteBuilds(); assert.equal(workflowModel(workflow.id), 'anthropic/claude-fable-5-2');

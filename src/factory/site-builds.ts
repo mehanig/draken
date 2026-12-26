@@ -7,7 +7,7 @@ import { digest } from '../sync/normalize';
 import { readDiscovery } from './discovery';
 import { saveShippedGuidance } from './enrichment';
 import { listRepositories, saveRepository } from './repositories';
-import { saveWrittenWorkflow } from './written-workflow';
+import { saveWrittenWorkflow, writtenWorkflowId } from './written-workflow';
 import { modelName, setWorkflowModel } from './workflow-model';
 import type { Guidance } from '../factory-enrichment';
 import { LOOK_SCRIPT, SITE_RULES } from './site-rules';
@@ -39,9 +39,10 @@ hands it to Draken's public sites, where it waits until you publish it on the Si
 
 Draken writes these files. A new version of Draken replaces them.
 `;
+const PURPOSE = 'Build a website and hand it over for publishing';
 const WORKFLOW = `digraph workflow {
   graph [
-    label="Build a website and hand it over for publishing",
+    label="${PURPOSE}",
     draken_applies_when="When a message asks for a website, a landing page or another web page to be made, changed or published, and it is not a change to the code of a repository.",
     draken_done="The report gives the address the site will have once the user publishes it."
   ]
@@ -103,9 +104,9 @@ const GUIDANCE: Guidance = {
 const setting = (name: string) => (getDb().prepare('SELECT value FROM sync_settings WHERE key=?').get(name) as { value: string } | undefined)?.value || '';
 export const sitesModel = () => setting('sites_model');
 export function setSitesModel(value: unknown): void {
-  const model = value === '' ? '' : modelName(value), workflow = setting('site_builds_workflow');
+  const model = value === '' ? '' : modelName(value);
   getDb().prepare("INSERT INTO sync_settings(key,value) VALUES ('sites_model',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(model);
-  if (workflow) setWorkflowModel(workflow, model);
+  setWorkflowModel(writtenWorkflowId(siteBuildsFolder(), PURPOSE), model);
 }
 
 /** Make the folder, save it as a repository Factory runs in, and save its workflow, ready to run: when sites are turned on and
@@ -125,6 +126,5 @@ export async function ensureSiteBuilds(): Promise<void> {
   saveShippedGuidance(await readDiscovery(id, new AbortController().signal), GUIDANCE);
   // Saving the file set the workflow's model to the one the file names, which is none: put back the one from the Sites page.
   setWorkflowModel(id, sitesModel());
-  const put = db.prepare('INSERT INTO sync_settings(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
-  put.run('site_builds_workflow', id); put.run('site_builds', version);
+  db.prepare("INSERT INTO sync_settings(key,value) VALUES ('site_builds',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(version);
 }

@@ -31,7 +31,7 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
   const missing = needed.filter(name => !(name in scripts)), extra = Object.keys(scripts).filter(name => !needed.includes(name));
   if (missing.length) throw new HttpError(400, `Add the script ${missing.join(', ')}: a block runs it.`);
   if (extra.length) throw new HttpError(400, `No block runs the script ${extra.join(', ')}.`);
-  const db = getDb(), id = digest(JSON.stringify(['written-workflow', location.path, written.purpose]));
+  const db = getDb(), id = writtenWorkflowId(location.path, written.purpose);
   const blocks = new Map(written.blocks.map(block => [block.id, block])), path = written.mainPath.map(blockId => blocks.get(blockId)!);
   return db.transaction(() => {
     const existing = db.prepare('SELECT origin,created_at,source_json FROM workflow_discoveries WHERE id=?').get(id) as { origin: string; created_at: string; source_json: string | null } | undefined;
@@ -60,6 +60,8 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
     return { id, created: !existing, file: saveWrittenGraph(proposal, written, scripts) };
   })();
 }
+/** A written workflow is named by its repository and its purpose. */
+export const writtenWorkflowId = (repository: string, purpose: string) => digest(JSON.stringify(['written-workflow', repository, purpose]));
 function scriptFiles(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Scripts must be given as file names with their text.');
   for (const [name, text] of Object.entries(value)) {
