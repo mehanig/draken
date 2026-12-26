@@ -13,4 +13,6 @@ export interface SitesPage {
   /** The port of the public listener (DRAKEN_SITES_PORT); 0 means nothing is served. */
   port: number;
   /** The shared address, with * for a site's name, such as *-draken.example.com. Empty: not set. */
-  address: string; sites: PublicSite[] }
+  address: string;
+  /** The model that builds websites, as provider/model; empty: the model configured for every run, which is `defaultModel`. */
+  model: string; defaultModel: string; sites: PublicSite[] }

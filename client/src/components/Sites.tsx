@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { addSiteDomain, deleteSite, discardSiteVersion, publishSite, removeSiteDomain, saveSitesAddress, setSiteOnline, sitePreview, sitesPage } from '../api';
+import { addSiteDomain, deleteSite, discardSiteVersion, publishSite, removeSiteDomain, saveSitesAddress, saveSitesModel, setSiteOnline, sitePreview, sitesPage } from '../api';
 import type { PublicSite, SitesPage } from '../../../src/sites/types';
 import '../styles/settings.css';
 
@@ -21,7 +21,17 @@ function AddressForm({ saved, onDone }: { saved: string; onDone: () => void }) {
     <label>Shared address<input className="input" value={value} disabled={busy} placeholder="*-draken.example.com" onChange={event => setValue(event.target.value)} />
       <span className="muted small">* is the site’s name.</span></label>
     {error && <p role="alert">{error}</p>}
-    <div className="repository-actions"><button className="btn btn-primary" type="submit" disabled={busy || value.trim() === saved}>Save</button></div>
+    <div className="repository-actions"><button className="btn btn-primary" type="submit" disabled={busy || value.trim() === saved} aria-label="Save address">Save</button></div>
+  </form>;
+}
+
+function ModelForm({ saved, configured, onDone }: { saved: string; configured: string; onDone: () => void }) {
+  const [value, setValue] = useState(saved), { busy, error, act } = useChange(onDone);
+  return <form className="repository-form" onSubmit={event => { event.preventDefault(); void act(() => saveSitesModel(value.trim())); }}>
+    <label>Model that builds sites<input className="input" value={value} disabled={busy} placeholder={configured} onChange={event => setValue(event.target.value)} />
+      <span className="muted small">As provider/model. Empty: {configured}.</span></label>
+    {error && <p role="alert">{error}</p>}
+    <div className="repository-actions"><button className="btn btn-primary" type="submit" disabled={busy || value.trim() === saved} aria-label="Save model">Save</button></div>
   </form>;
 }
 
@@ -76,6 +86,7 @@ export function Sites() {
     {page && <>
       {!page.port && <p role="status">Off. Set DRAKEN_SITES_PORT and restart Draken to serve sites.</p>}
       <AddressForm key={page.address} saved={page.address} onDone={reload} />
+      <ModelForm key={`model ${page.model}`} saved={page.model} configured={page.defaultModel} onDone={reload} />
       {page.sites.length ? <ul className="repository-list">{page.sites.map(site => <li key={site.name}>
         <section aria-labelledby={`site-${site.name}`}><details>
           <summary><h3 id={`site-${site.name}`}>{site.name}</h3><span className="muted small">{[stateOf(site), site.url.replace('https://', ''), ...site.domains].filter(Boolean).join(' · ')}</span></summary>

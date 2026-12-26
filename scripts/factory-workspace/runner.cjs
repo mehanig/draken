@@ -25,7 +25,7 @@ async function runAgent({sdk,sdkVersion,directory,sessionRoot,workspace,authPath
  try{
   signal.throwIfAborted();
   const runtime=await sdk.ModelRuntime.create({authPath,modelsPath:path.join(path.dirname(authPath),'models.json'),allowModelNetwork:false});
-  const slash=modelName.indexOf('/'),model=runtime.getModel(modelName.slice(0,slash),modelName.slice(slash+1));if(!model)throw Error('Configured Factory agent model is unavailable');
+  const slash=modelName.indexOf('/'),model=runtime.getModel(modelName.slice(0,slash),modelName.slice(slash+1));if(!model)throw Error(`The model ${modelName} is not known to the pi in the run image.`);
   // Pi sends a request again when the provider refused it as overloaded: up to 8 times, waiting 5, 10, 20 and 40 seconds and then
   // 60 seconds each time (pi's longest wait), a little over five minutes in all.
   // Nothing else is sent again (see the response accounting below), and the provider's client does no hidden retries of its own.

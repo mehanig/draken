@@ -6,6 +6,7 @@ import { saveWorkflowDisplay } from './display-store';
 import { saveWrittenGraph, workflowPurpose, workflowRepository } from './graph-store';
 import { workflowLocation } from './location';
 import { listRepositories } from './repositories';
+import { setWorkflowModel } from './workflow-model';
 import type { FactoryPage } from './types';
 
 /** Save a workflow written by hand as a DOT file, for one of the repositories Factory runs in: the one named, or the
@@ -14,7 +15,7 @@ import type { FactoryPage } from './types';
  * as for any workflow (background preparation, or Enrich in Factory), and it can run once they are. The repository and the
  * purpose (the graph's label) name the workflow, so saving a file with the same purpose again updates that workflow. A
  * block can name a script that a run executes instead of asking the model; those scripts are supplied with the file and
- * replaced together with it. */
+ * replaced together with it. The file can name the model that runs the workflow (`workflow-model.ts`). */
 export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, repository?: unknown): { id: string; created: boolean; file: string } {
   if (typeof source !== 'string' || !source.trim()) throw new HttpError(400, 'Provide the workflow file.');
   const repositories = listRepositories();
@@ -30,7 +31,7 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
   const missing = needed.filter(name => !(name in scripts)), extra = Object.keys(scripts).filter(name => !needed.includes(name));
   if (missing.length) throw new HttpError(400, `Add the script ${missing.join(', ')}: a block runs it.`);
   if (extra.length) throw new HttpError(400, `No block runs the script ${extra.join(', ')}.`);
-  const db = getDb(), id = digest(JSON.stringify(['written-workflow', location.path, written.purpose]));
+  const db = getDb(), id = writtenWorkflowId(location.path, written.purpose);
   const blocks = new Map(written.blocks.map(block => [block.id, block])), path = written.mainPath.map(blockId => blocks.get(blockId)!);
   return db.transaction(() => {
     const existing = db.prepare('SELECT origin,created_at,source_json FROM workflow_discoveries WHERE id=?').get(id) as { origin: string; created_at: string; source_json: string | null } | undefined;
@@ -54,9 +55,13 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
           index === path.length - 1 && written.done && `The workflow is complete when: ${written.done}`].filter(Boolean).join(' ')) },
         limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
     saveWorkflowDisplay(proposal);
+    // The file says which model runs the workflow; a file that names none goes back to the configured one.
+    setWorkflowModel(id, written.model);
     return { id, created: !existing, file: saveWrittenGraph(proposal, written, scripts) };
   })();
 }
+/** A written workflow is named by its repository and its purpose. */
+export const writtenWorkflowId = (repository: string, purpose: string) => digest(JSON.stringify(['written-workflow', repository, purpose]));
 function scriptFiles(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HttpError(400, 'Scripts must be given as file names with their text.');
   for (const [name, text] of Object.entries(value)) {

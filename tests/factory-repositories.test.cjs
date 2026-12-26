@@ -241,6 +241,26 @@ test('with sites turned on Draken has its own folder and workflow for building w
     } finally { childProcess.spawn = real; for (const child of spawnedLater) child.emit('close', 0); }
     git('reset', '-q', '--hard', first);
   }
+  // The model that builds sites is set on the Sites page; a run of the website workflow is started with it, and a new version of
+  // Draken's files keeps it. A workflow written by hand names its model in its file. Without either, the configured model runs.
+  {
+    const { setSitesModel, sitesModel } = require('../dist/factory/site-builds'), { workflowModel } = require('../dist/factory/workflow-model');
+    const given = [], real = childProcess.spawn, later = []; childProcess.spawn = (_command, _args, options) => { given.push(options.env.DRAKEN_FACTORY_MODEL); const child = new EventEmitter(); child.kill = () => child.emit('close', null); later.push(child); return child; };
+    try {
+      const begin = (digit, id) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-2222-4222-8222-222222222222`, ref: 'main', workflowId: id, inputs: id === workflow.id ? { brief: 'A site.' } : {}, allow: [] }, 'token');
+      assert.equal(sitesModel(), ''); assert.equal(workflowModel(workflow.id), ''); await begin('a', workflow.id);
+      assert.equal(require('../dist/factory/written-workflow').writtenWorkflowId(builds, workflow.task.workflow.purpose), workflow.id);
+      for (const wrong of ['fable', 'anthropic/', 7, null]) assert.throws(() => setSitesModel(wrong), error => error.status === 400 && /provider\/model/.test(error.message));
+      setSitesModel(' anthropic/claude-fable-5-2 '); assert.equal(sitesModel(), 'anthropic/claude-fable-5-2'); assert.equal(workflowModel(workflow.id), 'anthropic/claude-fable-5-2'); await begin('b', workflow.id);
+      getDb().prepare("UPDATE sync_settings SET value='an older version' WHERE key='site_builds'").run(); await ensureSiteBuilds(); assert.equal(workflowModel(workflow.id), 'anthropic/claude-fable-5-2');
+      const written = id => `digraph workflow { graph [label="Tidy"${id}] start [shape=Mdiamond] done [shape=Msquare] act [label="Act", prompt="Tidy."] start -> act act -> done }`;
+      const tidy = await prepared(saveWrittenWorkflow(written(', draken_model="openai/gpt-other"'), {}, own).id); assert.equal(workflowModel(tidy), 'openai/gpt-other');
+      childProcess.execFileSync('git', ['-C', own, '-c', 'user.name=F', '-c', 'user.email=f@localhost', 'commit', '-q', '--allow-empty', '-m', 'Start']); await begin('c', tidy);
+      saveWrittenWorkflow(written(''), {}, own); assert.equal(workflowModel(tidy), '', 'a file that names no model goes back to the configured one');
+      setSitesModel(''); assert.equal(workflowModel(workflow.id), ''); await begin('d', workflow.id);
+      assert.deepEqual(given, ['', 'anthropic/claude-fable-5-2', 'openai/gpt-other', '']);
+    } finally { childProcess.spawn = real; for (const child of later) child.emit('close', 0); }
+  }
   // The user's list of repositories does not show it.
   const server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   try { assert.deepEqual((await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory/repositories`)).json()).map(r => r.path), [own]); }

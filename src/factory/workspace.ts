@@ -22,6 +22,7 @@ import type { WorkspaceRun, WorkspacePage, RunsPage, RunDetail } from './workspa
 import { config as env } from '../config';
 import { logFailure } from '../log';
 import { receiveSite } from '../sites/publish';
+import { workflowModel } from './workflow-model';
 interface Request { id: string; ref: string; propose?: boolean; location: string; repository?: string; createdAt: string; workflowId?: string; revision?: string; task?: string; inputs?: Record<string, string>; maxCalls?: number | null; graphRevision?: string; allow?: string[]; continueFrom?: string;
   /** Set on a run that another run started at a call block: that run, the call block and which visit of it. */
   parent?: { run: string; block: string; visit: number };
@@ -291,7 +292,7 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
     save(path.join(dir, 'brief.json'), { plan, graph: runGraph.graph, allow, calls, ...(options.given ? { preface: options.given.preface } : {}), ...(continued ? { continued: { run: continued.run, summary: continued.summary } } : {}),
       ...(options.parent ? { parent: { run: options.parent.run, workflow: options.parent.workflowName, report: options.parent.report } } : {}), authorization: { kind: 'discovery', origin: `http://${address.includes(':') ? `[${address}]` : address}:${env.port}` } });
     const releaseRun = release; release = undefined;
-    launch(request, dir, { DRAKEN_FACTORY_THINKING: settings.thinking, DRAKEN_FACTORY_TOKEN: token, DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,
+    launch(request, dir, { DRAKEN_FACTORY_THINKING: settings.thinking, DRAKEN_FACTORY_MODEL: workflowModel(proposal.id), DRAKEN_FACTORY_TOKEN: token, DRAKEN_WORKSPACE_REMOTE: repository.remote, DRAKEN_WORKSPACE_ENV_FILE: repository.envFile, DRAKEN_WORKSPACE_SCRIPT_ENV_FILE: repository.scriptEnvFile,
       DRAKEN_WORKSPACE_CALLER_VOLUME: options.parent?.volume || '' }, releaseRun, options.onFinished);
     return view(request);
   } finally { release?.(); starting = false; }
