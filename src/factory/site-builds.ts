@@ -18,10 +18,10 @@ import { LOOK_SCRIPT, SITE_RULES } from './site-rules';
  * are never committed, so the run of one site does not see another. */
 export const siteBuildsFolder = () => path.join(fs.realpathSync(getDataDir()), 'site-builds');
 
-/** What a site is built in: an image with git, Node and a browser, and beside the checkout the browser's driver, so the agent can
- * look at the page it built (`tools/look.mjs`), and sharp, with which it sizes the photographs it downloads. */
+/** What a site is built in: an image with git, Node and a browser, and the browser's driver beside the checkout, so the agent can
+ * look at the page it built (`tools/look.mjs`). */
 const ENVIRONMENT = { schema: 1, image: 'mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f',
-  setup: [{ name: 'Install the browser driver and the picture tool outside the checkout', argv: ['npm', 'install', '--prefix', '/tmp/tools', '--no-audit', '--no-fund', 'playwright@1.64.1', 'sharp@0.35.6'] }], checks: [] };
+  setup: [{ name: 'Install the browser driver outside the checkout', argv: ['npm', 'install', '--prefix', '/tmp/tools', '--no-audit', '--no-fund', 'playwright@1.64.1'] }], checks: [] };
 const README = `# Site builds
 
 Draken builds websites here. A run starts from this folder, builds one site in works/<name>/ by the rules in RULES.md and
@@ -76,8 +76,8 @@ const GUIDANCE: Guidance = {
   steps: [
     { step: 1, approach: 'Read RULES.md in the checkout first; it holds the rules for every step. Take the design from the subject’s own world, write the plan the rules ask for, check it against their list of default looks and change what is a default. The brief decides wherever it names something.',
       checks: ['The plan is in the report: name, colours with hex values, typefaces and their use, the first screen, the one thing to remember.', 'The report says which part of the plan was a default and how it was changed, or why none was.'] },
-    { step: 2, approach: 'Write the site by hand as static HTML, CSS and JavaScript in works/<name>/, following the plan and RULES.md. Fonts, pictures and scripts are files in the folder; download fonts and freely licensed photographs as RULES.md says, and record every photograph in credits.txt. Write real text for this business and invent no facts: leave a plainly marked place for what the client must supply.',
-      checks: ['works/ holds exactly one folder, with an index.html.', 'No file in the site is a link, loads from another website, or holds a token, an environment value or text about this run.', 'Every photograph in the site is in credits.txt with its author, source and licence, and none is shown as the client’s own.'] },
+    { step: 2, approach: 'Write the site by hand as static HTML, CSS and JavaScript in works/<name>/, following the plan and RULES.md. Fonts, pictures and scripts are files in the folder; download what the site needs. Write real text for this business and invent no facts: leave a plainly marked place for what the client must supply.',
+      checks: ['works/ holds exactly one folder, with an index.html.', 'No file in the site is a link, loads from another website, or holds a token, an environment value or text about this run.'] },
     { step: 3, approach: 'Run node tools/look.mjs works/<name> and open every picture it saves with the read tool. Judge the pictures as a visitor would, at phone and desktop width, against RULES.md. Fix the weakest thing first, run it again, and stop after a round that finds nothing or after three rounds.',
       checks: ['tools/look.mjs reports no console errors, no missing files, nothing loaded from another website and no sideways scrolling.', 'The pictures were opened and the report says what they show.'] },
     { step: 4, approach: 'Draken does this step, not the agent: it copies works/ and keeps the site until the user publishes it.', checks: ['Draken’s answer gives the address the site will have.'] },
