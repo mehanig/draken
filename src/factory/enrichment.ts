@@ -6,7 +6,7 @@ import { digest } from '../sync/normalize';
 import { readDiscovery, readProposal, discoveryFromProposal } from './discovery';
 import { saveWorkflowDisplay } from './display-store';
 import { COMPARISON_FORMAT } from './learning-store';
-import { proposeEnrichment, enrich, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment } from '../factory-enrichment';
+import { proposeEnrichment, enrich, ENRICHMENT_PROMPT, ENRICHMENT_POLICY_VERSION, type Discovery, type Enrichment, type Guidance } from '../factory-enrichment';
 import type { RunTable, WorkStatus } from '../db/statuses';
 
 const recipe = digest(ENRICHMENT_PROMPT);
@@ -27,6 +27,12 @@ export function reviseGuidance(workflow: Discovery, current: Enrichment, steps: 
     getDb().prepare(`INSERT INTO workflow_enrichments(workflow_id,revision,policy_version,recipe_version,model,run_id,run_table,status,output_json,created_at,completed_at)
       VALUES (?,?,?,?,'repository-update',?,?,'completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, owner.id, owner.table, JSON.stringify(revised), at, at);
   };
+}
+/** Guidance that comes with a workflow Draken ships, checked like any enrichment and saved as ready. No model is asked. */
+export function saveShippedGuidance(workflow: Discovery, guidance: Guidance): void {
+  const at = new Date().toISOString();
+  getDb().prepare(`INSERT INTO workflow_enrichments(workflow_id,revision,policy_version,recipe_version,model,run_id,run_table,status,output_json,created_at,completed_at)
+    VALUES (?,?,?,?,'shipped',0,'background_runs','completed',?,?,?)`).run(workflow.id, workflow.revision, ENRICHMENT_POLICY_VERSION, recipe, JSON.stringify(enrich(workflow, guidance)), at, at);
 }
 /** Reuse saved guidance and attempt status. Reading never starts inference. */
 export function savedEnrichment(workflow: Discovery): SavedEnrichment {

@@ -351,10 +351,9 @@ export function startChildRun(parentId: string, blockId: string, visit: number, 
 export function publishFromRun(id: string, blockId: string, visit: number, owner: string): { url: string } {
   if (!validId(id) || !Number.isInteger(visit) || visit < 1 || visit > 100) throw new HttpError(400, 'Invalid publication.');
   if (!jobs.has(id)) throw new HttpError(409, 'Only a going run can publish.');
-  const dir = path.join(root(), id), request = read<Request>(path.join(dir, 'request.json'))!;
+  const dir = path.join(root(), id);
   const block = read<{ graph?: WorkflowGraph }>(path.join(dir, 'brief.json'))?.graph?.blocks.find(b => b.id === blockId && b.publish);
   if (!block) throw new HttpError(404, 'This run has no such publish block.');
-  if (!request.allow?.includes(block.id)) throw new HttpError(403, `This run was not allowed to "${block.label}".`);
   const record = path.join(dir, `published-${visit}.json`), done = read<{ url: string }>(record);
   if (done) return done;
   const files = path.join(dir, 'work', `publish-${visit}`);

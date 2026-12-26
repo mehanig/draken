@@ -72,15 +72,13 @@ test('the DOT file follows the Attractor subset, escapes text, keeps counts out,
  const back=parseGraphDot(dot);assert.equal(back.workflowId,'abc');assert.deepEqual(back.blocks,graph.blocks);assert.deepEqual(back.mainPath,graph.mainPath);
  assert.deepEqual(back.edges,graph.edges.map(({support,...e})=>e));
 });
-test('a publish block is written to the file and read back; it is always an outside action, stands alone and has one arrow out',()=>{
+test('a publish block is written to the file and read back; it is an outside action only when the file says so, stands alone and has one arrow out',()=>{
  const file=(attrs,extra='')=>`digraph w { graph [draken_workflow="abc"] start [shape=Mdiamond] done [shape=Msquare] build [label="Build", prompt="Build."] put [label="Publish", prompt="Publish.", ${attrs}] start -> build build -> put put -> done ${extra} }`;
- const graph=parseGraphDot(file('draken_publish="works"'));assert.deepEqual([graph.blocks[1].publish,graph.blocks[1].external],['works',true]);
+ const graph=parseGraphDot(file('draken_publish="works"'));assert.deepEqual([graph.blocks[1].publish,graph.blocks[1].external],['works',false]);
+ assert.equal(parseGraphDot(file('draken_publish="works", draken_external=true')).blocks[1].external,true);
  assert.deepEqual(parseGraphDot(renderGraphDot(graph,{label:'Site',workflowId:'abc'})).blocks,graph.blocks);
  for(const wrong of ['draken_publish=""','draken_publish="../x"','draken_publish="a/b"','draken_publish="works", draken_ask="May I?"','draken_publish="works", draken_script="a.mjs"'])assert.throws(()=>parseGraphDot(file(wrong)),/block put draken_publish must name a folder/,wrong);
  assert.throws(()=>parseGraphDot(file('draken_publish="works"','put -> build [draken_optional=true, draken_when="Again"]')),/publish block put cannot have optional arrows out/);
- // The example for website orders.
- const order=require('../dist/workflow-learning').parseWrittenWorkflow(require('node:fs').readFileSync(require('node:path').join(__dirname,'../docs/workflows/site-order.dot'),'utf8'));
- assert.deepEqual(order.blocks.map(b=>[b.id,b.publish,b.external]),[['build',undefined,false],['publish','works',true],['report',undefined,false]]);assert.deepEqual(order.mainPath,['build','publish','report']);
 });
 test('a question block is written to the file and read back; it stands alone, has one arrow out, and a repository update keeps it',()=>{
  const b=(id,extra={})=>({id,label:id,instruction:id+'.',external:false,...extra}),e=(from,to,kind='main',when='')=>({from,to,kind,when});
