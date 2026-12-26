@@ -11,8 +11,9 @@ The brief decides. Where it names a look, a colour, a typeface or a wording, do 
 
 - Plain files: \`index.html\` and what it needs, all inside the site's folder. No build step and nothing that must run on a server.
 - Every path is relative, so the site works at any address.
-- Fonts, pictures and scripts are files in the folder. Load nothing from another website: the site must not depend on one,
-  and a visitor's address must not be sent to one.
+- Fonts, pictures and scripts are files in the folder. The finished site loads nothing from another website: it must not
+  depend on one, and a visitor's address must not be sent to one.
+- While you build, you have the internet. Download what the site needs (fonts, photographs) and save it in the folder.
 - Use only material whose licence allows it. Fonts: an open licence such as OFL, as \`.woff2\` files with the licence file
   beside them. The Fontsource packages on npm hold such files: fetch one with \`npm pack @fontsource/<family>\` in \`/tmp\`.
 
@@ -92,11 +93,35 @@ And these habits, which give a generated page away:
 
 ## Pictures
 
-- Draw what the site needs as SVG, in the technique of the subject: an engraving as lines and hatching, a stencil as flat cut
-  shapes, a blueprint as thin measured lines. A flat coloured shape with a thin outline reads as clip art.
-- One strong picture is better than five weak ones. Icons, if any, are drawn in one stroke width and one style.
-- A photograph is used only when the brief supplies it or its licence is certain. Never a picture of a real person who did not agree.
+- Use photographs where the subject is something a visitor expects to see: a place, food, a craft, a material, a product.
+  Use drawing where the idea is graphic. One strong picture is better than five weak ones.
+- Draw as SVG in the technique of the subject: an engraving as lines and hatching, a stencil as flat cut shapes, a blueprint
+  as thin measured lines. A flat coloured shape with a thin outline reads as clip art. Icons, if any, share one stroke width and style.
 - Give every picture its width and height and a text alternative that says what it shows.
+
+### Finding photographs
+
+Two sources state the licence of every picture and need no account:
+
+- Openverse: \`https://api.openverse.org/v1/images/?q=<words>&license=cc0,pdm,by,by-sa&page_size=20\`
+  (each result has \`url\`, \`title\`, \`creator\`, \`license\`, \`foreign_landing_url\`, \`width\`, \`height\`).
+- Wikimedia Commons: \`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch=<words>&prop=imageinfo&iiprop=url|size|extmetadata&iiurlwidth=2400\`
+  (\`extmetadata\` holds \`LicenseShortName\`, \`Artist\` and \`ImageDescription\`).
+
+Search for the physical thing, not the category: "tattoo machine close-up", not "tattoo business". Then:
+
+1. Take a picture only with a licence that allows use on a business's website: CC0 or public domain first, then CC BY or
+   CC BY-SA. Not NC (no commercial use) and not ND (no changes).
+2. Download it and open it with the read tool before using it. It must show what you think it shows, be sharp, be at least
+   1600 pixels wide where it is shown large, and fit the palette and the light of the page. Drop it otherwise.
+3. Prepare it with sharp, which is installed in \`/tmp/tools\` (\`createRequire('/tmp/tools/')('sharp')\`): crop to the shape it is
+   shown in, make it at most twice the width it is shown at and never more than 2400 pixels, and save it as WebP at quality 80.
+4. Write \`credits.txt\` in the site's folder: for each picture its file, title, author, the page it comes from and its licence.
+   For CC BY and CC BY-SA the site itself must name the author and the licence: a "Picture credits" line or page linked from the foot.
+
+A found photograph sets the scene. It is never shown as the client's own work, premises, staff, products or customers:
+where the client's own pictures belong (a portfolio, the team, the shop), leave a marked place for them. Do not use a found
+photograph in which a person can be recognised.
 
 ## Movement
 

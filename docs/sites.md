@@ -31,7 +31,7 @@ The folder holds `RULES.md`, which the agent reads before it plans anything, and
 - **The brief decides.** Where it names a look, that look is built.
 - **The design comes from the subject,** and is planned before any code: colours, typefaces, the first screen and the one thing a visitor would remember. The plan is checked against a list of looks that models fall into whatever the subject, and changed where it matches.
 - **Nothing is invented:** no made-up prices, addresses, people or reviews. What the client must supply gets a plainly marked place.
-- **Everything is in the folder:** fonts and pictures are files of the site, and nothing loads from another website.
+- **Everything is in the folder:** fonts and pictures are files of the site, and the finished site loads nothing from another website. The agent has the internet while it builds: it downloads fonts, and photographs from Openverse and Wikimedia Commons, which state each picture's licence and need no account. Every photograph is listed in the site's `credits.txt`, and none is shown as the client's own work.
 - **The agent looks at the page** in a browser at phone and desktop width, fixes what it sees, and looks again, at most three times.
 
 A workflow of your own repository can publish a page too, for example a report about a release: give it a publish block.
