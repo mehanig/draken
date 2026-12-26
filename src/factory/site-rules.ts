@@ -31,8 +31,9 @@ The brief decides. Where it names a look, a colour, a typeface or a wording, do 
 
 A good site looks as if it could belong to no other business. That comes from the subject, not from decoration.
 
-1. Name the subject's own world: its materials, tools, places, objects, printed matter and words. A tattoo studio has needles,
-   stencils, flash sheets, skin, ink and a street; a bakery has flour, ovens, crates and early mornings. Take the design from there.
+1. Name the subject's own world: its materials, tools, places, objects, printed matter and words. A bicycle workshop has
+   chain grease, spoke keys, repair tags and a wall of tyres; a bakery has flour, ovens, crates and early mornings. List ten
+   such things for this subject and take the design from one that the next business of the same kind would not pick.
 2. Write the plan in your report, in a few lines:
    - **Colours:** 4 to 6, each with a name and a hex value, and which one covers the most area.
    - **Type:** one family or two that are clearly different, and what each is used for.
