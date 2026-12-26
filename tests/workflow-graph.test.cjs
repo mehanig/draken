@@ -72,6 +72,11 @@ test('the DOT file follows the Attractor subset, escapes text, keeps counts out,
  const back=parseGraphDot(dot);assert.equal(back.workflowId,'abc');assert.deepEqual(back.blocks,graph.blocks);assert.deepEqual(back.mainPath,graph.mainPath);
  assert.deepEqual(back.edges,graph.edges.map(({support,...e})=>e));
 });
+test('a workflow written by hand can name the model that runs it',()=>{
+ const {parseWrittenWorkflow}=require('../dist/workflow-learning'),file=extra=>`digraph w { graph [label="Build"${extra}] start [shape=Mdiamond] done [shape=Msquare] build [label="Build", prompt="Build."] start -> build build -> done }`;
+ assert.equal(parseWrittenWorkflow(file('')).model,'');assert.equal(parseWrittenWorkflow(file(', draken_model=" anthropic/claude-fable-5-2 "')).model,'anthropic/claude-fable-5-2');
+ for(const wrong of ['fable','anthropic/','/claude','anthropic/claude fable','Anthropic/claude','a/b; rm -rf'])assert.throws(()=>parseWrittenWorkflow(file(`, draken_model="${wrong}"`)),/draken_model must name a model as provider\/model/,wrong);
+});
 test('a publish block is written to the file and read back; it is an outside action only when the file says so, stands alone and has one arrow out',()=>{
  const file=(attrs,extra='')=>`digraph w { graph [draken_workflow="abc"] start [shape=Mdiamond] done [shape=Msquare] build [label="Build", prompt="Build."] put [label="Publish", prompt="Publish.", ${attrs}] start -> build build -> put put -> done ${extra} }`;
  const graph=parseGraphDot(file('draken_publish="works"'));assert.deepEqual([graph.blocks[1].publish,graph.blocks[1].external],['works',false]);

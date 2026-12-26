@@ -5,10 +5,13 @@ import { deleteSite, discardWaiting, publishWaiting } from '../sites/publish';
 import { previewPath } from '../sites/preview';
 import { addDomain, listSites, removeDomain, setOnline, setSitesAddress, sitesAddress } from '../sites/store';
 import type { SitesPage } from '../sites/types';
+import { setSitesModel, sitesModel } from '../factory/site-builds';
+import { defaultModels } from '../sync/models';
 
 /** The Sites page. */
 const router = Router();
-router.get('/', route((_req, res) => { res.json({ port: config.sitesPort, address: sitesAddress(), sites: listSites() } satisfies SitesPage); }));
+router.get('/', route((_req, res) => { res.json({ port: config.sitesPort, address: sitesAddress(), model: sitesModel(), defaultModel: defaultModels().final, sites: listSites() } satisfies SitesPage); }));
+router.put('/model', route((req, res) => { setSitesModel(req.body?.model); res.status(204).end(); }));
 router.put('/address', route((req, res) => { setSitesAddress(req.body?.address); res.status(204).end(); }));
 router.put('/:name', route((req, res) => { setOnline(String(req.params.name), req.body?.online); res.status(204).end(); }));
 router.delete('/:name', route((req, res) => { deleteSite(String(req.params.name)); res.status(204).end(); }));

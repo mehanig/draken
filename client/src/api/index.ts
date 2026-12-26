@@ -44,6 +44,7 @@ export const factoryRepositories = (signal?: AbortSignal) => request<FactoryRepo
 export const saveFactoryRepository = (repository: Omit<FactoryRepository, 'name'>) => request<FactoryRepository>('/factory/repositories', 'POST', repository);
 export const sitesPage = (signal?: AbortSignal) => request<SitesPage>('/sites', 'GET', undefined, signal);
 export const saveSitesAddress = (address: string) => request<void>('/sites/address', 'PUT', { address });
+export const saveSitesModel = (model: string) => request<void>('/sites/model', 'PUT', { model });
 export const setSiteOnline = (name: string, online: boolean) => request<void>(`/sites/${name}`, 'PUT', { online });
 export const publishSite = (name: string) => request<void>(`/sites/${name}/publish`, 'POST');
 export const discardSiteVersion = (name: string) => request<void>(`/sites/${name}/discard`, 'POST');

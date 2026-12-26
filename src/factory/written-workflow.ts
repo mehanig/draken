@@ -6,6 +6,7 @@ import { saveWorkflowDisplay } from './display-store';
 import { saveWrittenGraph, workflowPurpose, workflowRepository } from './graph-store';
 import { workflowLocation } from './location';
 import { listRepositories } from './repositories';
+import { setWorkflowModel } from './workflow-model';
 import type { FactoryPage } from './types';
 
 /** Save a workflow written by hand as a DOT file, for one of the repositories Factory runs in: the one named, or the
@@ -14,7 +15,7 @@ import type { FactoryPage } from './types';
  * as for any workflow (background preparation, or Enrich in Factory), and it can run once they are. The repository and the
  * purpose (the graph's label) name the workflow, so saving a file with the same purpose again updates that workflow. A
  * block can name a script that a run executes instead of asking the model; those scripts are supplied with the file and
- * replaced together with it. */
+ * replaced together with it. The file can name the model that runs the workflow (`workflow-model.ts`). */
 export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, repository?: unknown): { id: string; created: boolean; file: string } {
   if (typeof source !== 'string' || !source.trim()) throw new HttpError(400, 'Provide the workflow file.');
   const repositories = listRepositories();
@@ -54,6 +55,8 @@ export function saveWrittenWorkflow(source: unknown, supplied: unknown = {}, rep
           index === path.length - 1 && written.done && `The workflow is complete when: ${written.done}`].filter(Boolean).join(' ')) },
         limitations: [], reason: 'Written by hand; not learned from past tasks.', request: '' } };
     saveWorkflowDisplay(proposal);
+    // The file says which model runs the workflow; a file that names none goes back to the configured one.
+    setWorkflowModel(id, written.model);
     return { id, created: !existing, file: saveWrittenGraph(proposal, written, scripts) };
   })();
 }

@@ -1,14 +1,15 @@
 import { test, expect } from '@playwright/test';
 
 test('The Sites page sets the shared address and shows each site with its domains; a site is looked at, published, gets a domain, is taken down and deleted', async ({ page }) => {
-  const state = { port: 40380, address: '', sites: [{ name: 'bakery', url: '', domains: ['bakery.com'], online: true, waitingSince: new Date().toISOString() as string | null, publishedAt: null as string | null }] }, calls: unknown[] = [];
+  const state = { port: 40380, address: '', model: '', defaultModel: 'openai/gpt-default', sites: [{ name: 'bakery', url: '', domains: ['bakery.com'], online: true, waitingSince: new Date().toISOString() as string | null, publishedAt: null as string | null }] }, calls: unknown[] = [];
   const url = (name: string) => state.address ? `https://${state.address.replace('*', name)}` : '';
   await page.route('**/api/sites', route => route.fulfill({ json: { ...state, sites: state.sites.map(site => ({ ...site, url: url(site.name) })) } }));
   await page.context().route('**/site-preview/key/', route => route.fulfill({ contentType: 'text/html', body: '<h1>Bread</h1>' }));
   await page.route('**/api/sites/**', route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/sites/', ''), body = request.postDataJSON(), site = state.sites[0];
     calls.push([request.method(), path, body]);
-    if (path === 'address') { if (!String(body.address).startsWith('*')) return route.fulfill({ status: 400, json: { error: 'Give the address with * for the site’s name, such as *-draken.example.com, or leave it empty.' } }); state.address = body.address; }
+    if (path === 'model') { if (body.model && !body.model.includes('/')) return route.fulfill({ status: 400, json: { error: 'Give the model as provider/model, such as anthropic/claude-sonnet-5, or leave it empty.' } }); state.model = body.model; }
+    else if (path === 'address') { if (!String(body.address).startsWith('*')) return route.fulfill({ status: 400, json: { error: 'Give the address with * for the site’s name, such as *-draken.example.com, or leave it empty.' } }); state.address = body.address; }
     else if (path === 'bakery/domains') { if (body.domain === 'cafe.com') return route.fulfill({ status: 409, json: { error: 'cafe.com already shows the site cafe.' } }); site.domains.push(body.domain); }
     else if (path === 'bakery/preview') return route.fulfill({ json: { path: '/site-preview/key/' } });
     else if (path === 'bakery/publish') { site.waitingSince = null; site.publishedAt = new Date().toISOString(); }
@@ -25,10 +26,15 @@ test('The Sites page sets the shared address and shows each site with its domain
   await expect(page).toHaveURL(/\/sites$/); await expect(nav.getByRole('link', { name: 'Sites', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'Settings', exact: true })).not.toHaveAttribute('aria-current', 'page'); await expect(page.getByRole('heading', { level: 1, name: 'Sites' })).toBeVisible();
   await expect(page.getByText('Set DRAKEN_SITES_PORT')).toHaveCount(0);
-  const address = page.getByLabel('Shared address'), save = page.getByRole('button', { name: 'Save' });
+  const address = page.getByLabel('Shared address'), save = page.getByRole('button', { name: 'Save address' });
   await expect(save).toBeDisabled(); await address.fill('draken.example.com'); await save.click();
   await expect(page.getByRole('alert')).toContainText('Give the address with *'); await expect(address).toHaveValue('draken.example.com');
   await address.fill('*-draken.example.com'); await save.click();
+  // The model that builds sites: empty means the configured one, which the field names.
+  const model = page.getByLabel('Model that builds sites'), saveModel = page.getByRole('button', { name: 'Save model' });
+  await expect(model).toHaveValue(''); await expect(model).toHaveAttribute('placeholder', 'openai/gpt-default'); await expect(saveModel).toBeDisabled();
+  await model.fill('fable'); await saveModel.click(); await expect(page.getByRole('alert')).toContainText('Give the model as provider/model');
+  await model.fill(' anthropic/claude-fable-5-2 '); await saveModel.click(); await expect(model).toHaveValue('anthropic/claude-fable-5-2'); await expect(saveModel).toBeDisabled(); await expect(page.getByRole('alert')).toHaveCount(0);
   const card = page.getByRole('region', { name: 'bakery', exact: true });
   await expect(card).toContainText('Waits for you · bakery-draken.example.com · bakery.com'); await expect(page.getByRole('alert')).toHaveCount(0);
   // One line for each site; its settings are shown when opened.
@@ -64,13 +70,13 @@ test('The Sites page sets the shared address and shows each site with its domain
   page.once('dialog', dialog => void dialog.dismiss()); await card.getByRole('button', { name: 'Delete' }).click(); await expect(card).toBeVisible();
   page.once('dialog', dialog => { expect(dialog.message()).toBe('Delete the site bakery and its files?'); void dialog.accept(); }); await card.getByRole('button', { name: 'Delete' }).click();
   await expect(card).toHaveCount(0); await expect(page.getByText('No sites yet.')).toBeVisible();
-  expect(calls).toEqual([['PUT', 'address', { address: 'draken.example.com' }], ['PUT', 'address', { address: '*-draken.example.com' }], ['POST', 'bakery/preview', null], ['POST', 'bakery/publish', null], ['POST', 'bakery/discard', null], ['POST', 'bakery/domains', { domain: 'cafe.com' }], ['POST', 'bakery/domains', { domain: 'www.bakery.com' }],
+  expect(calls).toEqual([['PUT', 'address', { address: 'draken.example.com' }], ['PUT', 'address', { address: '*-draken.example.com' }], ['PUT', 'model', { model: 'fable' }], ['PUT', 'model', { model: 'anthropic/claude-fable-5-2' }], ['POST', 'bakery/preview', null], ['POST', 'bakery/publish', null], ['POST', 'bakery/discard', null], ['POST', 'bakery/domains', { domain: 'cafe.com' }], ['POST', 'bakery/domains', { domain: 'www.bakery.com' }],
     ['DELETE', 'bakery/domains/bakery.com', null], ['DELETE', 'bakery/domains/www.bakery.com', null], ['PUT', 'bakery', { online: false }], ['PUT', 'bakery', { online: true }], ['DELETE', 'bakery', null]]);
 });
 
 test('Sites says when the public listener is off, and a failed read can be retried', async ({ page }) => {
   let failed = true;
-  await page.route('**/api/sites', route => failed ? route.fulfill({ status: 503, json: { error: 'Synthetic sites failure' } }) : route.fulfill({ json: { port: 0, address: '', sites: [] } }));
+  await page.route('**/api/sites', route => failed ? route.fulfill({ status: 503, json: { error: 'Synthetic sites failure' } }) : route.fulfill({ json: { port: 0, address: '', model: '', defaultModel: 'openai/gpt-default', sites: [] } }));
   await page.goto('/sites');
   await expect(page.getByRole('alert')).toHaveText('Synthetic sites failure');
   failed = false; await page.getByRole('button', { name: 'Retry', exact: true }).click();

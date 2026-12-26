@@ -382,15 +382,18 @@ export function parseGraphDot(source: string): ReadGraph & { workflowId: string 
   return { workflowId: graph.draken_workflow, ...read };
 }
 /** A new workflow written by hand, before Draken knows it. The graph's label is its purpose. Optional fields:
- * draken_applies_when on the graph (when to choose it), draken_done on the graph (what shows it is complete) and
+ * draken_applies_when on the graph (when to choose it), draken_done on the graph (what shows it is complete),
+ * draken_model on the graph (the model that runs it, as provider/model, when not the configured one) and
  * draken_check on a block (how to tell that block worked). */
-export function parseWrittenWorkflow(source: string): ReadGraph & { purpose: string; appliesWhen: string; done: string; checks: Record<string, string> } {
+export function parseWrittenWorkflow(source: string): ReadGraph & { purpose: string; appliesWhen: string; done: string; model: string; checks: Record<string, string> } {
   const { graph, nodes, ...read } = readDot(source);
   text(graph.label, 300, 'the graph label (the workflow\'s purpose)');
   const optional = (value: string | undefined, max: number, what: string) => { if (value !== undefined) text(value, max, what); return value?.trim() || ''; };
   const checks: Record<string, string> = {};
   for (const block of read.blocks) { const check = optional(nodes.get(block.id)?.draken_check, 500, `block ${block.id} draken_check`); if (check) checks[block.id] = check; }
-  return { ...read, purpose: graph.label.trim(), appliesWhen: optional(graph.draken_applies_when, 600, 'draken_applies_when'), done: optional(graph.draken_done, 600, 'draken_done'), checks };
+  const model = optional(graph.draken_model, 120, 'draken_model');
+  if (model && !/^[a-z0-9][a-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(model)) fail('draken_model must name a model as provider/model');
+  return { ...read, purpose: graph.label.trim(), appliesWhen: optional(graph.draken_applies_when, 600, 'draken_applies_when'), done: optional(graph.draken_done, 600, 'draken_done'), model, checks };
 }
 function readDot(source: string): ReadGraph & { graph: Record<string, string>; nodes: Map<string, Record<string, string>> } {
   if (source.length > 200000) fail('file exceeds 200000 characters');

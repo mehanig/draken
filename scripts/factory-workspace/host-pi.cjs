@@ -8,7 +8,8 @@ function sdkConfiguration(){
  if(!entry||!path.isAbsolute(entry))throw Error('Configure DRAKEN_FACTORY_PI_SDK with the dist/index.js of the pi SDK installed on this machine');
  const actual=fs.realpathSync(entry),pkg=JSON.parse(fs.readFileSync(path.resolve(actual,'../../package.json'),'utf8'));
  if(pkg.name!=='@earendil-works/pi-coding-agent')throw Error('DRAKEN_FACTORY_PI_SDK does not point at the pi SDK');
- const model=defaultModels().final;if(!model||!model.includes('/'))throw Error('Configure the final summarization model as provider/model');
+ // The workflow's own model when it names one, otherwise the model configured for every run.
+ const model=process.env.DRAKEN_FACTORY_MODEL||defaultModels().final;if(!model||!model.includes('/'))throw Error('Configure the final summarization model as provider/model');
  return {entry:actual,model,agent:selectedPi().agent};
 }
 /** The login file a run container gets: the provider's current access token and nothing that can renew it.
