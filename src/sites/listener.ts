@@ -19,8 +19,10 @@ export function createSitesApp() {
     if (typeof target === 'function') { target(req, res, next); return; }
     if (!target) return next();
     let serve = files.get(target);
-    // Browsers keep files but ask whether they changed, so a new version shows at once.
-    if (!serve) files.set(target, serve = express.static(path.join(sitesDir(), target), { setHeaders: response => { response.setHeader('Cache-Control', 'no-cache'); } }));
+    // Browsers keep files but ask whether they changed, so a new version shows at once. `private` is for a proxy in front:
+    // Cloudflare replaces a bare `no-cache` on styles, scripts and pictures with four hours, and a page then shows its new
+    // text with its old styles. It leaves `private` as it is.
+    if (!serve) files.set(target, serve = express.static(path.join(sitesDir(), target), { setHeaders: response => { response.setHeader('Cache-Control', 'private, no-cache'); } }));
     serve(req, res, next);
   });
   app.use((_req, res) => { res.status(404).type('text/plain').send('There is nothing at this address.'); });
