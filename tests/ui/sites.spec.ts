@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-test('Settings → Sites sets the shared address and shows each site with its domains; a site is looked at, published, gets a domain, is taken down and deleted', async ({ page }) => {
+test('The Sites page sets the shared address and shows each site with its domains; a site is looked at, published, gets a domain, is taken down and deleted', async ({ page }) => {
   const state = { port: 40380, address: '', sites: [{ name: 'bakery', url: '', domains: ['bakery.com'], online: true, waitingSince: new Date().toISOString() as string | null, publishedAt: null as string | null }] }, calls: unknown[] = [];
   const url = (name: string) => state.address ? `https://${state.address.replace('*', name)}` : '';
   await page.route('**/api/sites', route => route.fulfill({ json: { ...state, sites: state.sites.map(site => ({ ...site, url: url(site.name) })) } }));
@@ -18,11 +18,12 @@ test('Settings → Sites sets the shared address and shows each site with its do
     else state.sites = [];
     return route.fulfill({ status: 204 });
   });
-  await page.goto('/settings');
-  const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  await nav.getByRole('link', { name: 'Sites' }).click();
-  await expect(page).toHaveURL(/\/settings\/sites$/); await expect(nav.getByRole('link', { name: 'Sites' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
+  // Sites is a page of its own in the main menu, not a part of Settings.
+  await page.goto('/settings'); await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['General', 'Connectors', 'Repositories']);
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  await nav.getByRole('link', { name: 'Sites', exact: true }).click();
+  await expect(page).toHaveURL(/\/sites$/); await expect(nav.getByRole('link', { name: 'Sites', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Settings', exact: true })).not.toHaveAttribute('aria-current', 'page'); await expect(page.getByRole('heading', { level: 1, name: 'Sites' })).toBeVisible();
   await expect(page.getByText('Set DRAKEN_SITES_PORT')).toHaveCount(0);
   const address = page.getByLabel('Shared address'), save = page.getByRole('button', { name: 'Save' });
   await expect(save).toBeDisabled(); await address.fill('draken.example.com'); await save.click();
@@ -70,7 +71,7 @@ test('Settings → Sites sets the shared address and shows each site with its do
 test('Sites says when the public listener is off, and a failed read can be retried', async ({ page }) => {
   let failed = true;
   await page.route('**/api/sites', route => failed ? route.fulfill({ status: 503, json: { error: 'Synthetic sites failure' } }) : route.fulfill({ json: { port: 0, address: '', sites: [] } }));
-  await page.goto('/settings/sites');
+  await page.goto('/sites');
   await expect(page.getByRole('alert')).toHaveText('Synthetic sites failure');
   failed = false; await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Off. Set DRAKEN_SITES_PORT and restart Draken to serve sites.'); await expect(page.getByRole('alert')).toHaveCount(0);

@@ -136,7 +136,7 @@ async function main(){
    const response=await fetch(new URL(`/api/factory/workspaces/${path.basename(path.dirname(output))}/publications`,authorization.origin),{method:'POST',signal:controller.signal,redirect:'error',headers:{'Content-Type':'application/json',Authorization:'Bearer '+process.env.DRAKEN_FACTORY_TOKEN},
     body:JSON.stringify({block:event.block,visit:event.id})});
    const body=await response.json().catch(()=>({}));if(!response.ok)throw Error(body.error||`The server answered ${response.status}.`);
-   text=`Draken has the site. It is not public yet: the user looks at it in Settings → Sites and publishes it there. Its address will be ${body.url}`;
+   text=`Draken has the site. It is not public yet: the user looks at it on the Sites page and publishes it there. Its address will be ${body.url}`;
   }catch(error){if(controller.signal.aborted)return;code=1;text=error.message;}
   record({type:'publish-result',block:event.block,code,detail:text});
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:text}));fs.renameSync(file+'.tmp',file);

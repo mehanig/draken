@@ -3,7 +3,7 @@ import { getDb } from '../db/schema';
 import { HttpError } from '../errors';
 import type { PublicSite } from './types';
 
-/** The saved records of public websites (Settings → Sites): each site's name, the piece of work that owns it, whether a version
+/** The saved records of public websites (the Sites page): each site's name, the piece of work that owns it, whether a version
  * waits for the user, when it was published, whether it is online, and its own domains. The shared address is a setting. Files are in `publish.ts`; nothing here reads them. */
 const ADDRESS = 'sites_address';
 
@@ -41,7 +41,7 @@ export function hostTarget(host: string): RequestHandler | string | undefined {
  * user. A new site gets a name no other site has (a taken name gets a number), and keeps it: only the work that owns a site
  * hands versions to it. */
 export function siteOfWork(owner: string, wanted: string): { name: string; url: string } {
-  if (!addressEnd()) throw new HttpError(409, 'Publishing is not set up: give the sites’ address in Settings → Sites.');
+  if (!addressEnd()) throw new HttpError(409, 'Publishing is not set up: give the sites’ address on the Sites page.');
   if (!siteName(wanted)) throw new HttpError(400, `${wanted} cannot be an address: use a-z, 0-9 and hyphens, at most 50 characters.`);
   const db = getDb(), now = new Date().toISOString();
   const name = db.transaction(() => {

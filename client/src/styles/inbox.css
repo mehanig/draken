@@ -75,3 +75,6 @@
 .inbox-schedules a { color: var(--ink); }
 
 .inbox-context { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--rule); padding-left: 10px; max-width: 61ch; line-height: 1.5; }
+/* Room under the thread when it is scrolled to its end. */
+.inbox-thread { scroll-margin-bottom: 48px; }
+.inbox-to-latest { position: fixed; right: 24px; bottom: 24px; z-index: 5; width: 48px; height: 48px; background: var(--crest); }

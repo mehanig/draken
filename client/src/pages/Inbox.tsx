@@ -1,6 +1,6 @@
 import { statusClass } from '../status';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings, User } from 'lucide-react';
+import { ArrowDown, ArrowLeft, Factory, Inbox as InboxIcon, PenLine, Plus, Repeat, Settings, User } from 'lucide-react';
 import { cancelInbox, inbox, inboxThread, periodicMessages, replyInbox, answerInbox, resumePeriodic, retryInbox, sendManualMessage, sendPeriodicMessage, stopPeriodic } from '../api';
 import { RunView } from '../components/RunView';
 import { requestId } from '../request-id';
@@ -148,10 +148,28 @@ function Thread({ id, onChange, navigate }: { id: number; onChange: () => void; 
     finally { setBusy(false); }
   };
   const openWorkflow = (workflow: string) => { navigate('/factory'); setTimeout(() => { window.location.hash = `workflow-${workflow}`; }, 0); };
+  // A thread opens at its latest entry and stays there while entries arrive or grow, until the reader scrolls up. Then a button
+  // leads back down.
+  const article = useRef<HTMLElement>(null), following = useRef(true), [away, setAway] = useState(false), loaded = !!thread;
+  const toLatest = useCallback((smooth = false) => { following.current = true; setAway(false); article.current?.scrollIntoView({ block: 'end', behavior: smooth ? 'smooth' : 'auto' }); }, []);
+  useEffect(() => {
+    if (!loaded || !article.current) return;
+    // The end of the thread, not of the page: the list beside it can be longer.
+    const atLatest = () => article.current!.getBoundingClientRect().bottom - window.innerHeight < 120;
+    // Only the reader moving up stops the following. A scroll event can arrive after the thread has grown and before it is
+    // scrolled again, so being away from the end is not a sign of that.
+    let last = window.scrollY;
+    const onScroll = () => { const y = window.scrollY; if (y < last - 4) following.current = false; else if (atLatest()) following.current = true; last = y; setAway(!following.current); };
+    const grown = new ResizeObserver(() => { if (following.current) toLatest(); });
+    grown.observe(article.current); toLatest();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => { grown.disconnect(); window.removeEventListener('scroll', onScroll); };
+  }, [loaded, toLatest]);
   if (!thread) return error ? <p role="alert">{error}</p> : <p role="status" className="muted">Loading…</p>;
   // A run that the message's run started in another repository is shown inside that run, not as a run of its own here.
   const lastStartedIndex = thread.events.map(event => event.kind === 'started' && !event.data.firstRun).lastIndexOf(true);
-  return <article className="inbox-thread">
+  return <article className="inbox-thread" ref={article}>
+    {away && <button type="button" className="icon-button inbox-to-latest" aria-label="Scroll to the latest entry" onClick={() => toLatest(true)}><ArrowDown size={20} /></button>}
     <header className="inbox-thread-head">
       <div className="factory-line"><h2>{thread.title || 'Message'}</h2><Status item={thread} /></div>
       <p className="inbox-thread-meta">{thread.repository && <><span className="inbox-repository">{thread.repository}</span>{' '}</>}

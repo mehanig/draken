@@ -5,18 +5,18 @@ Draken can build web pages and serve them to the public, each at its own address
 ## Set up
 
 1. Set `DRAKEN_SITES_PORT` (for example 40380) and restart Draken. A second listener starts on 127.0.0.1 at that port. It serves sites and nothing else: Draken's pages, API and other files are not on it. Unset means off.
-2. In **Settings → Sites**, give the shared address with `*` for a site's name, for example `*-draken.example.com`. The site `cafe` is then at `cafe-draken.example.com`.
+2. On the **Sites** page, give the shared address with `*` for a site's name, for example `*-draken.example.com`. The site `cafe` is then at `cafe-draken.example.com`.
 3. Point a tunnel or reverse proxy at `http://127.0.0.1:<DRAKEN_SITES_PORT>`. **Never point a public host name at `DRAKEN_PORT`.**
 
 `DRAKEN_SITES_DIR` optionally names the folder for the sites' files; otherwise it is `sites/` in the data directory.
 
-Settings → Sites lists every site. There you look at a site and publish it, give it domains of its own (`cafe.com`), take it down (nothing is shown; files and domains are kept), put it online again, or delete it with its files.
+The Sites page lists every site. There you look at a site and publish it, give it domains of its own (`cafe.com`), take it down (nothing is shown; files and domains are kept), put it online again, or delete it with its files.
 
 ### Cloudflare Tunnel
 
 Add the public hostname `*.example.com` to `http://127.0.0.1:<DRAKEN_SITES_PORT>`. A wildcard stands for a whole label, so Cloudflare cannot match `*-draken` itself; Draken answers 404 to every name that is not a site. A name with a DNS record of its own keeps that record. If the dashboard makes no DNS record for the wildcard, add a proxied CNAME `*` to `<tunnel id>.cfargotunnel.com`. Cloudflare's free certificate covers `*.example.com` but not `*.works.example.com`.
 
-A tunnel only routes host names of zones in your own Cloudflare account. A site's own domain that belongs to someone else needs Cloudflare for SaaS custom hostnames, or another proxy that sends that domain to the sites' port. Draken only has to be told the domain in Settings → Sites.
+A tunnel only routes host names of zones in your own Cloudflare account. A site's own domain that belongs to someone else needs Cloudflare for SaaS custom hostnames, or another proxy that sends that domain to the sites' port. Draken only has to be told the domain on the Sites page.
 
 ## Asking for a website
 
@@ -41,7 +41,7 @@ A workflow of your own repository can publish a page too, for example a report a
 Nothing a run built is public until you publish it.
 
 1. **A run hands a site over** at a publish block of its workflow (`draken_publish="works"`, see `docs/factory-plan.md`). The folder it names must hold exactly one folder, the site, with an `index.html`. The site's folder name becomes the site's name: `a-z`, `0-9` and hyphens, at most 50 characters. A name that another site has gets a number (`cafe-2`).
-2. **The version waits.** Settings → Sites shows the site as "Waits for you". The public sees nothing of it.
+2. **The version waits.** The Sites page shows the site as "Waits for you". The public sees nothing of it.
 3. **You look at it** with "Look at it". (For a site that is already public and has no new version waiting, "Look at it" opens its public address instead: its own domain when it has one.) It opens in a new tab at an address of Draken with a random key, good for 7 days or until Draken restarts. It is an address of your dashboard, so it is for you, not for clients. The browser is told to treat the page as a foreign one, so the site's scripts cannot read your sign-in or use Draken as you.
 4. **You press Publish.** The version becomes public at the site's addresses.
 

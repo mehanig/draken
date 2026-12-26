@@ -347,7 +347,7 @@ export function startChildRun(parentId: string, blockId: string, visit: number, 
   })().catch(error => logFailure('A run in another repository could not be started', { factory_run: parentId }, error));
 }
 /** A going run reached a publish block. Its files were copied out of the container into the run's folder; the one website in them
- * becomes the next version of the site of the piece of work `owner`, which the user publishes in Settings → Sites. The same visit
+ * becomes the next version of the site of the piece of work `owner`, which the user publishes on the Sites page. The same visit
  * hands over once. */
 export function publishFromRun(id: string, blockId: string, visit: number, owner: string): { url: string } {
   if (!validId(id) || !Number.isInteger(visit) || visit < 1 || visit > 100) throw new HttpError(400, 'Invalid publication.');

@@ -14,7 +14,10 @@ test('Settings connector navigation preserves URLs and displays actual manual se
   await expect(manual).toContainText('No settings.');
   await expect(page.getByRole('region', { name: 'Periodic', exact: true })).toContainText('Repeating now');
   await expect(page.locator('.connector-card')).toHaveCount(7);
-  await expect(page.getByRole('region', { name: 'Website', exact: true })).toContainText('Off: turn on public sites in Settings → Sites');
+  await expect(page.getByRole('region', { name: 'Website', exact: true })).toContainText('Off: turn on public sites on the Sites page');
+  // A setting is as wide as its card: its label and value are not squeezed into a narrow column.
+  const setting = page.getByRole('region', { name: 'Website', exact: true }).locator('dl > div'), card = page.getByRole('region', { name: 'Website', exact: true });
+  expect((await setting.boundingBox())!.width).toBeGreaterThan((await card.boundingBox())!.width * 0.8);
   await expect(page.getByRole('region', { name: 'Plan', exact: true })).toContainText('An approved item of a plan becomes a message');
   // GitHub is off until turned on here; looking at the page changes nothing.
   const github = page.getByRole('region', { name: 'GitHub', exact: true });
