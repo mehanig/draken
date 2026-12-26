@@ -9,7 +9,10 @@ The brief decides. Where it names a look, a colour, a typeface or a wording, do 
 
 ## What is delivered
 
-- Plain files: \`index.html\` and what it needs, all inside the site's folder. No build step and nothing that must run on a server.
+- Plain files: \`index.html\` and what it needs, all inside the site's folder. Nothing has to be built or run on a server
+  after you hand it over. What you build it with is yours to choose.
+- Libraries are welcome where they serve the design: for animation, scrolling, 3D, or anything else a studio would reach for.
+  Download the file the browser needs (for example with \`npm pack <name>\` in \`/tmp\`) and keep it in the folder.
 - Every path is relative, so the site works at any address.
 - Fonts, pictures and scripts are files in the folder. The finished site loads nothing from another website: it must not
   depend on one, and a visitor's address must not be sent to one.
@@ -103,9 +106,15 @@ And these habits, which give a generated page away:
 
 ## Movement
 
-- One composed moment, such as the first screen arriving, is better than effects scattered over the page.
-- Movement that answers the visitor (opening, expanding, confirming) is welcome when it shows what changed.
-- Everything is visible and usable without movement. Respect \`prefers-reduced-motion\`.
+- Movement is part of the design, not a finish. When the brief asks for a rich, fancy or expensive look, or when movement is
+  the idea, build it fully: scenes that stay in place and change as the page is scrolled, drawings that draw themselves,
+  one state turning into the next, smooth scrolling. Use a library made for it instead of writing a weaker one by hand.
+- Compose it. One way of moving runs through the whole page, with its own timing and easing; unrelated effects on every
+  element look cheap, and so does every section fading in the same way.
+- Several pictures of one thing are better as one scene that transforms than as a row of pictures.
+- Movement that answers the visitor (opening, expanding, confirming) shows what changed.
+- It must stay smooth on a phone. Everything is readable and usable without movement, and \`prefers-reduced-motion\` gets a
+  still version.
 
 ## Words
 
