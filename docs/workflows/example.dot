@@ -8,6 +8,8 @@
 // Optional fields:
 //   draken_applies_when  (graph)  when this workflow should be chosen for a request
 //   draken_done          (graph)  what shows that a run is complete
+//   draken_model="provider/model" (graph)  the model that runs this workflow, such as anthropic/claude-sonnet-5, when it
+//                                 is not the one configured for every run. Its provider must be signed in to pi on this machine.
 //   draken_check         (box)    how to tell that this step worked
 //   draken_external=true (box)    this step changes something outside the run; it runs only when the request allows it
 //   draken_script="file.mjs" (box) the run executes this Node script for the step and asks no model; add the file with the

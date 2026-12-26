@@ -24,6 +24,10 @@ With sites turned on, write what you want in the Inbox: "Build a website for a t
 
 That folder holds no code and has no credentials file, so a run there can read nothing but the site it builds. A site's files stay with the runs of its own thread and are never committed, so the run of one site does not see another. The folder is not shown in Settings → Repositories. Its workflow is in Factory like any other and can be disabled there. A site is built in Playwright's Docker image (about 2 GB, downloaded the first time), because the agent looks at its own page in a browser.
 
+### Which model builds a site
+
+The Sites page has a field "Model that builds sites", as provider/model, for example `anthropic/claude-sonnet-5`. Empty means the model configured for every run. The provider must be signed in to pi on this machine with `/login`. Choosing the workflow for a message still uses the configured model.
+
 ### How Draken designs a site
 
 The folder holds `RULES.md`, which the agent reads before it plans anything, and `tools/look.mjs`. Draken writes both; a new version of Draken replaces them. The rules gather what published design guidance for coding agents agrees on (Anthropic's frontend-design skill and aesthetics cookbook, Impeccable, Taste Skill, Vercel's web interface guidelines):
