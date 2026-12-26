@@ -7,6 +7,7 @@ import { Home } from './pages/Home';
 import { linkClick } from './navigation';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
+import { Sites } from './components/Sites';
 import { Factory } from './pages/Factory';
 import { Inbox } from './pages/Inbox';
 import { Plans } from './pages/Plans';
@@ -64,7 +65,8 @@ function AppContent() {
         <a href="/plans" onClick={event => linkClick(event, navigate, '/plans')} aria-current={/^\/plans(?:\/|$)/.test(path) ? 'page' : undefined}>Plans</a>
         <a href="/history" onClick={event => linkClick(event, navigate, '/history')} aria-current={/^\/history(?:\/|$)/.test(path) ? 'page' : undefined}>Search history</a>
         <a href="/factory" onClick={event => linkClick(event, navigate, '/factory')} aria-current={/^\/factory(?:\/runs)?\/?$/.test(path) ? 'page' : undefined}>Factory</a>
-        <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings(?:\/(?:connectors|repositories|sites))?\/?$/.test(path) ? 'page' : undefined}>Settings</a>
+        <a href="/sites" onClick={event => linkClick(event, navigate, '/sites')} aria-current={/^\/sites\/?$/.test(path) ? 'page' : undefined}>Sites</a>
+        <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={/^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? 'page' : undefined}>Settings</a>
         {authEnabled && <><span className="muted small header-username">{username}</span><button className="icon-button" onClick={() => { if (!guard.current || guard.current()) { setMenuOpen(false); logout(); } }} aria-label="Sign out"><LogOut size={18} /></button></>}
       </nav>
     </header>
@@ -73,7 +75,8 @@ function AppContent() {
       : /^\/factory(?:\/runs)?\/?$/.test(path) ? <Factory tab={/^\/factory\/runs/.test(path) ? 'runs' : 'workflows'} navigate={navigate} />
       : /^\/inbox(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Inbox selected={inboxSelection(path)} navigate={navigate} />
       : /^\/plans(?:\/(?:new|[1-9]\d*))?\/?$/.test(path) ? <Plans selected={path.split('/')[2] === 'new' ? 'new' : Number(path.split('/')[2]) || null} navigate={navigate} />
-      : /^\/settings(?:\/(?:connectors|repositories|sites))?\/?$/.test(path) ? <Settings tab={/^\/settings\/connectors/.test(path) ? 'connectors' : /^\/settings\/repositories/.test(path) ? 'repositories' : /^\/settings\/sites/.test(path) ? 'sites' : 'general'} navigate={navigate} />
+      : /^\/settings(?:\/(?:connectors|repositories))?\/?$/.test(path) ? <Settings tab={/^\/settings\/connectors/.test(path) ? 'connectors' : /^\/settings\/repositories/.test(path) ? 'repositories' : 'general'} navigate={navigate} />
+      : /^\/sites\/?$/.test(path) ? <main className="settings-page" aria-labelledby="sites-title"><h1 id="sites-title">Sites</h1><Sites /></main>
       : path === '/' ? <Home navigate={navigate} /> : <main className="sync-home"><h1>Page not found</h1><a href="/" onClick={event => linkClick(event, navigate, '/')}>All syncs</a></main>}
   </div>;
 }

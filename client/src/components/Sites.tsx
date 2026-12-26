@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { addSiteDomain, deleteSite, discardSiteVersion, publishSite, removeSiteDomain, saveSitesAddress, setSiteOnline, sitePreview, sitesPage } from '../api';
 import type { PublicSite, SitesPage } from '../../../src/sites/types';
+import '../styles/settings.css';
 
 /** Runs one change, shows why it failed, and reads the page again when it worked. */
 function useChange(onDone: () => void) {

@@ -34,7 +34,7 @@ const ENVIRONMENT = { schema: 1, image: 'mcr.microsoft.com/playwright:v1.64.1-no
 const README = `# Site builds
 
 Draken builds websites here. A run starts from this folder, builds one site in works/<name>/ by the rules in RULES.md and
-hands it to Draken's public sites, where it waits until you publish it in Settings → Sites. No site is committed here.
+hands it to Draken's public sites, where it waits until you publish it on the Sites page. No site is committed here.
 
 Draken writes these files. A new version of Draken replaces them.
 `;
@@ -69,7 +69,7 @@ const WORKFLOW = `digraph workflow {
   ]
   report [
     label="Report",
-    prompt="Say that the site waits for the user in Settings → Sites, give the address it will have, say in two sentences what the site shows, and list what the client still has to supply."
+    prompt="Say that the site waits for the user on the Sites page, give the address it will have, say in two sentences what the site shows, and list what the client still has to supply."
   ]
   start -> design
   design -> build
@@ -90,7 +90,7 @@ const GUIDANCE: Guidance = {
     { step: 3, approach: 'Run node tools/look.mjs works/<name> and open every picture it saves with the read tool. Judge the pictures as a visitor would, at phone and desktop width, against RULES.md. Fix the weakest thing first, run it again, and stop after a round that finds nothing or after three rounds.',
       checks: ['tools/look.mjs reports no console errors, no missing files, nothing loaded from another website and no sideways scrolling.', 'The pictures were opened and the report says what they show.'] },
     { step: 4, approach: 'Draken does this step, not the agent: it copies works/ and keeps the site until the user publishes it.', checks: ['Draken’s answer gives the address the site will have.'] },
-    { step: 5, approach: 'Report the address Draken gave, that the site waits for the user in Settings → Sites, what the site shows, and what the client still has to supply.', checks: ['The report holds the address.'] },
+    { step: 5, approach: 'Report the address Draken gave, that the site waits for the user on the Sites page, what the site shows, and what the client still has to supply.', checks: ['The report holds the address.'] },
   ],
   review: ['Read the pages once as a visitor would: the text is about this business, nothing is cut off on a narrow screen, no placeholder text is left unmarked, and no invented fact is stated.'],
   completion: ['Draken has the site and the report gives the address it will have once published.'],

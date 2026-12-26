@@ -5,7 +5,7 @@ import { receive } from '../inbox';
 import { getAuthConfig } from '../auth/middleware';
 import { WEBSITE_CONNECTOR } from './index';
 
-/** The site name at the shared address of public sites (Settings → Sites) where orders are sent. */
+/** The site name at the shared address of public sites (the Sites page) where orders are sent. */
 export const ORDERS_NAME = 'orders';
 /** website: an order from the form of the website named by DRAKEN_ORDERS_ORIGIN becomes an Inbox message that waits for the user's
  * approval. Anyone can send one, so the task is written here and the visitor's words are given in it as a quotation. */

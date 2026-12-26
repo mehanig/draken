@@ -23,7 +23,7 @@ export function previewRouter(): Router {
   const router = Router();
   router.use('/:key', (req, res) => {
     const entry = keys.get(String(req.params.key));
-    if (!entry || entry.until <= Date.now()) { res.status(404).type('text/plain').send('This preview has ended. Open it again from Settings → Sites.'); return; }
+    if (!entry || entry.until <= Date.now()) { res.status(404).type('text/plain').send('This preview has ended. Open it again from the Sites page.'); return; }
     const root = waits(entry.name) ? draftDir(entry.name) : path.join(sitesDir(), entry.name);
     if (!fs.existsSync(root)) { res.status(404).type('text/plain').send('This site has no files.'); return; }
     // A sandboxed page has no address of its own, so its own scripts and fonts are let through by name; the key is kept out of

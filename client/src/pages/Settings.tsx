@@ -1,7 +1,6 @@
 import { linkClick } from '../navigation';
 import { Connectors } from '../components/Connectors';
 import { Repositories } from '../components/Repositories';
-import { Sites } from '../components/Sites';
 import '../styles/settings.css';
 import { InfoDisclosure } from '../components/InfoDisclosure';
 import { useEffect, useState } from 'react';
@@ -12,16 +11,15 @@ import { AgentSources } from '../components/AgentSources';
 import { SetupPanel } from '../components/SetupPanel';
 import { PreparationUsageDashboard } from '../components/PreparationUsage';
 
-export function Settings({ tab, navigate }: { tab: 'general' | 'connectors' | 'repositories' | 'sites'; navigate: (path: string) => void }) {
+export function Settings({ tab, navigate }: { tab: 'general' | 'connectors' | 'repositories'; navigate: (path: string) => void }) {
   return <main className="settings-page" aria-labelledby="settings-title">
     <h1 id="settings-title">Settings</h1>
     <nav className="section-tabs" aria-label="Settings sections">
       <a href="/settings" onClick={event => linkClick(event, navigate, '/settings')} aria-current={tab === 'general' ? 'page' : undefined}>General</a>
       <a href="/settings/connectors" onClick={event => linkClick(event, navigate, '/settings/connectors')} aria-current={tab === 'connectors' ? 'page' : undefined}>Connectors</a>
       <a href="/settings/repositories" onClick={event => linkClick(event, navigate, '/settings/repositories')} aria-current={tab === 'repositories' ? 'page' : undefined}>Repositories</a>
-      <a href="/settings/sites" onClick={event => linkClick(event, navigate, '/settings/sites')} aria-current={tab === 'sites' ? 'page' : undefined}>Sites</a>
     </nav>
-    {tab === 'connectors' ? <Connectors /> : tab === 'repositories' ? <Repositories /> : tab === 'sites' ? <Sites /> : <GeneralSettings />}
+    {tab === 'connectors' ? <Connectors /> : tab === 'repositories' ? <Repositories /> : <GeneralSettings />}
   </main>;
 }
 

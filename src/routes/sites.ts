@@ -6,7 +6,7 @@ import { previewPath } from '../sites/preview';
 import { addDomain, listSites, removeDomain, setOnline, setSitesAddress, sitesAddress } from '../sites/store';
 import type { SitesPage } from '../sites/types';
 
-/** Settings → Sites. */
+/** The Sites page. */
 const router = Router();
 router.get('/', route((_req, res) => { res.json({ port: config.sitesPort, address: sitesAddress(), sites: listSites() } satisfies SitesPage); }));
 router.put('/address', route((req, res) => { setSitesAddress(req.body?.address); res.status(204).end(); }));

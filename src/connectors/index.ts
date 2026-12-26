@@ -54,5 +54,5 @@ const CONNECTORS: ConnectorSettings[] = [{
 export const connectorName = (id: string) => CONNECTORS.find(connector => connector.id === id)?.name || id;
 export const connectorSettings = (): ConnectorSettings[] => CONNECTORS.map(connector => connector.id === PERIODIC_CONNECTOR
   ? { ...connector, settings: [{ label: 'Repeating now', value: String(activePeriodicCount()) }] }
-  : connector.id === WEBSITE_CONNECTOR ? { ...connector, settings: [{ label: 'Takes orders from', value: config.sitesPort && sitesAddress() && config.ordersOrigin || 'Off: turn on public sites in Settings → Sites and set DRAKEN_ORDERS_ORIGIN.' }] }
+  : connector.id === WEBSITE_CONNECTOR ? { ...connector, settings: [{ label: 'Takes orders from', value: config.sitesPort && sitesAddress() && config.ordersOrigin || 'Off: turn on public sites on the Sites page and set DRAKEN_ORDERS_ORIGIN.' }] }
   : connector.id === GITHUB_CONNECTOR ? { ...connector, ...githubSettings() } : connector);

@@ -59,7 +59,7 @@ test('a site is one plain folder with a usable name and an index.html; a refused
   const two = made('one'); fs.mkdirSync(path.join(two, 'two')); assert.throws(() => publishSite(two, 'message:1'), /exactly one site's folder; it holds 2/);
   const linked = made('linked'); fs.symlinkSync('/etc/passwd', path.join(linked, 'linked/x')); assert.throws(() => publishSite(linked, 'message:1'), /x is a link or a special file/);
   assert.deepEqual(fs.readdirSync(path.join(root, 'data/sites')), ['.waiting']); assert.deepEqual(fs.readdirSync(path.join(root, 'data/sites/.waiting')), []); assert.deepEqual(store.listSites(), []);
-  store.setSitesAddress(''); refused(() => publishSite(made('bakery'), 'message:1'), 409, /give the sites’ address in Settings → Sites/);
+  store.setSitesAddress(''); refused(() => publishSite(made('bakery'), 'message:1'), 409, /give the sites’ address on the Sites page/);
   store.setSitesAddress('*-draken.example.com'); delete process.env.DRAKEN_SITES_PORT; refused(() => publishSite(made('bakery'), 'message:1'), 409, /set DRAKEN_SITES_PORT/);
   for (const wrong of ['example.com', '*', '*-draken', 'https://*.example.com', '*.example.com/x', 7]) refused(() => store.setSitesAddress(wrong), 400, /Give the address with \*/);
 });

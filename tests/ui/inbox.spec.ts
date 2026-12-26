@@ -268,3 +268,19 @@ test('a run that waits at a question block shows the question under its graph; A
   await expect(view.getByRole('button', { name: 'Approve' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('a long thread opens at its latest entry; scrolled up, it stays there and a button leads back down', async ({ page }) => {
+  const state = await fakeInbox(page), long = (n: number) => event(n, 'factory', 'question', `Entry ${n}. ${'A long report. '.repeat(120)}`);
+  const message = item(7, 'Long work', 'needs_reply'), thread = { ...message, request: 'Do it.', runId: null, waitingFor: null, events: Array.from({ length: 12 }, (_, n) => long(n + 1)) };
+  state.items = [message]; state.threads.set(7, thread);
+  await page.setViewportSize({ width: 1280, height: 800 }); await page.goto('/inbox/7');
+  const gap = () => page.evaluate(() => Math.round(document.querySelector('.inbox-thread')!.getBoundingClientRect().bottom - innerHeight)), down = page.getByRole('button', { name: 'Scroll to the latest entry' });
+  await expect(page.getByRole('textbox', { name: 'Reply' })).toBeInViewport(); await expect(page.getByText('Entry 12.')).toBeVisible(); expect(await gap()).toBeLessThanOrEqual(0); await expect(down).toHaveCount(0);
+  // The reader scrolls up: the button appears, and the thread stays where it is.
+  await page.mouse.wheel(0, -2500); await expect(down).toBeVisible(); const away = await gap(); expect(away).toBeGreaterThan(1500);
+  await page.waitForTimeout(400); expect(await gap()).toBe(away);
+  await down.click(); await expect(page.getByRole('textbox', { name: 'Reply' })).toBeInViewport(); await expect(down).toHaveCount(0);
+  // Short threads have nothing to scroll to.
+  const short = item(8, 'Short', 'needs_reply'); state.items.push(short); state.threads.set(8, { ...short, request: 'Do it.', runId: null, waitingFor: null, events: [event(1, 'factory', 'question', 'Which one?')] });
+  await page.goto('/inbox/8'); await expect(page.getByText('Which one?')).toBeVisible(); await expect(down).toHaveCount(0); expect(await page.evaluate(() => scrollY)).toBe(0);
+});

@@ -8,7 +8,7 @@ import { sitesDir } from './publish';
 import { hostTarget } from './store';
 
 /** Public websites have a listener of their own, on this machine only, for a tunnel or proxy to point at. It answers the hosts saved
- * in Settings → Sites (a site's name at the shared address, or a site's own domain) with that site's files and nothing else. It has
+ * on the Sites page (a site's name at the shared address, or a site's own domain) with that site's files and nothing else. It has
  * no route to Draken's pages, API or other files. Every site is its own host, so a browser keeps the sites apart. */
 export function createSitesApp() {
   const app = express(), files = new Map<string, express.Handler>();
