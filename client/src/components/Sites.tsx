@@ -27,14 +27,20 @@ function AddressForm({ saved, onDone }: { saved: string; onDone: () => void }) {
 /** What the public sees of the site now, in a few words; empty when it is simply online. */
 const stateOf = (site: PublicSite) => site.waitingSince ? (site.publishedAt ? 'New version waits for you' : 'Waits for you') : site.online ? '' : 'Taken down';
 
+/** Where the public sees the site: its own domain when it has one, otherwise its name at the shared address. Empty while the
+ * public sees nothing of it. */
+const publicAddress = (site: PublicSite) => site.publishedAt && site.online ? (site.domains[0] ? `https://${site.domains[0]}` : site.url) : '';
+
 function SiteSettings({ site, onDone }: { site: PublicSite; onDone: () => void }) {
-  const [domain, setDomain] = useState(''), { busy, error, act } = useChange(onDone);
+  const [domain, setDomain] = useState(''), { busy, error, act } = useChange(onDone), address = publicAddress(site);
   // The tab is opened at the click, so the browser allows it, and is cut off from this page before the site is loaded into it.
   const preview = () => { const tab = window.open('about:blank', '_blank'); if (tab) tab.opener = null; void act(async () => { try { const { path } = await sitePreview(site.name); if (tab) tab.location.href = path; } catch (cause) { tab?.close(); throw cause; } }); };
   return <div className="repository-form">
     <div className="repository-actions">
       {site.waitingSince && <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void act(() => publishSite(site.name))}>{site.publishedAt ? 'Publish new version' : 'Publish'}</button>}
-      <button className="btn btn-secondary" type="button" disabled={busy} onClick={preview}>{site.waitingSince && site.publishedAt ? 'Look at new version' : 'Look at it'}</button>
+      {/* A site the public sees is looked at where the public sees it. A version that waits, or a site that is taken down, is shown privately. */}
+      {address && !site.waitingSince ? <a className="btn btn-secondary" href={address} target="_blank" rel="noreferrer">Look at it</a>
+        : <button className="btn btn-secondary" type="button" disabled={busy} onClick={preview}>{site.waitingSince && site.publishedAt ? 'Look at new version' : 'Look at it'}</button>}
       {site.waitingSince && site.publishedAt && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void act(() => discardSiteVersion(site.name))}>Discard new version</button>}
     </div>
     {!!site.domains.length && <ul className="site-domains">{site.domains.map(name => <li key={name}>

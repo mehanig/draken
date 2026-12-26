@@ -38,16 +38,22 @@ test('Settings → Sites sets the shared address and shows each site with its do
   await expect(tab.getByRole('heading', { name: 'Bread' })).toBeVisible(); expect(await tab.evaluate(() => window.opener)).toBeNull(); await tab.close();
   await card.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(card.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0); await expect(card).not.toContainText('Waits for you'); await expect(card.getByRole('button', { name: 'Take down' })).toBeVisible();
+  // A published site is looked at where the public sees it: at its own domain when it has one.
+  await expect(card.getByRole('button', { name: 'Look at it' })).toHaveCount(0); await expect(card.getByRole('link', { name: 'Look at it' })).toHaveAttribute('href', 'https://bakery.com');
   // A newer version of a published site waits too: it is published or discarded.
   state.sites[0].waitingSince = new Date().toISOString(); await page.reload(); await expect(card).toContainText('New version waits for you'); await card.getByText('bakery', { exact: true }).click();
   await expect(card.getByRole('button', { name: 'Look at new version' })).toBeVisible(); await expect(card.getByRole('button', { name: 'Publish new version' })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Look at it' })).toHaveCount(0);
   await card.getByRole('button', { name: 'Discard new version' }).click(); await expect(card).not.toContainText('waits for you');
   await card.getByLabel('Own domain').fill('cafe.com'); await card.getByRole('button', { name: 'Add domain' }).click();
   await expect(card.getByRole('alert')).toHaveText('cafe.com already shows the site cafe.'); await expect(card.getByLabel('Own domain')).toHaveValue('cafe.com');
   await card.getByLabel('Own domain').fill('www.bakery.com'); await card.getByRole('button', { name: 'Add domain' }).click();
   await expect(card.getByRole('link', { name: 'www.bakery.com' })).toHaveAttribute('href', 'https://www.bakery.com'); await expect(card.getByLabel('Own domain')).toHaveValue('');
   await card.getByRole('button', { name: 'Remove bakery.com' }).click(); await expect(card.getByRole('link', { name: 'bakery.com', exact: true })).toHaveCount(0);
-  await card.getByRole('button', { name: 'Take down' }).click(); await expect(card).toContainText('Taken down · bakery-draken.example.com');
+  await expect(card.getByRole('link', { name: 'Look at it' })).toHaveAttribute('href', 'https://www.bakery.com');
+  await card.getByRole('button', { name: 'Remove www.bakery.com' }).click(); await expect(card.getByRole('link', { name: 'Look at it' })).toHaveAttribute('href', 'https://bakery-draken.example.com');
+  // A site that is taken down is shown privately again.
+  await card.getByRole('button', { name: 'Take down' }).click(); await expect(card).toContainText('Taken down · bakery-draken.example.com'); await expect(card.getByRole('button', { name: 'Look at it' })).toBeVisible();
   await card.getByRole('button', { name: 'Put online' }).click(); await expect(card.getByRole('button', { name: 'Take down' })).toBeVisible();
   await page.setViewportSize({ width: 320, height: 700 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -58,7 +64,7 @@ test('Settings → Sites sets the shared address and shows each site with its do
   page.once('dialog', dialog => { expect(dialog.message()).toBe('Delete the site bakery and its files?'); void dialog.accept(); }); await card.getByRole('button', { name: 'Delete' }).click();
   await expect(card).toHaveCount(0); await expect(page.getByText('No sites yet.')).toBeVisible();
   expect(calls).toEqual([['PUT', 'address', { address: 'draken.example.com' }], ['PUT', 'address', { address: '*-draken.example.com' }], ['POST', 'bakery/preview', null], ['POST', 'bakery/publish', null], ['POST', 'bakery/discard', null], ['POST', 'bakery/domains', { domain: 'cafe.com' }], ['POST', 'bakery/domains', { domain: 'www.bakery.com' }],
-    ['DELETE', 'bakery/domains/bakery.com', null], ['PUT', 'bakery', { online: false }], ['PUT', 'bakery', { online: true }], ['DELETE', 'bakery', null]]);
+    ['DELETE', 'bakery/domains/bakery.com', null], ['DELETE', 'bakery/domains/www.bakery.com', null], ['PUT', 'bakery', { online: false }], ['PUT', 'bakery', { online: true }], ['DELETE', 'bakery', null]]);
 });
 
 test('Sites says when the public listener is off, and a failed read can be retried', async ({ page }) => {
