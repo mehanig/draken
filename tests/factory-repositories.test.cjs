@@ -205,7 +205,7 @@ test('with sites turned on Draken has its own folder and workflow for building w
   const environment = require('../scripts/factory-workspace/environment.cjs').validate(JSON.parse(fs.readFileSync(path.join(builds, '.draken/environment.json'), 'utf8')));
   assert.match(environment.image, /^mcr\.microsoft\.com\/playwright:v1\.64\.1-noble@sha256:[a-f0-9]{64}$/); assert.deepEqual(environment.setup.map(step => step.argv.at(-1)), ['playwright@1.64.1']);
   // The rules the agent reads and the script it looks at its page with come with the folder; the workflow sends the agent to both.
-  const rules = fs.readFileSync(path.join(builds, 'RULES.md'), 'utf8'); for (const part of ['## Decide the design before writing code', '### Looks that are defaults, not choices', '## What the site may say', '## Look at it', 'node tools/look.mjs works/<name>']) assert.ok(rules.includes(part), part);
+  const rules = fs.readFileSync(path.join(builds, 'RULES.md'), 'utf8'); for (const part of ['## Decide the design before writing code', '### Looks that are defaults, not choices', '## What the site may say', 'While you build, you have the internet.', '## Look at it', 'node tools/look.mjs works/<name>']) assert.ok(rules.includes(part), part);
   childProcess.execFileSync(process.execPath, ['--check', path.join(builds, 'tools/look.mjs')]);
   assert.deepEqual(listRepositories().find(r => r.path === builds), { path: builds, name: 'site-builds', remote: '', envFile: '', scriptEnvFile: '' });
   // Its workflow is ready: guidance and its one input came with it, and handing the site over is not an outside action.

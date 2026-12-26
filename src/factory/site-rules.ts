@@ -11,8 +11,10 @@ The brief decides. Where it names a look, a colour, a typeface or a wording, do 
 
 - Plain files: \`index.html\` and what it needs, all inside the site's folder. No build step and nothing that must run on a server.
 - Every path is relative, so the site works at any address.
-- Fonts, pictures and scripts are files in the folder. Load nothing from another website: the site must not depend on one,
-  and a visitor's address must not be sent to one.
+- Fonts, pictures and scripts are files in the folder. The finished site loads nothing from another website: it must not
+  depend on one, and a visitor's address must not be sent to one.
+- While you build, you have the internet. Find and download what the site needs (fonts, photographs, anything else) and
+  save it in the folder. What you can get and how is yours to work out.
 - Use only material whose licence allows it. Fonts: an open licence such as OFL, as \`.woff2\` files with the licence file
   beside them. The Fontsource packages on npm hold such files: fetch one with \`npm pack @fontsource/<family>\` in \`/tmp\`.
 
@@ -30,8 +32,9 @@ The brief decides. Where it names a look, a colour, a typeface or a wording, do 
 
 A good site looks as if it could belong to no other business. That comes from the subject, not from decoration.
 
-1. Name the subject's own world: its materials, tools, places, objects, printed matter and words. A tattoo studio has needles,
-   stencils, flash sheets, skin, ink and a street; a bakery has flour, ovens, crates and early mornings. Take the design from there.
+1. Name the subject's own world: its materials, tools, places, objects, printed matter and words. A bicycle workshop has
+   chain grease, spoke keys, repair tags and a wall of tyres; a bakery has flour, ovens, crates and early mornings. List ten
+   such things for this subject and take the design from one that the next business of the same kind would not pick.
 2. Write the plan in your report, in a few lines:
    - **Colours:** 4 to 6, each with a name and a hex value, and which one covers the most area.
    - **Type:** one family or two that are clearly different, and what each is used for.
@@ -92,10 +95,10 @@ And these habits, which give a generated page away:
 
 ## Pictures
 
-- Draw what the site needs as SVG, in the technique of the subject: an engraving as lines and hatching, a stencil as flat cut
-  shapes, a blueprint as thin measured lines. A flat coloured shape with a thin outline reads as clip art.
-- One strong picture is better than five weak ones. Icons, if any, are drawn in one stroke width and one style.
-- A photograph is used only when the brief supplies it or its licence is certain. Never a picture of a real person who did not agree.
+- Use photographs where the subject is something a visitor expects to see: a place, food, a craft, a material, a product.
+  Use drawing where the idea is graphic. One strong picture is better than five weak ones.
+- Draw as SVG in the technique of the subject: an engraving as lines and hatching, a stencil as flat cut shapes, a blueprint
+  as thin measured lines. A flat coloured shape with a thin outline reads as clip art. Icons, if any, share one stroke width and style.
 - Give every picture its width and height and a text alternative that says what it shows.
 
 ## Movement
