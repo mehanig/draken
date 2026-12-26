@@ -18,6 +18,8 @@ Add the public hostname `*.example.com` to `http://127.0.0.1:<DRAKEN_SITES_PORT>
 
 A tunnel only routes host names of zones in your own Cloudflare account. A site's own domain that belongs to someone else needs Cloudflare for SaaS custom hostnames, or another proxy that sends that domain to the sites' port. Draken only has to be told the domain on the Sites page.
 
+Draken sends every file of a site with `Cache-Control: private, no-cache`: a browser keeps the file and asks each time whether it changed, so a newly published version shows at once. Cloudflare passes this on unchanged and keeps no copy of its own.
+
 ## Asking for a website
 
 With sites turned on, write what you want in the Inbox: "Build a website for a tattoo studio in Oslo." Nothing else is set up. Draken has a workflow of its own for this ("Build a website and hand it over for publishing") and an empty folder of its own to run it in, `site-builds/` in the data directory, made the first time Draken starts with `DRAKEN_SITES_PORT` set. A later message in the same thread changes that site.

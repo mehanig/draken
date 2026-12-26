@@ -30,7 +30,10 @@ const publishSite = (from, owner) => { const site = receiveSite(from, owner); pu
 test('a published folder is shown at its own name; nothing else on this machine is', async () => {
   assert.deepEqual(publishSite(made('bakery', { 'index.html': '<h1>Bread</h1>', 'a/style.css': 'x{}', '.env': 'secret' }), 'message:1'), { name: 'bakery', url: 'https://bakery-draken.example.com' });
   fs.writeFileSync(path.join(root, 'data/private.txt'), 'private');
-  assert.equal(await shown('bakery-draken.example.com'), '<h1>Bread</h1>'); assert.equal((await ask('/a/style.css')).status, 200); assert.equal((await ask('/', { host: 'BAKERY-draken.example.com:443' })).status, 200);
+  assert.equal(await shown('bakery-draken.example.com'), '<h1>Bread</h1>'); assert.equal((await ask('/a/style.css')).status, 200);
+  // A browser keeps a file but asks each time whether it changed, and a proxy in front does not keep it: a new version shows at once.
+  const style = await ask('/a/style.css'); assert.equal(style.headers['cache-control'], 'private, no-cache'); assert.equal((await ask('/')).headers['cache-control'], 'private, no-cache');
+  assert.equal((await ask('/a/style.css', { headers: { 'If-None-Match': style.headers.etag } })).status, 304); assert.equal((await ask('/', { host: 'BAKERY-draken.example.com:443' })).status, 200);
   for (const [url, host] of [['/.env'], ['/../../private.txt'], ['/%2e%2e/%2e%2e/private.txt'], ['/api/inbox'], ['/api/auth/status'], ['/', 'example.com'], ['/', 'other-draken.example.com'], ['/', 'bakery.example.com'], ['/', 'api.example.com'], ['/', '-draken.example.com'], ['/', 'draken.example.com'], ['/', '..-draken.example.com'], ['/', 'x.bakery-draken.example.com'], ['/', 'bakery-draken.example.com.evil.example'], ['/', '127.0.0.1']]) {
     const answer = await ask(url, host ? { host } : {}); assert.ok([400, 403, 404].includes(answer.status), `${host || ''}${url}: ${answer.status}`); assert.doesNotMatch(answer.text, /secret|private|root/);
   }
