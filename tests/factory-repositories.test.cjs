@@ -165,20 +165,21 @@ test('the answer to a going run’s question is written where the run waits for 
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
 });
 
-test('a going run hands over the website copied from it, only at its publish block and when allowed, as a version of its work’s site that waits for the user', async () => {
+test('a going run hands over the website copied from it, only at its publish block, as a version of its work’s site that waits for the user', async () => {
   process.env.DRAKEN_SITES_PORT = '1'; getDb(); require('../dist/sites/store').setSitesAddress('*-draken.example.com');
   const first = folder('first'), git = (...args) => childProcess.execFileSync('git', ['-C', first, '-c', 'user.name=F', '-c', 'user.email=f@localhost', ...args], { encoding: 'utf8' }).trim();
   git('commit', '-q', '--allow-empty', '-m', 'Start'); saveRepository({ path: first });
   const dot = small('Build a site').replace('act -> done', 'put [label="Publish", prompt="Publish it.", draken_publish="works"]\n  act -> put\n  put -> done');
   const workflow = await prepared(saveWrittenWorkflow(dot, {}, first).id), spawned = [], spawn = childProcess.spawn, runs = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces'), sites = path.join(process.env.DRAKEN_DATA_DIR, 'sites'), waiting = path.join(sites, '.waiting');
   childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
-  const start = (digit, extra) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-1111-4111-8111-111111111111`, ref: 'main', workflowId: workflow, inputs: {}, allow: ['put'], ...extra }, 'token');
+  const start = (digit, extra) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-1111-4111-8111-111111111111`, ref: 'main', workflowId: workflow, inputs: {}, allow: [], ...extra }, 'token');
   const copied = (run, visit, name, text) => { const to = path.join(runs, run.id, `work/publish-${visit}`, name); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'index.html'), text); };
   const refuses = (given, status) => assert.throws(() => workspace.publishFromRun(...given, 'message:1'), error => error.status === status);
   try {
-    const run = await start('1'), denied = await start('2', { allow: [] });
-    refuses([run.id, 'put', 2], 409); copied(run, 2, 'bakery', 'one'); copied(denied, 2, 'bakery', 'no');
-    refuses([denied.id, 'put', 2], 403); refuses([run.id, 'act', 2], 404); refuses(['../x', 'put', 2], 400); refuses([run.id, 'put', 0], 400);
+    // Handing a site over is not an outside action: nothing is public until the user publishes it, so the run needs no allowance.
+    const run = await start('1');
+    refuses([run.id, 'put', 2], 409); copied(run, 2, 'bakery', 'one');
+    refuses([run.id, 'act', 2], 404); refuses(['../x', 'put', 2], 400); refuses([run.id, 'put', 0], 400);
     assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
     // The same visit publishes once: asked again, it answers what it did and copies nothing.
     copied(run, 2, 'bakery', 'changed'); assert.deepEqual(workspace.publishFromRun(run.id, 'put', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
@@ -190,6 +191,39 @@ test('a going run hands over the website copied from it, only at its publish blo
     assert.deepEqual(fs.readdirSync(sites), ['.waiting'], 'nothing is public until the user publishes it');
     spawned[0].emit('close', 0); await new Promise(resolve => setImmediate(resolve)); refuses([run.id, 'put', 3], 409);
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
+});
+
+test('with sites turned on Draken has its own folder and workflow for building websites, ready to run with no setup and no model call', async () => {
+  const { ensureSiteBuilds, siteBuildsFolder } = require('../dist/factory/site-builds'), { readFactory } = require('../dist/factory/service'), { disableWorkflow } = require('../dist/factory/workflow-state');
+  process.env.DRAKEN_SITES_PORT = '1'; getDb(); require('../dist/sites/store').setSitesAddress('*-draken.example.com');
+  const own = folder('own'); saveRepository({ path: own });
+  await ensureSiteBuilds();
+  const builds = siteBuildsFolder(), git = (...args) => childProcess.execFileSync('git', ['-C', builds, ...args], { encoding: 'utf8' }).trim();
+  // An empty repository of Draken's own, on main, with the environment a run needs and no credentials file.
+  assert.equal(builds, path.join(fs.realpathSync(process.env.DRAKEN_DATA_DIR), 'site-builds')); assert.equal(git('rev-list', '--count', 'main'), '1'); assert.deepEqual(git('ls-files').split('\n'), ['.draken/environment.json', 'README.md']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(builds, '.draken/environment.json'), 'utf8')), { schema: 1, image: 'node:22', setup: [], checks: [] });
+  assert.deepEqual(listRepositories().find(r => r.path === builds), { path: builds, name: 'site-builds', remote: '', envFile: '', scriptEnvFile: '' });
+  // Its workflow is ready: guidance and its one input came with it, and handing the site over is not an outside action.
+  const [workflow] = (await readFactory(undefined, new AbortController().signal)).proposals;
+  assert.equal(workflow.task.workflow.purpose, 'Build a website and hand it over for publishing'); assert.equal(workflow.location.path, builds);
+  assert.equal(workflow.enrichment.status, 'ready'); assert.deepEqual(workflow.enrichment.value.guidance.inputs.map(input => [input.name, input.required]), [['brief', true]]);
+  assert.equal(workflow.graph.status, 'ready'); assert.deepEqual(workflow.graph.outside, []); assert.deepEqual(workflow.graph.value.blocks.map(b => [b.id, b.publish, b.external]), [['build', undefined, false], ['publish', 'works', false], ['report', undefined, false]]);
+  assert.equal(getDb().prepare('SELECT COUNT(*) n FROM background_runs').get().n, 0, 'no model was asked');
+  // A run of it starts and hands a site over.
+  const spawned = [], spawn = childProcess.spawn; childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
+  try {
+    const run = await workspace.startWorkspace({ requestId: '55555555-1111-4111-8111-111111111111', ref: 'main', workflowId: workflow.id, inputs: { brief: 'A site for a bakery.' }, allow: [] }, 'token');
+    const to = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', run.id, 'work/publish-2/bakery'); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'index.html'), 'Bread');
+    assert.deepEqual(workspace.publishFromRun(run.id, 'publish', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
+  } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
+  // The user's list of repositories does not show it.
+  const server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
+  try { assert.deepEqual((await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory/repositories`)).json()).map(r => r.path), [own]); }
+  finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  // A later start changes nothing: a workflow the user disabled stays disabled, and nothing is committed again.
+  disableWorkflow(workflow.id); const enrichments = () => getDb().prepare('SELECT COUNT(*) n FROM workflow_enrichments').get().n, before = enrichments();
+  await ensureSiteBuilds(); await ensureSiteBuilds();
+  assert.equal(require('../dist/factory/workflow-state').workflowState(workflow.id), 'disabled'); assert.equal(enrichments(), before); assert.equal(git('rev-list', '--count', 'main'), '1');
 });
 
 // One piece of work in two repositories: "Change the app" in the first calls "Release the agent" in the second.

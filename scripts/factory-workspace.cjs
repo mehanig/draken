@@ -127,7 +127,7 @@ async function main(){
  // keeps the website in it until the user publishes it. Nothing in the container can change the copy.
  const publish=async event=>{
   const block=authorization.brief.graph.blocks.find(b=>b.id===event.block&&b.publish),file=path.join(agentDirectory,`script-${event.id}.json`);
-  if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file)||!authorization.brief.allow.includes(block.id))return;
+  if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file))return;
   let code=0,text;
   try{
    if(!authorization.origin)throw Error('Publishing needs a run started by the Draken server.');

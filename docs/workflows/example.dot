@@ -18,8 +18,7 @@
 //   draken_ask="question" (box)    the run waits here and puts this question in its Inbox thread; a person answers with Approve
 //                                 (the run goes on, with their note if they wrote one) or Reject (the run stops). No model is asked.
 //   draken_publish="folder" (box) Draken takes the one website in that folder of the checkout for its public sites; it is public
-//                                 after the user publishes it in Settings → Sites. No model is asked. Always an outside action.
-//                                 See docs/sites.md and site-order.dot beside this file.
+//                                 after the user publishes it in Settings → Sites. No model is asked. See docs/sites.md.
 //   draken_optional=true, draken_when="…" (arrow)  a shortcut or a way back, taken only in the stated case
 digraph workflow {
   graph [

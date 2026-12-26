@@ -30,7 +30,8 @@ export interface GraphTask { id: string; complete: boolean; goal: string; steps:
  * script is the file a run executes for this block instead of asking the model; the instruction then only describes it.
  * start is the request of a new Inbox message the block sends, also without the model; such a block is always an outside action.
  * ask is a question for a person: the run waits at the block until it is approved or rejected, and no model is asked.
- * publish is a folder of the checkout: Draken publishes the one website in it, also without the model; always an outside action. */
+ * publish is a folder of the checkout: Draken takes the one website in it, also without the model. Nothing is public until the
+ * user publishes the site, so this is not an outside action unless the file says so. */
 export interface GraphBlock { id: string; label: string; instruction: string; external: boolean; call?: string; skills?: string[]; script?: string; start?: string; ask?: string; publish?: string;
   /** On a call block whose workflow runs in another repository: the branch or commit that run starts from, when not the default branch. */
   ref?: string }
@@ -269,7 +270,7 @@ export function validateRepositoryUpdate(raw: string, graph: WorkflowGraph, guid
   if (!Array.isArray(value.blocks) || !value.blocks.length || value.blocks.length > 12 || !Array.isArray(value.edges) || !Array.isArray(value.guidance_steps)) fail('blocks, edges and guidance_steps must be lists');
   // Calls and questions for a person are not repeated by the model: a block that keeps its id keeps them; no new ones.
   const skills = new Set(graph.blocks.flatMap(b => b.skills || []));
-  const blocks = value.blocks.map((block, i) => { const read = readBlock(block, `block ${i + 1}`, new Map(), skills), before = graph.blocks.find(b => b.id === read.id); return { ...read, ...(before?.call ? { call: before.call } : {}), ...(before?.ref ? { ref: before.ref } : {}), ...(before?.ask ? { ask: before.ask } : {}), ...(before?.publish ? { publish: before.publish, external: true } : {}) }; });
+  const blocks = value.blocks.map((block, i) => { const read = readBlock(block, `block ${i + 1}`, new Map(), skills), before = graph.blocks.find(b => b.id === read.id); return { ...read, ...(before?.call ? { call: before.call } : {}), ...(before?.ref ? { ref: before.ref } : {}), ...(before?.ask ? { ask: before.ask } : {}), ...(before?.publish ? { publish: before.publish } : {}) }; });
   if (new Set(blocks.map(b => b.id)).size !== blocks.length) fail('block ids must be unique');
   if (typeof value.start !== 'string') fail('start must name a block');
   const edges = value.edges.map((edge, i) => readEdge(edge, `edge ${i + 1}`));
@@ -452,7 +453,7 @@ function readDot(source: string): ReadGraph & { graph: Record<string, string>; n
     if (publish !== undefined && (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(publish) || call || skills.length || script || start !== undefined || ask !== undefined)) fail(`block ${id} draken_publish must name a folder at the top of the repository, on a block without a call, skills, a script, draken_start or draken_ask`);
     const ref = a.draken_ref;
     if (ref !== undefined && (!call || !ref || ref.startsWith('-') || ref.length > 200 || /[\0\r\n]/.test(ref))) fail(`block ${id} draken_ref must name a branch or commit, on a call block`);
-    blocks.push({ id, label: a.label, instruction: a.prompt, external: (a.draken_external === 'true' && !call) || start !== undefined || publish !== undefined, ...(call ? { call } : {}), ...(ref ? { ref } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}), ...(start !== undefined ? { start: start.trim() } : {}), ...(ask !== undefined ? { ask: ask.trim() } : {}), ...(publish !== undefined ? { publish } : {}) });
+    blocks.push({ id, label: a.label, instruction: a.prompt, external: (a.draken_external === 'true' && !call) || start !== undefined, ...(call ? { call } : {}), ...(ref ? { ref } : {}), ...(skills.length ? { skills } : {}), ...(script ? { script } : {}), ...(start !== undefined ? { start: start.trim() } : {}), ...(ask !== undefined ? { ask: ask.trim() } : {}), ...(publish !== undefined ? { publish } : {}) });
   }
   for (const edge of rawEdges) if (!nodes.has(edge.from) || !nodes.has(edge.to)) fail(`edge ${edge.from}->${edge.to} names an undeclared node`);
   const fromStart = rawEdges.filter(edge => edge.from === startNode);

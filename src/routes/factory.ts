@@ -5,13 +5,15 @@ import { route, connected } from './http';
 import { readFactory } from '../factory/service';
 import { readWorkspaces, readRuns, readRun, saveExecutionSettings, startWorkspace, cancelWorkspace, publishFromRun, workspaceLog, runScript, removeRepository } from '../factory/workspace';
 import { listRepositories, saveRepository } from '../factory/repositories';
+import { siteBuildsFolder } from '../factory/site-builds';
 import { prepareWorkflowEnrichment } from '../sync/summary-preparation';
 import { requestGraphRebuild, savedScript } from '../factory/graph-store';
 import { saveWrittenWorkflow } from '../factory/written-workflow';
 import { disableWorkflow, enableWorkflow, deleteWorkflow } from '../factory/workflow-state';
 const router = Router();
 router.post('/workflows', route((req, res) => { const saved = saveWrittenWorkflow(req.body?.dot, req.body?.scripts ?? {}, req.body?.repository); res.status(saved.created ? 201 : 200).json(saved); }));
-router.get('/repositories', route((_req, res) => { res.json(listRepositories()); }));
+// The folder Draken builds websites in is its own: it is not shown with the user's repositories.
+router.get('/repositories', route((_req, res) => { res.json(listRepositories().filter(repository => repository.path !== siteBuildsFolder())); }));
 router.post('/repositories', route((req, res) => { res.json(saveRepository(req.body)); }));
 router.post('/repositories/remove', route((req, res) => { removeRepository(req.body?.path); res.status(204).end(); }));
 router.post('/:id/enrichment', route((req, res) => connected(res, async signal => {
