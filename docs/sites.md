@@ -22,7 +22,17 @@ A tunnel only routes host names of zones in your own Cloudflare account. A site'
 
 With sites turned on, write what you want in the Inbox: "Build a website for a tattoo studio in Oslo." Nothing else is set up. Draken has a workflow of its own for this ("Build a website and hand it over for publishing") and an empty folder of its own to run it in, `site-builds/` in the data directory, made the first time Draken starts with `DRAKEN_SITES_PORT` set. A later message in the same thread changes that site.
 
-That folder holds no code and has no credentials file, so a run there can read nothing but the site it builds. A site's files stay with the runs of its own thread and are never committed, so the run of one site does not see another. The folder is not shown in Settings → Repositories. Its workflow is in Factory like any other and can be disabled there. A site is built in the Docker image `node:22`, downloaded the first time.
+That folder holds no code and has no credentials file, so a run there can read nothing but the site it builds. A site's files stay with the runs of its own thread and are never committed, so the run of one site does not see another. The folder is not shown in Settings → Repositories. Its workflow is in Factory like any other and can be disabled there. A site is built in Playwright's Docker image (about 2 GB, downloaded the first time), because the agent looks at its own page in a browser.
+
+### How Draken designs a site
+
+The folder holds `RULES.md`, which the agent reads before it plans anything, and `tools/look.mjs`. Draken writes both; a new version of Draken replaces them. The rules gather what published design guidance for coding agents agrees on (Anthropic's frontend-design skill and aesthetics cookbook, Impeccable, Taste Skill, Vercel's web interface guidelines):
+
+- **The brief decides.** Where it names a look, that look is built.
+- **The design comes from the subject,** and is planned before any code: colours, typefaces, the first screen and the one thing a visitor would remember. The plan is checked against a list of looks that models fall into whatever the subject, and changed where it matches.
+- **Nothing is invented:** no made-up prices, addresses, people or reviews. What the client must supply gets a plainly marked place.
+- **Everything is in the folder:** fonts and pictures are files of the site, and nothing loads from another website.
+- **The agent looks at the page** in a browser at phone and desktop width, fixes what it sees, and looks again, at most three times.
 
 A workflow of your own repository can publish a page too, for example a report about a release: give it a publish block.
 

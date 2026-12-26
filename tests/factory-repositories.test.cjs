@@ -200,14 +200,21 @@ test('with sites turned on Draken has its own folder and workflow for building w
   await ensureSiteBuilds();
   const builds = siteBuildsFolder(), git = (...args) => childProcess.execFileSync('git', ['-C', builds, ...args], { encoding: 'utf8' }).trim();
   // An empty repository of Draken's own, on main, with the environment a run needs and no credentials file.
-  assert.equal(builds, path.join(fs.realpathSync(process.env.DRAKEN_DATA_DIR), 'site-builds')); assert.equal(git('rev-list', '--count', 'main'), '1'); assert.deepEqual(git('ls-files').split('\n'), ['.draken/environment.json', 'README.md']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(builds, '.draken/environment.json'), 'utf8')), { schema: 1, image: 'node:22', setup: [], checks: [] });
+  assert.equal(builds, path.join(fs.realpathSync(process.env.DRAKEN_DATA_DIR), 'site-builds')); assert.equal(git('rev-list', '--count', 'main'), '1'); assert.deepEqual(git('ls-files').split('\n'), ['.draken/environment.json', 'README.md', 'RULES.md', 'tools/look.mjs']);
+  // The environment is one a run accepts: an image with a browser, and the browser's driver beside the checkout for tools/look.mjs.
+  const environment = require('../scripts/factory-workspace/environment.cjs').validate(JSON.parse(fs.readFileSync(path.join(builds, '.draken/environment.json'), 'utf8')));
+  assert.match(environment.image, /^mcr\.microsoft\.com\/playwright:v1\.64\.1-noble@sha256:[a-f0-9]{64}$/); assert.deepEqual(environment.setup.map(step => step.argv.at(-1)), ['playwright@1.64.1']);
+  // The rules the agent reads and the script it looks at its page with come with the folder; the workflow sends the agent to both.
+  const rules = fs.readFileSync(path.join(builds, 'RULES.md'), 'utf8'); for (const part of ['## Decide the design before writing code', '### Looks that are defaults, not choices', '## What the site may say', '## Look at it', 'node tools/look.mjs works/<name>']) assert.ok(rules.includes(part), part);
+  childProcess.execFileSync(process.execPath, ['--check', path.join(builds, 'tools/look.mjs')]);
   assert.deepEqual(listRepositories().find(r => r.path === builds), { path: builds, name: 'site-builds', remote: '', envFile: '', scriptEnvFile: '' });
   // Its workflow is ready: guidance and its one input came with it, and handing the site over is not an outside action.
   const [workflow] = (await readFactory(undefined, new AbortController().signal)).proposals;
   assert.equal(workflow.task.workflow.purpose, 'Build a website and hand it over for publishing'); assert.equal(workflow.location.path, builds);
   assert.equal(workflow.enrichment.status, 'ready'); assert.deepEqual(workflow.enrichment.value.guidance.inputs.map(input => [input.name, input.required]), [['brief', true]]);
-  assert.equal(workflow.graph.status, 'ready'); assert.deepEqual(workflow.graph.outside, []); assert.deepEqual(workflow.graph.value.blocks.map(b => [b.id, b.publish, b.external]), [['build', undefined, false], ['publish', 'works', false], ['report', undefined, false]]);
+  assert.equal(workflow.graph.status, 'ready'); assert.deepEqual(workflow.graph.outside, []); assert.deepEqual(workflow.graph.value.blocks.map(b => [b.id, b.publish, b.external]), [['design', undefined, false], ['build', undefined, false], ['look', undefined, false], ['publish', 'works', false], ['report', undefined, false]]);
+  assert.match(workflow.graph.value.blocks[0].instruction, /^Read RULES\.md\./); assert.match(workflow.graph.value.blocks[2].instruction, /node tools\/look\.mjs works\/<name>/);
+  assert.equal(workflow.enrichment.value.guidance.steps.length, 5);
   assert.equal(getDb().prepare('SELECT COUNT(*) n FROM background_runs').get().n, 0, 'no model was asked');
   // A run of it starts and hands a site over.
   const spawned = [], spawn = childProcess.spawn; childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawned.push(child); return child; };
