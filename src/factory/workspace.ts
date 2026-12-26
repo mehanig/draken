@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { getDataDir } from '../data-dir';
 import { HttpError } from '../errors';
 import { workflowLocation } from './location';
@@ -255,13 +255,14 @@ export async function startWorkspace(body: unknown, token = '', options: { signa
       calls[block.id] = { workflowId: block.call!, name, repository: folder, inputs: prepared.guidance.inputs };
     }
     check();
-    // A run that continues an earlier one starts on that run's commit with its uncommitted changes applied.
+    // A run that continues an earlier one starts on that run's commit, or on a later commit that contains it, with its
+    // uncommitted changes applied.
     let continued: { run: string; summary: string; patch: string } | undefined; // patch: the file with the earlier run's changes
     if (input.continueFrom) {
       const earlier = read<Request>(path.join(root(), input.continueFrom as string, 'request.json')), work = path.join(root(), input.continueFrom as string, 'work');
       const commit = read<{ commit: string }>(path.join(work, 'source.json'))?.commit;
       if (!earlier || !runsIn(earlier, [repository.path]) || !commit || !fs.existsSync(path.join(work, 'changes.patch'))) throw new HttpError(409, 'The run to continue has no saved changes.');
-      if (input.ref !== commit) throw new HttpError(400, "A continued run starts on the commit of the run it continues.");
+      if (input.ref !== commit && spawnSync('git', ['-C', repository.path, 'merge-base', '--is-ancestor', commit, input.ref], { stdio: 'ignore' }).status !== 0) throw new HttpError(400, 'A continued run starts on the commit of the run it continues, or on a later commit that contains it.');
       continued = { run: earlier.id, summary: (view(earlier).detail || '').slice(0, 4000), patch: path.join(work, 'changes.patch') };
     }
     const existing = requests(), prior = existing.find(r => r.id === input.requestId);

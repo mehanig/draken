@@ -5,6 +5,7 @@ import { invokePi } from '../sync/pi';
 import { defaultModels } from '../sync/models';
 import { getAuthConfig, generateToken, isAuthEnabled } from '../auth/middleware';
 import { selectWorkflow } from '../factory/select-workflow';
+import { continuedRef } from '../factory/site-builds';
 import { cancelWorkspace, onRunStopped, readRun, startWorkspace } from '../factory/workspace';
 import { NO_FREE_PLACE } from '../factory/execution-owner';
 import type { WorkspaceRun } from '../factory/workspace-types';
@@ -62,8 +63,8 @@ export function pickUp(id: number): void {
       setStatus(id, status);
     } else {
       const name = (selected.proposal.task?.workflow || selected.proposal.decision?.assessment.workflow)?.purpose || 'Unnamed workflow';
-      const ref = from ? from.commit : selected.ref;
-      const where = from ? `continuing run ${from.id.slice(0, 8)} with its changes (commit ${from.commit.slice(0, 8)})` : `on ${ref}`;
+      const ref = from ? continuedRef(from) : selected.ref;
+      const where = from ? `continuing run ${from.id.slice(0, 8)} with its changes (commit ${ref.slice(0, 8)})` : `on ${ref}`;
       addEvent(id, 'factory', 'selected', `Chose "${name}" ${where}.${selected.note ? ` ${selected.note}` : ''}`, { workflowId: selected.proposal.id, workflowName: name,
         repository: selected.proposal.location.path, ref, inputs: selected.inputs, allow: selected.allow, ...(selected.note ? { note: selected.note } : {}), ...(from ? { continueFrom: from.id } : {}), runId: randomUUID() }, usage);
       setStatus(id, 'queued', { workflow_id: selected.proposal.id, workflow_name: name });

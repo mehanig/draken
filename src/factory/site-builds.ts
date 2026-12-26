@@ -18,6 +18,15 @@ import { LOOK_SCRIPT, SITE_RULES } from './site-rules';
  * are never committed, so the run of one site does not see another. */
 export const siteBuildsFolder = () => path.join(fs.realpathSync(getDataDir()), 'site-builds');
 
+/** The commit on which the next run of a thread starts when it continues `earlier`, a run that left changes. In a repository of
+ * the user it is that run's commit. In Draken's own folder it is the folder as it is now: a new version of Draken commits new
+ * rules and tools there, and a site that exists is changed by the current ones. The site's files are the earlier run's changes,
+ * which no commit of the folder touches. */
+export function continuedRef(earlier: { repository: string; commit: string }): string {
+  if (earlier.repository !== siteBuildsFolder()) return earlier.commit;
+  return execFileSync('git', ['-C', earlier.repository, 'rev-parse', '--verify', 'main^{commit}'], { encoding: 'utf8', stdio: 'pipe' }).trim();
+}
+
 /** What a site is built in: an image with git, Node and a browser, and the browser's driver beside the checkout, so the agent can
  * look at the page it built (`tools/look.mjs`). */
 const ENVIRONMENT = { schema: 1, image: 'mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f',

@@ -223,6 +223,24 @@ test('with sites turned on Draken has its own folder and workflow for building w
     const to = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces', run.id, 'work/publish-2/bakery'); fs.mkdirSync(to, { recursive: true }); fs.writeFileSync(path.join(to, 'index.html'), 'Bread');
     assert.deepEqual(workspace.publishFromRun(run.id, 'publish', 2, 'message:1'), { url: 'https://bakery-draken.example.com' });
   } finally { childProcess.spawn = spawn; for (const child of spawned) child.emit('close', 0); }
+  // A later run of a site's thread starts on the folder as it is now, with the site the earlier run left: Draken's update of
+  // its rules reaches a site that exists. In a repository of the user, a thread's next run stays on the earlier run's commit.
+  {
+    const { continuedRef } = require('../dist/factory/site-builds'), runs = path.join(process.env.DRAKEN_DATA_DIR, 'factory-workspaces'), first = git('rev-parse', 'main');
+    assert.equal(continuedRef({ repository: own, commit: 'a'.repeat(40) }), 'a'.repeat(40)); assert.equal(continuedRef({ repository: builds, commit: first }), first);
+    fs.writeFileSync(path.join(builds, 'RULES.md'), 'Newer rules.'); git('-c', 'user.name=D', '-c', 'user.email=d@localhost', 'commit', '-q', '-am', 'Newer rules'); const now = git('rev-parse', 'main');
+    assert.notEqual(now, first); assert.equal(continuedRef({ repository: builds, commit: first }), now);
+    const spawnedLater = [], real = childProcess.spawn; childProcess.spawn = () => { const child = new EventEmitter(); child.kill = () => child.emit('close', null); spawnedLater.push(child); return child; };
+    try {
+      const begin = (digit, extra) => workspace.startWorkspace({ requestId: `${digit.repeat(8)}-1111-4111-8111-111111111111`, workflowId: workflow.id, inputs: { brief: 'A site for a bakery.' }, allow: [], ...extra }, 'token');
+      const earlier = await begin('6', { ref: first }), work = path.join(runs, earlier.id, 'work'); fs.mkdirSync(work, { recursive: true }); fs.writeFileSync(path.join(work, 'source.json'), JSON.stringify({ commit: first })); fs.writeFileSync(path.join(work, 'changes.patch'), 'x');
+      const later = await begin('7', { ref: now, continueFrom: earlier.id }); assert.equal(later.continueFrom, earlier.id);
+      // Not on a commit that does not contain the earlier run's.
+      const apart = git('-c', 'user.name=D', '-c', 'user.email=d@localhost', 'commit-tree', git('rev-parse', 'main^{tree}'), '-m', 'Apart');
+      await assert.rejects(() => begin('8', { ref: apart, continueFrom: earlier.id }), error => error.status === 400 && /or on a later commit that contains it/.test(error.message));
+    } finally { childProcess.spawn = real; for (const child of spawnedLater) child.emit('close', 0); }
+    git('reset', '-q', '--hard', first);
+  }
   // The user's list of repositories does not show it.
   const server = createApp().listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   try { assert.deepEqual((await (await fetch(`http://127.0.0.1:${server.address().port}/api/factory/repositories`)).json()).map(r => r.path), [own]); }
