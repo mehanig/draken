@@ -97,13 +97,14 @@ async function main(){
  // A script block: its script runs in a new container made from the run's image, where nothing the agent wrote exists. Only this
  // container gets the script credentials file. The request comes from inside the agent's container, so only the block is taken
  // from it, and the script is the one this run's workflow names for that block.
+ // A script may run for an hour: one that waits for something outside, such as a pull request's checks, needs longer than a command.
  const scriptsDirectory=path.join(path.dirname(path.resolve(briefFile||'.')),'scripts'),scriptRuns={};
  const runScript=async event=>{
   const block=authorization.brief.graph.blocks.find(b=>b.id===event.block&&b.script),file=path.join(agentDirectory,`script-${event.id}.json`);
   if(!block||!Number.isInteger(event.id)||event.id<1||event.id>100||fs.existsSync(file)||(block.external&&!authorization.brief.allow.includes(block.id))||(scriptRuns[block.id]=(scriptRuns[block.id]||0)+1)>4)return;
   let code=0,output;const name=`${prefix}-script-${event.id}`,credentials=process.env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE?['--env-file',path.resolve(process.env.DRAKEN_WORKSPACE_SCRIPT_ENV_FILE)]:[];
   resources.push(['container',name]);
-  try{output=(await docker(['run','--rm','-i',...dockerIsolation(name,'bridge',prefix),...credentials,image,'node','/factory/scripts/'+block.script],{signal:controller.signal,timeout:600000,limit:2_000_000,input:JSON.stringify({previous:String(event.input||'').slice(0,8000)})})).toString();}
+  try{output=(await docker(['run','--rm','-i',...dockerIsolation(name,'bridge',prefix),...credentials,image,'node','/factory/scripts/'+block.script],{signal:controller.signal,timeout:3600000,limit:2_000_000,input:JSON.stringify({previous:String(event.input||'').slice(0,8000)})})).toString();}
   catch(error){if(controller.signal.aborted)return;code=error.exitCode||1;output=error.message;}
   record({type:'script-result',block:block.id,script:block.script,code,stdout:output.slice(0,200000)});
   fs.writeFileSync(file+'.tmp',JSON.stringify({code,output:output.slice(0,8000)}));fs.renameSync(file+'.tmp',file);
