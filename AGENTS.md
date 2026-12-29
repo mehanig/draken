@@ -45,6 +45,11 @@
 - If CI fails, read the failing log, state the cause and fix it, even when the failure is unrelated to the change (for example, a new audit advisory). Do not report a PR as done while its CI is failing or still running.
 - The same applies to release workflows: report a release only after the workflow passes and the published package is verified.
 
+## Use the `mehanig` GitHub account
+
+- Everything on GitHub for this repository (pull requests, merges, comments, API calls) is done as `mehanig`. Other accounts signed in to `gh` on this machine are not collaborators here.
+- Do not rely on which account `gh` has active, and do not switch it: it is shared with other work. Set the token for your own commands instead: `export GH_TOKEN=$(gh auth token --user mehanig)`, and check with `gh api user -q .login`.
+
 ## Keep UI content focused
 
 - Think like a product marketer: make the value clear and the page easy to scan, not crowded with explanations.
